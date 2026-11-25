@@ -157,8 +157,21 @@ latest decision only; generic words (`docs`, `md`, `lens`, ...) never make a clu
 | `later` | two items of one lens that are still snoozed share a topic token, and at least one snooze has a date | "Hold opportunity items about dark mode until 2026-12-15 (snoozed 2x)". It holds until the latest snooze date, then expires on its own. Snoozes with no date make no offer |
 | `focus` | three accepted items of one lens share a topic token, decided on at least two different days | "Look for more opportunity work like webhook (accepted 3x over 2 days)" |
 
-At most **two** new offers per run (excludes first, then later, then focus); the rest come on the
-next run. An accepted offer reaches the lens's `context` twice: as text under `rules`, and under
+A fourth path forms rules from the runner's own same-work calls (**shadow rules**). After a single
+reject or snooze (the seed), each later card the runner confirms as the same work on the sheet (a
+reject or snooze of a `lookalike` row, which writes `duplicate-of`) is one `support` for the
+seed's shadow rule; a re-wording of a re-wording supports the same seed. The rule's predicate
+narrows to what the seed and its re-wordings share: topic words and anchors. A keep they name
+(`distinct-from`) or an accept of a re-wording is one `counter`. A shadow rule is never shown and
+never binds. At 2 support and 0 counter it becomes one offer with its record, e.g. "re-proposed
+what you snoozed 2x in 3 runs; would hold 3; spares nothing you accepted" (`record.support`,
+`counter`, `runs`, `would_hold`, `spares` = accepted cards it would also hold). The ledger lives
+in `rule_events` (one row per rule, card and kind; sync_state `rules_through` is the replay
+cursor), so replaying adds nothing. Today's clusters (the table above) write their items into the
+same ledger as support.
+
+At most **two** new offers per run (shadow rules that earned it first, then excludes, later, focus);
+the rest come on the next run. An accepted offer reaches the lens's `context` twice: as text under `rules`, and under
 `direction.learned` with its rule id, kind, tokens and, for `later`, its `until` date. A `later`
 rule drops out of both on its date.
 

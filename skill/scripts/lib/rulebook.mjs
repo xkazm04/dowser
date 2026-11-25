@@ -33,18 +33,33 @@ export function ruleMatch(r) {
 }
 
 /**
+ * A rule's predicate anchors (a rule formed from confirmed re-wordings, L1): `match_json.anchors`, else none.
+ * @param {Row} r
+ * @returns {string[]}
+ */
+export function matchAnchors(r) {
+  try {
+    const m = typeof r.match_json === 'string' ? JSON.parse(r.match_json) : undefined;
+    return Array.isArray(m?.anchors) ? m.anchors.map(String) : [];
+  } catch { return []; }
+}
+
+/**
  * The predicates that hold a card of `lens` in run `runId` today: accepted `exclude` rules, accepted `later` rules
  * before their date (a `focus` rule never holds), then the run's direction exclude lines. Rules first, oldest
  * decision first, so the id a card is held by is stable.
  * @param {Db} db
  * @param {{lens: string, runId: string, today: string}} o
- * @returns {{id: string, lens: string, tokens: string[]}[]}
+ * @returns {{id: string, lens: string, tokens: string[], anchors?: string[]}[]}
  */
 export function predicatesFor(db, { lens, runId, today }) {
   const rules = /** @type {Row[]} */ (db.prepare(
     `SELECT id, lens, match_json, cluster_json FROM rules WHERE lens = ? AND state = 'accepted'
        AND (kind = 'exclude' OR (kind = 'later' AND until > ?)) ORDER BY decided_at, id`,
-  ).all(lens, today)).map((r) => ({ id: String(r.id), lens, tokens: ruleMatch(r) }));
+  ).all(lens, today)).map((r) => {
+    const anchors = matchAnchors(r);
+    return anchors.length ? { id: String(r.id), lens, tokens: ruleMatch(r), anchors } : { id: String(r.id), lens, tokens: ruleMatch(r) };
+  });
   /** @type {{id: string, lens: string, tokens: string[]}[]} */
   const excludes = [];
   const row = /** @type {Row | undefined} */ (db.prepare('SELECT body FROM sources_cache WHERE run_id = ? AND type = ? AND ref = ?').get(runId, DIRECTION_TYPE, lens));

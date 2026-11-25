@@ -720,15 +720,18 @@ export function resurfaces(status, then, now) {
  * the prompt), or undefined. A predicate holds a card of its lens when EVERY one of its tokens is among the card's
  * topic tokens: an accepted rule `{opportunity, [telemetry]}` holds `telemetry-opt-in-banner`, a direction exclude
  * `billing export` holds `billing-export-csv`. A predicate with no tokens holds nothing. The first match wins, in
- * the order given. Pure: the caller computes the tokens (predict.mjs topicTokens) and chooses the predicates.
- * @param {{lens: string, tokens: readonly string[]}} card
- * @param {readonly {id: string, lens: string, tokens: readonly string[]}[]} predicates
+ * the order given. A predicate with `anchors` (a rule formed from confirmed re-wordings, L1) also needs every one of
+ * them among the card's normalized anchors. Pure: the caller computes the tokens (predict.mjs topicTokens) and
+ * chooses the predicates.
+ * @param {{lens: string, tokens: readonly string[], anchors?: readonly string[]}} card
+ * @param {readonly {id: string, lens: string, tokens: readonly string[], anchors?: readonly string[]}[]} predicates
  * @returns {string | undefined}
  */
 export function heldBy(card, predicates) {
   const mine = new Set(card.tokens);
+  const at = new Set(card.anchors ?? []);
   for (const p of predicates) {
-    if (p.lens === card.lens && p.tokens.length > 0 && p.tokens.every((t) => mine.has(t))) return p.id;
+    if (p.lens === card.lens && p.tokens.length > 0 && p.tokens.every((t) => mine.has(t)) && (p.anchors ?? []).every((a) => at.has(a))) return p.id;
   }
   return undefined;
 }

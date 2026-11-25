@@ -14,17 +14,22 @@ import {
 export const USER_VERSION = 12;
 /**
  * A rule's states (lib/memory.mjs owns the logic): `offered` until a person decides it, then `accepted` or
- * `declined`; an accepted rule a person retires is `retired` (it binds no more). Not a model.mjs enum (Forge keeps
+ * `declined`; an accepted rule a person retires is `retired` (it binds no more); a `shadow` rule (L1) is a belief the
+ * store is still testing against the person's calls: never shown, never binding, offered once its record earns it. Not a model.mjs enum (Forge keeps
  * rule states in its own types.mjs); the DDL's CHECK is built from it, and reconcileChecks widens an older file.
  */
-export const RULE_STATES = /** @type {const} */ (['offered', 'accepted', 'declined', 'retired']);
+export const RULE_STATES = /** @type {const} */ (['offered', 'accepted', 'declined', 'retired', 'shadow']);
 /**
  * The proposal graph's edge kinds (lib/edges.mjs): `distinct-from` (S2) records a person's call that two lookalike
  * cards are different work, so neither is flagged again. The DDL's CHECK is built from it; an older file widens.
  */
 export const EDGE_KINDS = /** @type {const} */ (['unblocks', 'duplicate-of', 'follow-up-of', 'conflicts-with', 'related', 'distinct-from']);
-/** What `rule_events` records: a person's keep of a card a rule held (`overrule`), and a rule's retirement. */
-export const RULE_EVENT_KINDS = /** @type {const} */ (['overrule', 'retired']);
+/**
+ * What `rule_events` records: a person's keep of a card a rule held (`overrule`), a rule's retirement, and a rule's
+ * ledger (L1): a confirmed re-wording of its seed (`support`) and a call against it (`counter`: the person judged a
+ * lookalike different work, or accepted one).
+ */
+export const RULE_EVENT_KINDS = /** @type {const} */ (['overrule', 'retired', 'support', 'counter']);
 /** The decider the store itself writes for machine moves (creation, resurfacing). */
 export const SYSTEM_DECIDER = 'skill:dowser';
 

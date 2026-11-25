@@ -412,7 +412,8 @@ export const COMMANDS = {
       offer: {
         help: 'steering offers, at most 2 new per run -> {offers, earlier?}: exclude (a lens, reason and topic token rejected 3+ times, ' +
           'or once as not-our-direction), later (a lens and token snoozed 2+ times; until = the latest snooze date, then it expires), ' +
-          'focus (a lens and token accepted 3+ times over 2+ days); a declined offer never returns',
+          'focus (a lens and token accepted 3+ times over 2+ days), and a shadow rule from confirmed re-wordings once it has 2 support and ' +
+          '0 counter (with record {support, counter, runs, would_hold, spares, why}); a declined offer never returns; retire?: rules overruled twice',
         run: (_a, ctx) => ({ out: memory.offerRules(ctx.open()) }),
       },
       list: { flags: { lens: { arg: '<l>' } }, help: 'the rules and their states', run: (a, ctx) => ({ out: memory.listRules(ctx.open(), { lens: opt(a, 'lens') }) }) },

@@ -17,7 +17,7 @@
 // read) is refused by the CAS and reported with its current status, and the other lines still apply (exit 1).
 import { DowserError, MoveRefused } from './model.mjs';
 import { clean, move, moveProblem, now, tx } from './store.mjs';
-import { similar } from './memory.mjs';
+import { replayShadow, similar } from './memory.mjs';
 import { sliceOf, syncTrust } from './trust.mjs';
 
 /** @import { Db, Row } from './store-core.mjs' */
@@ -260,7 +260,9 @@ export function applyDecisions(db, runId, { by, decisions, dryRun = false, today
     }
   });
   const events = syncTrust(db);
-  return { code: refused.length ? 1 : 0, out: { run_id: runId, by, applied, refused, kept, marks: marked, ...(overrules.length ? { overruled: overrules } : {}),
+  // the person's same/distinct calls feed the shadow rule ledger now (L1), not only at the next `rules offer`
+  const shadow = replayShadow(db);
+  return { code: refused.length ? 1 : 0, out: { run_id: runId, by, applied, refused, kept, marks: marked, ...(shadow.length ? { shadow_rules: shadow } : {}), ...(overrules.length ? { overruled: overrules } : {}),
     ...(events.length ? { trust_events: events } : {}) } };
 }
 

@@ -252,7 +252,7 @@ export function propose(db, runId, input, { kinds, versions }) {
 
     if (!existing) {
       // a team's no binds here: an accepted rule or a direction exclude holds the new card back (security is only flagged)
-      const rule = heldBy({ lens: c.lens, tokens: ruleTokens(normalizeTopic(c.topic)) }, predicatesFor(db, { lens: c.lens, runId, today: localDate() }));
+      const rule = heldBy({ lens: c.lens, tokens: ruleTokens(normalizeTopic(c.topic)), anchors }, predicatesFor(db, { lens: c.lens, runId, today: localDate() }));
       const held = rule !== undefined && c.lens !== 'security-cra' ? rule : undefined;
       db.prepare(`INSERT INTO proposals (fp, lens, kind, topic, anchors_json, title, rationale, body, effort_json, confidence,
           confidence_why, doc_impact_json, delivery_risk_json, provenance_json, artifacts_json, ${SCORED.join(', ')}, status, first_run_id, last_run_id, created_at, updated_at, held_by)

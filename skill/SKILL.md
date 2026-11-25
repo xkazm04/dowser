@@ -443,6 +443,9 @@ Load `references/triage.md` (statuses, moves, reason codes, budget, trust) and
    - `later`: "You put off <titles> twice. Should Dowser hold back <lens> ideas about <tokens> until
      <until>? After that day they can come back on their own."
    - `focus`: "You accepted <titles>. Should Dowser look for more <lens> work like <tokens>?"
+   - an offer with `record` (a rule formed from your same-work calls): lead with its `record.why`,
+     e.g. "Dowser re-proposed what you snoozed 2 times in 3 runs. A rule would hold 3 cards and
+     spares nothing you accepted. Stop suggesting these?"
    The runner can accept it (optionally edited:
    `rules accept <id> --by human:<name> --text "<edited>"`), or decline it
    (`rules decline <id> --by human:<name>`). Do not offer a declined rule again. `rules offer`

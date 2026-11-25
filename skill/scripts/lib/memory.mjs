@@ -11,7 +11,8 @@ import { linksOf } from './edges.mjs';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DECIDER_RE, DELEGATE_KIND, DowserError, LENSES, STATUSES, isOneOf } from './model.mjs';
+import { DECIDER_RE, DELEGATE_KIND, DowserError, LENSES, STATUSES, heldBy, isOneOf } from './model.mjs';
+import { matchAnchors, ruleMatch } from './rulebook.mjs';
 import { dowserHome, isInside } from './paths.mjs';
 import { endOf, outcomeCounts, outcomeNotes, outcomesOf } from './reflect.mjs';
 import { GENERIC_TOKENS, topicTokens } from './predict.mjs';
@@ -512,6 +513,133 @@ function groupsOf(items, keyOf, min) {
     .sort((a, b) => b.items.length - a.items.length || `${a.lens}|${a.key}|${a.tokens[0]}`.localeCompare(`${b.lens}|${b.key}|${b.tokens[0]}`));
 }
 
+/** Confirmed re-wordings a shadow rule needs, with no call against it, before it is offered (L1). */
+export const SHADOW_SUPPORT = 2;
+/** A shadow rule's id: deterministic per seed (the rejected or snoozed card the re-wordings confirm). @param {string} seed */
+export const shadowId = (seed) => `shadow-${createHash('sha256').update(`shadow|${seed}`).digest('hex').slice(0, 12)}`;
+
+/**
+ * Replays the person's same/distinct calls into the shadow ledger (L1: pending beliefs live apart). Each human
+ * `duplicate-of` edge from a card to a seed (a rejected or snoozed card) is a confirmed re-wording: one `support`
+ * row for the seed's shadow rule, which is formed (state `shadow`: never shown, never binding) with a predicate that
+ * narrows to what the seed and its re-wordings share (topic tokens and anchors). A `distinct-from` edge to the seed,
+ * or an accept of a card propose named as re-wording it (`near_held`), is a `counter` row. Rows are unique per
+ * (rule, card, kind), and sync_state `rules_through` is the last edge replayed: replaying twice adds nothing. A
+ * delegate's verdicts make no edges, so they never move the ledger here. Returns the rules touched.
+ * @param {Db} db
+ * @returns {string[]}
+ */
+export function replayShadow(db) {
+  return tx(db, () => {
+    const through = Number(/** @type {Row | undefined} */ (db.prepare("SELECT value FROM sync_state WHERE key = 'rules_through'").get())?.value ?? 0);
+    const edges = /** @type {Row[]} */ (db.prepare(
+      `SELECT e.id, e.from_fp, e.to_fp, e.kind, e.by, e.at FROM edges e JOIN proposals s ON s.fp = e.to_fp
+       WHERE e.id > ? AND e.kind IN ('duplicate-of', 'distinct-from') AND e.by LIKE 'human:%' AND s.status IN ('rejected', 'snoozed') ORDER BY e.id`,
+    ).all(through));
+    const ins = db.prepare('INSERT OR IGNORE INTO rule_events (rule_id, kind, fp, by, at, note) VALUES (?, ?, ?, ?, ?, ?)');
+    /** @type {Set<string>} */
+    const touched = new Set();
+    let last = through;
+    // a re-wording of a re-wording confirms the same work: support goes to the root seed, found by following the
+    // person's duplicate-of edges from the target (cycle-safe)
+    const up = db.prepare("SELECT to_fp FROM edges WHERE from_fp = ? AND kind = 'duplicate-of' AND by LIKE 'human:%' ORDER BY id LIMIT 1");
+    const rootOf = (/** @type {string} */ fp) => {
+      const seen = new Set([fp]);
+      let cur = fp;
+      for (;;) {
+        const next = /** @type {Row | undefined} */ (up.get(cur))?.to_fp;
+        if (!next || seen.has(String(next))) return cur;
+        seen.add(String(next));
+        cur = String(next);
+      }
+    };
+    for (const e of edges) {
+      last = Number(e.id);
+      const seed = rootOf(String(e.to_fp));
+      const id = shadowId(seed);
+      ins.run(id, e.kind === 'duplicate-of' ? 'support' : 'counter', String(e.from_fp), String(e.by), String(e.at), `edge ${e.kind} ${e.from_fp} -> ${seed}`);
+      touched.add(seed);
+    }
+    // an accept of a card propose named as a re-wording of the seed counts against the seed's rule
+    for (const r of /** @type {Row[]} */ (db.prepare("SELECT key, value FROM sync_state WHERE key LIKE 'known_work:%'").all())) {
+      for (const l of Object.values(/** @type {Record<string, {near: Record<string, string[]>}>} */ (JSON.parse(String(r.value))))) {
+        for (const [fp, held] of Object.entries(l.near ?? {})) {
+          const p = /** @type {Row | undefined} */ (db.prepare("SELECT decided_by, decided_at FROM proposals WHERE fp = ? AND status = 'accepted'").get(fp));
+          if (!p) continue;
+          for (const near of held) {
+            const seed = rootOf(near);
+            if (Number(ins.run(shadowId(seed), 'counter', fp, String(p.decided_by), String(p.decided_at), `accepted re-wording ${fp} of ${seed}`).changes)) touched.add(seed);
+          }
+        }
+      }
+    }
+    for (const seed of touched) formShadow(db, seed);
+    if (last !== through) db.prepare("INSERT INTO sync_state (key, value) VALUES ('rules_through', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(String(last));
+    return [...touched].map(shadowId);
+  });
+}
+
+/**
+ * Forms or narrows the shadow rule of one seed from its ledger: the predicate is what the seed and every supporting
+ * re-wording share (topic tokens without generic words, and anchors). A rule that left `shadow` (offered or decided) is
+ * not touched; with no support yet there is no rule row (the ledger rows wait).
+ * @param {Db} db
+ * @param {string} seed
+ */
+function formShadow(db, seed) {
+  const id = shadowId(seed);
+  const support = /** @type {Row[]} */ (db.prepare("SELECT fp FROM rule_events WHERE rule_id = ? AND kind = 'support' ORDER BY id").all(id)).map((r) => String(r.fp));
+  if (!support.length) return;
+  const cards = /** @type {Row[]} */ (db.prepare('SELECT fp, lens, topic, anchors_json FROM proposals WHERE fp IN (SELECT value FROM json_each(?))').all(JSON.stringify([seed, ...support])));
+  const s = cards.find((c) => c.fp === seed);
+  if (!s) return;
+  let tokens = ruleTokensOf(String(s.topic));
+  let anchors = /** @type {string[]} */ (JSON.parse(String(s.anchors_json)));
+  for (const c of cards) {
+    if (c.fp === seed) continue;
+    const t = new Set(ruleTokensOf(String(c.topic)));
+    const a = new Set(/** @type {string[]} */ (JSON.parse(String(c.anchors_json))));
+    tokens = tokens.filter((x) => t.has(x));
+    anchors = anchors.filter((x) => a.has(x));
+  }
+  const match = clean({ lens: String(s.lens), tokens, anchors: anchors.length ? anchors : undefined });
+  const about = [...tokens, ...(anchors.length ? [`at ${anchors.join(', ')}`] : [])].join(' ');
+  const text = `Do not propose ${s.lens} items about ${about} (re-worded known work)`;
+  const cluster = { kind: 'shadow', seed, fps: [seed, ...support] };
+  const have = /** @type {Row | undefined} */ (db.prepare('SELECT state FROM rules WHERE id = ?').get(id));
+  if (!have) {
+    db.prepare("INSERT INTO rules (id, lens, text, cluster_json, state, offered_at, kind, match_json) VALUES (?, ?, ?, ?, 'shadow', ?, 'exclude', ?)")
+      .run(id, String(s.lens), text, JSON.stringify(cluster), now(), JSON.stringify(match));
+  } else if (have.state === 'shadow') {
+    db.prepare("UPDATE rules SET text = ?, cluster_json = ?, match_json = ? WHERE id = ? AND state = 'shadow'").run(text, JSON.stringify(cluster), JSON.stringify(match), id);
+  }
+}
+
+/** @param {string} topic */
+const ruleTokensOf = (topic) => topicTokens(topic).filter((t) => !GENERIC_TOKENS.has(t));
+
+/**
+ * A shadow rule's record, replayed over the stored cards: `support` (confirmed re-wordings), `counter` (calls against
+ * it), `runs` (distinct runs its seed and supports came from), `would_hold` (stored cards of its lens, not dropped, its
+ * predicate holds) and `spares` (accepted cards among those: work a person wanted that it would have held).
+ * @param {Db} db
+ * @param {Row} r  a rules row
+ */
+export function shadowRecord(db, r) {
+  const count = (/** @type {string} */ kind) => Number(/** @type {Row} */ (db.prepare('SELECT COUNT(DISTINCT fp) AS n FROM rule_events WHERE rule_id = ? AND kind = ?').get(r.id, kind)).n);
+  const pred = { id: String(r.id), lens: String(r.lens), tokens: ruleMatch(r), anchors: matchAnchors(r) };
+  let hold = 0;
+  let spares = 0;
+  for (const c of /** @type {Row[]} */ (db.prepare("SELECT fp, topic, anchors_json, status FROM proposals WHERE lens = ? AND status <> 'dropped'").all(r.lens))) {
+    if (!heldBy({ lens: String(r.lens), tokens: ruleTokensOf(String(c.topic)), anchors: JSON.parse(String(c.anchors_json)) }, [pred])) continue;
+    hold++;
+    if (c.status === 'accepted') spares++;
+  }
+  const fps = r.cluster_json ? /** @type {string[]} */ (JSON.parse(String(r.cluster_json)).fps ?? []) : [];
+  const runs = Number(/** @type {Row} */ (db.prepare('SELECT COUNT(DISTINCT first_run_id) AS n FROM proposals WHERE fp IN (SELECT value FROM json_each(?))').get(JSON.stringify(fps))).n);
+  return { support: count('support'), counter: count('counter'), runs, would_hold: hold, spares };
+}
+
 /**
  * Steering offers from every verdict kind (tiger triage-memory C4; D5 for the first). Over the decision history
  * (local moves, Forge verdicts and a delegate's alike), each item counted by its LATEST decision only:
@@ -533,8 +661,26 @@ function groupsOf(items, keyOf, min) {
  * @returns {{offers: Row[], earlier?: Row[], retire?: Row[]}}
  */
 export function offerRules(db, { today = localDate() } = {}) {
+  replayShadow(db);
   return tx(db, () => {
     const exists = db.prepare('SELECT 1 FROM rules WHERE id = ?');
+    // L1: a shadow rule whose record earned it (SHADOW_SUPPORT confirmed re-wordings, no call against it, a predicate
+    // that holds something) becomes one offer with its record; it counts toward OFFERS_PER_RUN, ahead of new drafts
+    /** @type {Row[]} */
+    const promoted = [];
+    for (const r of /** @type {Row[]} */ (db.prepare("SELECT * FROM rules WHERE state = 'shadow' ORDER BY offered_at, id").all())) {
+      if (promoted.length >= OFFERS_PER_RUN) break;
+      const rec = shadowRecord(db, r);
+      if (rec.support < SHADOW_SUPPORT || rec.counter > 0 || !ruleMatch(r).length) continue;
+      const seed = /** @type {Row | undefined} */ (db.prepare('SELECT status FROM proposals WHERE fp = ?').get(JSON.parse(String(r.cluster_json)).seed));
+      const verb = seed?.status === 'snoozed' ? 'snoozed' : 'rejected';
+      const why = `re-proposed what you ${verb} ${rec.support}x in ${rec.runs} runs; would hold ${rec.would_hold}; ${rec.spares ? `would also hold ${rec.spares} you accepted` : 'spares nothing you accepted'}`;
+      const at = now();
+      const row = /** @type {Row | undefined} */ (db.prepare("UPDATE rules SET state = 'offered', offered_at = ? WHERE id = ? AND state = 'shadow' RETURNING *").get(at, r.id));
+      if (!row) continue;
+      const out = ruleOut(row);
+      promoted.push(/** @type {Row} */ (clean({ ...out, record: { ...rec, why } })));
+    }
     // every fp an existing rule (any state, any kind) already stands on, per (kind, lens)
     /** @type {Set<string>} */
     const covered = new Set();
@@ -569,11 +715,10 @@ export function offerRules(db, { today = localDate() } = {}) {
     }
 
     const ins = db.prepare("INSERT INTO rules (id, lens, text, cluster_json, state, offered_at, kind, until, match_json) VALUES (?, ?, ?, ?, 'offered', ?, ?, ?, ?)");
-    /** @type {Row[]} */
-    const offers = [];
     const at = now();
     const rank = (/** @type {Draft} */ d) => RULE_KINDS.indexOf(d.kind);
-    for (const d of drafts.sort((a, b) => rank(a) - rank(b) || `${a.lens}|${a.reason}`.localeCompare(`${b.lens}|${b.reason}`)).slice(0, OFFERS_PER_RUN)) {
+    const offers = [...promoted];
+    for (const d of drafts.sort((a, b) => rank(a) - rank(b) || `${a.lens}|${a.reason}`.localeCompare(`${b.lens}|${b.reason}`)).slice(0, OFFERS_PER_RUN - promoted.length)) {
       const [token, ...also] = d.tokens;
       const id = ruleId(d.lens, d.reason, token, d.kind);
       const n = d.fps.length;
@@ -585,6 +730,9 @@ export function offerRules(db, { today = localDate() } = {}) {
       // the predicate an accepted exclude or later rule holds cards with (rulebook.mjs, model.mjs heldBy): what the cluster shares
       const match = { lens: d.lens, tokens: [token, ...also] };
       ins.run(id, d.lens, text, JSON.stringify(cluster), at, d.kind, sql(d.until), JSON.stringify(match));
+      // today's clusters feed the same ledger (L1): each item behind the offer is one support row
+      const sup = db.prepare("INSERT OR IGNORE INTO rule_events (rule_id, kind, fp, by, at, note) VALUES (?, 'support', ?, 'skill:dowser', ?, ?)");
+      for (const fp of d.fps) sup.run(id, fp, at, `${d.kind} cluster (${d.reason})`);
       offers.push(/** @type {Row} */ (clean({ id, lens: d.lens, kind: d.kind, state: 'offered', text, cluster, match, until: d.until, titles: d.titles, offered_at: at })));
     }
     // Offers a runner left unanswered on an earlier run are still `offered`: they come back, marked `earlier`,
