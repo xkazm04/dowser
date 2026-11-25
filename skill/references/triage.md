@@ -136,10 +136,19 @@ changes are distinct.
 
 ## Rule offers
 
-When three or more items of one lens were rejected with the same reason code and share a topic
-token, `rules offer` drafts a rule, for example:
+`rules offer` turns repeated verdicts of every kind into steering offers. Each item counts by its
+latest decision only; generic words (`docs`, `md`, `lens`, ...) never make a cluster.
 
-> Do not propose ux-friction items about onboarding (rejected 3x as not-our-direction)
+| Kind | Formed when | Draft text |
+| --- | --- | --- |
+| `exclude` | three items of one lens were rejected with the same reason code and share a topic token, or **one** item was rejected as `not-our-direction` | "Do not propose ux-friction items about onboarding (rejected 3x as not-worth-it)" |
+| `later` | two items of one lens that are still snoozed share a topic token, and at least one snooze has a date | "Hold opportunity items about dark mode until 2026-12-15 (snoozed 2x)". It holds until the latest snooze date, then expires on its own. Snoozes with no date make no offer |
+| `focus` | three accepted items of one lens share a topic token, decided on at least two different days | "Look for more opportunity work like webhook (accepted 3x over 2 days)" |
+
+At most **two** new offers per run (excludes first, then later, then focus); the rest come on the
+next run. An accepted offer reaches the lens's `context` twice: as text under `rules`, and under
+`direction.learned` with its rule id, kind, tokens and, for `later`, its `until` date. A `later`
+rule drops out of both on its date.
 
 - Present each new offer **once**, with its draft text and the titles it came from.
 - An offer the runner left unanswered on an earlier run is still `offered`: `rules offer` returns
@@ -155,8 +164,8 @@ token, `rules offer` drafts a rule, for example:
 - Only accepted rules reach a lens's `context` pack. There they bind like the pack's own
   rules. A declined cluster is never offered again.
 - When the runner asks which rules Dowser follows, run `rules list` (add `--lens <id>` for one
-  lens): every rule with its state (`offered`, `accepted`, `declined`), its wording, the
-  rejections it came from, and when it was offered and decided. Answer from that, not from
+  lens): every rule with its state (`offered`, `accepted`, `declined`), its kind, its wording, the
+  decisions it came from, and when it was offered and decided. Answer from that, not from
   memory of earlier runs.
 - Rules change **what** a lens proposes and **how**, never how many. The budget stays 16 ranked
   per run, at most 4 per lens in the first pass (free run slots then go to the best remaining

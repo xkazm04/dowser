@@ -9,7 +9,7 @@ import { LENSES, isOneOf } from '../shared/model.mjs';
 import { namesOf } from './names.mjs';
 import { logLine } from './observe.mjs';
 import { findProposal, needInbox, refuseSampleKey, toProposal } from './store.mjs';
-import { DELEGATE_KIND, INBOX_STATUSES, NOTE_MAX, OUTCOMES_MAX, OUTCOME_RATINGS, RULES_MAX, RULE_TEXT_MAX, RULE_TITLES_MAX, TRUST_EVENTS_MAX, TRUST_SLICES_MAX, VERDICT_STATUSES } from './types.mjs';
+import { DELEGATE_KIND, INBOX_STATUSES, NOTE_MAX, OUTCOMES_MAX, OUTCOME_RATINGS, RULES_MAX, RULE_KINDS, RULE_TEXT_MAX, RULE_TITLES_MAX, TRUST_EVENTS_MAX, TRUST_SLICES_MAX, VERDICT_STATUSES } from './types.mjs';
 import { AppError, DuplicateKey, errTag, isIso, isObj, needStr, omitAbsent, optStr, sqlv, str } from './util.mjs';
 import { deciderOf } from './verdicts.mjs';
 import { parseJsonArray } from './push.mjs';
@@ -63,8 +63,20 @@ function checkOffer(raw, i) {
     }
     titles = raw.titles.length ? raw.titles : undefined;
   }
-  return /** @type {RuleOffer} */ (omitAbsent({ id: raw.id, lens: raw.lens, text: raw.text.trim(), titles, offered_at: raw.offered_at }));
+  if (raw.kind !== undefined && !isOneOf(RULE_KINDS, raw.kind)) throw new AppError('bad-input', `${at}.kind must be one of ${RULE_KINDS.join(', ')} (omit it for exclude)`);
+  if (raw.until !== undefined && !(typeof raw.until === 'string' && DATE_RE.test(raw.until))) throw new AppError('bad-input', `${at}.until must be a date YYYY-MM-DD`);
+  if (raw.until !== undefined && raw.kind !== 'later') throw new AppError('bad-input', `${at}.until goes only with kind later`);
+  return /** @type {RuleOffer} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text.trim(), titles, until: raw.until, offered_at: raw.offered_at }));
 }
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A rule row's kind and until as the wire carries them (an absent kind is an exclude, and is sent so).
+ * @param {Row} r
+ * @returns {{kind: import('./types.mjs').RuleKind, until?: string}}
+ */
+const kindOf = (r) => /** @type {any} */ (omitAbsent({ kind: isOneOf(RULE_KINDS, r.kind) ? r.kind : 'exclude', until: r.until_date ?? undefined }));
 
 /**
  * `dowser_reflect_sync`. Upserts the offered rules (a rule decided in Forge is never reverted, an offered one
@@ -94,7 +106,7 @@ export async function reflectSync(deps, args, o = {}) {
 
   const rules = (await db.query("SELECT * FROM rules WHERE project_key = ? AND state IN ('accepted', 'declined') ORDER BY decided_at, id", [projectKey]))
     .map((r) => /** @type {RuleDecision} */ ({
-      id: String(r.id), lens: String(r.lens), state: r.state, text: String(r.text),
+      id: String(r.id), lens: String(r.lens), ...kindOf(r), state: r.state, text: String(r.text),
       decided_by: String(r.decided_by ?? ''), decided_at: String(r.decided_at ?? ''),
     }));
   const since = args.outcomes_since;
@@ -120,16 +132,16 @@ async function upsertOffer(db, projectKey, o) {
   if (have.length === 0) {
     try {
       await db.exec(
-        "INSERT INTO rules (project_key, id, lens, text, titles_json, state, offered_at) VALUES (?, ?, ?, ?, ?, 'offered', ?)",
-        [projectKey, o.id, o.lens, o.text, titles, o.offered_at],
+        "INSERT INTO rules (project_key, id, lens, text, titles_json, state, offered_at, kind, until_date) VALUES (?, ?, ?, ?, ?, 'offered', ?, ?, ?)",
+        [projectKey, o.id, o.lens, o.text, titles, o.offered_at, sqlv(o.kind), sqlv(o.until)],
       );
       return;
     } catch (e) {
       if (!(e instanceof DuplicateKey)) throw e; // a concurrent sync inserted it first; refresh below
     }
   }
-  await db.exec("UPDATE rules SET lens = ?, text = ?, titles_json = ?, offered_at = ? WHERE project_key = ? AND id = ? AND state = 'offered'",
-    [o.lens, o.text, titles, o.offered_at, projectKey, o.id]);
+  await db.exec("UPDATE rules SET lens = ?, text = ?, titles_json = ?, offered_at = ?, kind = ?, until_date = ? WHERE project_key = ? AND id = ? AND state = 'offered'",
+    [o.lens, o.text, titles, o.offered_at, sqlv(o.kind), sqlv(o.until), projectKey, o.id]);
 }
 
 /**
@@ -251,7 +263,9 @@ function toRuleRow(r) {
   let titles;
   if (typeof r.titles_json === 'string' && r.titles_json) { try { titles = JSON.parse(r.titles_json); } catch { /* unreadable titles are omitted */ } }
   return /** @type {RuleRow} */ (omitAbsent({
-    id: String(r.id), lens: String(r.lens), text: String(r.text), titles, state: r.state, offered_at: String(r.offered_at), decided_at: r.decided_at,
+    // kind as stored (a rule offered before kinds has none: an exclude), until on a later rule
+    id: String(r.id), lens: String(r.lens), kind: isOneOf(RULE_KINDS, r.kind) ? r.kind : undefined, text: String(r.text), titles, state: r.state,
+    until: r.until_date ?? undefined, offered_at: String(r.offered_at), decided_at: r.decided_at,
   }));
 }
 

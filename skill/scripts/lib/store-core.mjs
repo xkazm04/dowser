@@ -11,7 +11,7 @@ import {
   BANDS, CATEGORIES, CONFIDENCES, DowserError, EVIDENCE_TYPES, LENSES, MVP_RULES, REASONS, RUN_MODES, RUN_STATUSES, STATUSES, VERDICTS,
 } from './model.mjs';
 
-export const USER_VERSION = 8;
+export const USER_VERSION = 9;
 /** The decider the store itself writes for machine moves (creation, resurfacing). */
 export const SYSTEM_DECIDER = 'skill:dowser';
 
@@ -37,6 +37,12 @@ const CHECKED = /** @type {const} */ ([
     mvp_rule: 'mvpRules', predicted_verdict: 'verdicts' }],
   ['evidence', { type: 'evidenceTypes' }],
 ]);
+
+/**
+ * A DDL line of a column added to an existing table after v8: it starts with its comma and names its version
+ * (`  , kind TEXT ... -- v9: ...`), so a test that builds an older file from the current DDL strips it whole.
+ */
+export const ADDED_COLUMN_LINE = /^[ \t]*,[^\n]*-- v\d+:[^\n]*\n/gm;
 
 /** The proposals columns v6 added (scan-finding/1), in DDL order. */
 export const V6_COLUMNS = Object.freeze(['impact', 'impact_why', 'risk', 'category', 'score', 'score_parts_json', 'band', 'mvp', 'mvp_rule',
@@ -235,6 +241,9 @@ CREATE TABLE IF NOT EXISTS rules (
   state         TEXT NOT NULL CHECK (state IN ('offered','accepted','declined')),
   offered_at    TEXT NOT NULL,
   decided_at    TEXT
+  -- columns added after v8 lead with their comma and carry their version, one per line (ADDED_COLUMN_LINE)
+  , kind        TEXT NOT NULL DEFAULT 'exclude' -- v9: exclude | later | focus (memory.mjs RULE_KINDS)
+  , until       TEXT -- v9: YYYY-MM-DD a later rule stops holding on; NULL otherwise
 );
 
 -- WP4 (sync) owns the logic
@@ -348,6 +357,14 @@ PRAGMA user_version = 7;
 -- v8: the proposal relationship graph (lib/edges.mjs).
 ${EDGES_DDL}
 PRAGMA user_version = 8;
+`,
+  8: `
+-- v9: steering offers from every verdict kind (memory.mjs offerRules). A rule's kind: exclude (every rule before v9
+-- was one: "do not propose <lens> items about <token>"), later (hold until a date, then it expires on its own) or
+-- focus; until = the date a later rule stops holding on.
+ALTER TABLE rules ADD COLUMN kind TEXT NOT NULL DEFAULT 'exclude';
+ALTER TABLE rules ADD COLUMN until TEXT;
+PRAGMA user_version = 9;
 `,
   };
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DowserError, MoveRefused } from '../lib/model.mjs';
 import {
-  DDL, USER_VERSION, V6_COLUMNS, evidenceOf, getProposal, move, openStore, propose, resurfaces, runFinish, runStart, statusSummary, transitionsOf,
+  ADDED_COLUMN_LINE, DDL, USER_VERSION, V6_COLUMNS, evidenceOf, getProposal, move, openStore, propose, resurfaces, runFinish, runStart, statusSummary, transitionsOf,
 } from '../lib/store.mjs';
 import { KINDS, candidate, removeDir, tempDir } from './_fixture.mjs';
 
@@ -25,8 +25,7 @@ after(() => { db.close(); removeDir(dir); });
 const prop = (over) => propose(db, run, candidate(over), { kinds: KINDS });
 
 test('the store opens WAL at user_version 6 and is re-openable', () => {
-  assert.equal(USER_VERSION, 8);
-  assert.equal(Number(/** @type {any} */ (db.prepare('PRAGMA user_version').get()).user_version), 8);
+  assert.equal(Number(/** @type {any} */ (db.prepare('PRAGMA user_version').get()).user_version), USER_VERSION);
   assert.equal(String(/** @type {any} */ (db.prepare('PRAGMA journal_mode').get()).journal_mode).toLowerCase(), 'wal');
   const cols = /** @type {any[]} */ (db.prepare('PRAGMA table_info(proposals)').all()).map((c) => c.name);
   assert.ok(cols.includes('issue_ref') && cols.includes('issue_url'), 'a fresh store has the v2 columns');
@@ -35,7 +34,7 @@ test('the store opens WAL at user_version 6 and is re-openable', () => {
 });
 
 /** The v1 schema: the current one without the v3 outcomes block, the issue columns (v1 -> v2), the v4 artifacts column and the v5 snooze_until column. */
-const DDL_V1 = DDL.split('-- v3:')[0].replace(/^\s*(issue_ref|issue_url|artifacts_json|snooze_until)\s.*\n/gm, '')
+const DDL_V1 = DDL.split('-- v3:')[0].replace(ADDED_COLUMN_LINE, '').replace(/^\s*(issue_ref|issue_url|artifacts_json|snooze_until)\s.*\n/gm, '')
   .replace(new RegExp(`^\\s*(${V6_COLUMNS.join('|')})\\s.*\\n`, 'gm'), '').replace(`PRAGMA user_version = ${USER_VERSION};`, 'PRAGMA user_version = 1;');
 
 test('a v1 store file is upgraded to the current version in place, data intact; an unknown version is refused', () => {
@@ -57,7 +56,7 @@ test('a v1 store file is upgraded to the current version in place, data intact; 
 
   const up = openStore(file);
   try {
-    assert.equal(Number(/** @type {any} */ (up.prepare('PRAGMA user_version').get()).user_version), 8);
+    assert.equal(Number(/** @type {any} */ (up.prepare('PRAGMA user_version').get()).user_version), USER_VERSION);
     assert.ok((/** @type {any[]} */ (up.prepare('PRAGMA table_info(proposals)').all())).some((c) => c.name === 'artifacts_json'));
     assert.equal(getProposal(up, 'aaaaaaaaaaaaaaaa')?.artifacts, undefined, 'artifacts start absent');
     assert.ok(up.prepare("SELECT 1 FROM sqlite_master WHERE name = 'outcomes'").get());
@@ -75,11 +74,13 @@ test('a v1 store file is upgraded to the current version in place, data intact; 
   assert.equal(getProposal(again, 'aaaaaaaaaaaaaaaa')?.issue_ref, 'SHOP-1', 'an upgraded file reopens unchanged');
   again.close();
 
-  const v9 = join(dir, 'v9.db');
-  const r9 = new DatabaseSync(v9);
-  r9.exec('PRAGMA user_version = 9');
-  r9.close();
-  assert.throws(() => openStore(v9), (e) => e instanceof DowserError && e.code === 3 && /user_version 9/.test(e.message));
+  // a version this Dowser does not know yet (a newer Dowser wrote it) is refused
+  const future = USER_VERSION + 1;
+  const vf = join(dir, `v${future}.db`);
+  const rf = new DatabaseSync(vf);
+  rf.exec(`PRAGMA user_version = ${future}`);
+  rf.close();
+  assert.throws(() => openStore(vf), (e) => e instanceof DowserError && e.code === 3 && new RegExp(`user_version ${future}`).test(e.message));
 });
 
 test('propose: created, duplicate, evidence-grew, invalid', () => {

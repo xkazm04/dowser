@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { KINDS, candidate, gitRepo, removeDir, tempDir } from './_fixture.mjs';
-import { openStore, propose, runStart } from '../lib/store.mjs';
+import { USER_VERSION, openStore, propose, runStart } from '../lib/store.mjs';
 import { exportOffers, ingestReflect, outcomeCounts, outcomeNotes, outcomesOf } from '../lib/reflect.mjs';
 import { callTool, emptyBackend, TOOLS } from '../../../tools/mock-forge-mcp.mjs';
 
@@ -88,7 +88,7 @@ function rows(sql) {
 test('setup: three same-reason rejections offer a rule; `reflect export` is read-only and shapes the tool arguments', () => {
   const init = cli('init');
   assert.equal(init.code, 0, init.stderr);
-  assert.equal(init.out.user_version, 8);
+  assert.equal(init.out.user_version, USER_VERSION);
   projectKey = init.out.project_key;
   runId = cli('run', 'start', '--mode', 'full').out.run_id;
   const lines = [
@@ -127,7 +127,8 @@ test('setup: three same-reason rejections offer a rule; `reflect export` is read
   assert.equal(ex.out.project_key, projectKey);
   const sent = JSON.parse(ex.out.rules_json);
   assert.equal(sent.length, 1);
-  assert.deepEqual(Object.keys(sent[0]).sort(), ['id', 'lens', 'offered_at', 'text', 'titles']);
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['id', 'kind', 'lens', 'offered_at', 'text', 'titles']);
+  assert.equal(sent[0].kind, 'exclude');
   assert.equal(sent[0].id, offer.id);
   assert.equal(sent[0].lens, 'opportunity');
   assert.equal(sent[0].text, offer.text);

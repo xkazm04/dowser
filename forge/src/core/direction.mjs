@@ -7,8 +7,8 @@
 // inserted first) the UPDATE again - the last writer wins, and every step is one statement. A clear is a DELETE.
 import { needInbox, refuseSampleKey } from './store.mjs';
 import { deciderOf } from './verdicts.mjs';
-import { AppError, DuplicateKey, isObj, needStr, optStr } from './util.mjs';
-import { DIRECTION_ITEMS_MAX, DIRECTION_LINE_MAX, DIRECTION_SPACES_MAX, NOTE_MAX, SPACE_KEY_RE } from './types.mjs';
+import { AppError, DuplicateKey, isObj, needStr, omitAbsent, optStr } from './util.mjs';
+import { DIRECTION_ITEMS_MAX, DIRECTION_LINE_MAX, DIRECTION_SPACES_MAX, NOTE_MAX, RULE_KINDS, SPACE_KEY_RE } from './types.mjs';
 import { LENSES, isOneOf } from '../shared/model.mjs';
 
 /**
@@ -95,7 +95,27 @@ async function lensesOf(db, projectKey) {
 }
 
 /**
- * `direction.get`: the inbox's direction per lens (lenses without one omitted).
+ * The accepted steering rules that hold today, per lens (read-only: a rule changes only when it is decided). A
+ * `later` rule whose date has come has expired and is left out; an absent kind is an exclude.
+ * @param {Deps} d
+ * @param {string} projectKey
+ * @returns {Promise<NonNullable<DirectionOutput['learned']>>}
+ */
+async function learnedOf(d, projectKey) {
+  const today = d.now().toISOString().slice(0, 10);
+  /** @type {NonNullable<DirectionOutput['learned']>} */
+  const out = {};
+  for (const r of await d.db.query("SELECT id, lens, kind, text, until_date FROM rules WHERE project_key = ? AND state = 'accepted' ORDER BY decided_at, id", [projectKey])) {
+    const kind = isOneOf(RULE_KINDS, r.kind) ? r.kind : 'exclude';
+    if (kind === 'later' && !(typeof r.until_date === 'string' && r.until_date > today)) continue;
+    (out[String(r.lens)] ??= []).push(/** @type {import('./types.mjs').LearnedRule} */ (omitAbsent({ id: String(r.id), kind, text: String(r.text), until: r.until_date ?? undefined })));
+  }
+  return out;
+}
+
+/**
+ * `direction.get`: the inbox's direction per lens (lenses without one omitted), and under `learned` the steering
+ * rules the team accepted from Dowser's offers (omitted when none holds).
  * @param {Deps} d
  * @param {Record<string, any>} p
  * @returns {Promise<DirectionOutput>}
@@ -103,7 +123,9 @@ async function lensesOf(db, projectKey) {
 export async function directionGet(d, p) {
   const projectKey = needStr(p, 'project_key');
   await needInbox(d.db, projectKey);
-  return lensesOf(d.db, projectKey);
+  const out = await lensesOf(d.db, projectKey);
+  const learned = await learnedOf(d, projectKey);
+  return Object.keys(learned).length ? { ...out, learned } : out;
 }
 
 /**
@@ -117,7 +139,10 @@ export async function directionTool(d, a) {
   refuseSampleKey(a.project_key); // a scan never reads the sample's direction (it is the sample's, not a team's)
   const lens = optStr(a, 'lens');
   if (lens !== undefined && lens !== 'all') needLens(lens);
-  const out = await directionGet(d, a);
+  // the skill reads accepted rules from its own store (reflect and hydrate carry them): learned is Settings' only
+  const projectKey = needStr(a, 'project_key');
+  await needInbox(d.db, projectKey);
+  const out = await lensesOf(d.db, projectKey);
   if (lens === undefined || lens === 'all') return out;
   const one = out.lenses[lens];
   return { lenses: one ? { [lens]: one } : {} };

@@ -359,7 +359,8 @@ export const COMMANDS = {
   context: {
     flags: { run: RUN_FLAG, lens: { arg: '<l>', required: true }, focus: { arg: '<f>' } },
     help: '-> {lens, lens_version, kinds, budget, suppressed, near (open and held-back items, then up to 20 accepted ones, each ' +
-      'with fp, topic, anchors), rules, exemplars, outcomes?: {right, partly, wrong}, since_sha?, focus?, direction?}',
+      'with fp, topic, anchors), rules, exemplars, outcomes?: {right, partly, wrong}, since_sha?, focus?, direction?} (direction.learned: ' +
+      'the accepted steering rules [{id, kind, text, tokens?, until?}]; a later rule drops out on its date)',
     run(a, ctx) {
       const db = ctx.open();
       return { out: memory.contextPack(db, { runId: req(a, 'run'), lens: req(a, 'lens'), focus: opt(a, 'focus') }) };
@@ -399,7 +400,12 @@ export const COMMANDS = {
 
   rules: {
     subs: {
-      offer: { help: 'offer a rule for every (lens, reason, token) rejected 3+ times', run: (_a, ctx) => ({ out: memory.offerRules(ctx.open()) }) },
+      offer: {
+        help: 'steering offers, at most 2 new per run -> {offers, earlier?}: exclude (a lens, reason and topic token rejected 3+ times, ' +
+          'or once as not-our-direction), later (a lens and token snoozed 2+ times; until = the latest snooze date, then it expires), ' +
+          'focus (a lens and token accepted 3+ times over 2+ days); a declined offer never returns',
+        run: (_a, ctx) => ({ out: memory.offerRules(ctx.open()) }),
+      },
       list: { flags: { lens: { arg: '<l>' } }, help: 'the rules and their states', run: (a, ctx) => ({ out: memory.listRules(ctx.open(), { lens: opt(a, 'lens') }) }) },
       accept: decideRule('accepted'),
       decline: decideRule('declined'),

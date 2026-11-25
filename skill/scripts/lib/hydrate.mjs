@@ -13,6 +13,8 @@ import { evidenceSnapshot } from './proposals.mjs';
 import { clean, newRunId, now, sql, tx } from './store-core.mjs';
 
 /** @typedef {import('./store-core.mjs').Db} Db */
+/** A rule's kinds (memory.mjs RULE_KINDS; not imported: memory.mjs reads the store through store.mjs). */
+const RULE_KINDS = ['exclude', 'later', 'focus'];
 /** @typedef {Record<string, any>} Row */
 
 export const HYDRATE_HARNESS = 'dowser-hydrate';
@@ -129,9 +131,18 @@ export function hydrate(db, doc) {
         invalid.push({ kind: 'rule', index: i, why: 'a rule needs id, lens, text, offered_at and state accepted|declined' });
         continue;
       }
+      if (rr.kind !== undefined && !RULE_KINDS.includes(rr.kind)) {
+        invalid.push({ kind: 'rule', index: i, why: `kind must be one of ${RULE_KINDS.join('|')}` });
+        continue;
+      }
+      if (rr.until !== undefined && !(typeof rr.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rr.until))) {
+        invalid.push({ kind: 'rule', index: i, why: 'until is a date YYYY-MM-DD' });
+        continue;
+      }
       const cluster = clean({ decided_by: str(rr.decided_by) ? rr.decided_by : undefined, hydrated_from: 'dowser_memory_pull' });
-      const res = db.prepare('INSERT OR IGNORE INTO rules (id, lens, text, cluster_json, state, offered_at, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(rr.id, rr.lens, rr.text, JSON.stringify(cluster), rr.state, rr.offered_at, sql(str(rr.decided_at) ? rr.decided_at : undefined));
+      const res = db.prepare('INSERT OR IGNORE INTO rules (id, lens, text, cluster_json, state, offered_at, decided_at, kind, until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(rr.id, rr.lens, rr.text, JSON.stringify(cluster), rr.state, rr.offered_at, sql(str(rr.decided_at) ? rr.decided_at : undefined),
+          rr.kind ?? 'exclude', sql(rr.until));
       rulesAdded += Number(res.changes);
     }
     return {

@@ -66,8 +66,8 @@ import { LENSES, STORE_OWNED, resurfaces, validateCandidate } from '../skill/scr
  * @typedef {{seq: number, fp: string, status: string, reason?: string, note?: string, merged_into?: string, decided_by: string,
  *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string}} Verdict
  * @typedef {{path: string, files: number, churn_90d: number, authors_90d?: number, last_change?: string}} Area
- * @typedef {{id: string, lens: string, text: string, titles?: string[], offered_at: string, state: 'offered' | 'accepted' | 'declined',
- * decided_by?: string, decided_at?: string}} RuleRecord
+ * @typedef {{id: string, lens: string, kind?: string, text: string, titles?: string[], until?: string, offered_at: string, state: 'offered' | 'accepted' | 'declined',
+ * decided_by?: string, decided_at?: string}} RuleRecord  kind: exclude | later | focus (absent = exclude); until only on later
  * @typedef {{ref: string, fp: string, rating: string, note?: string, issue_ref: string, decided_by: string, recorded_at: string}} OutcomeRecord
  * @typedef {{items: Record<string, Item>, verdicts: Verdict[], areas: Area[], areas_run_id?: string,
  *   rules?: Record<string, RuleRecord>, outcomes?: OutcomeRecord[], trust?: Obj, deliveries?: unknown[],
@@ -88,6 +88,8 @@ const AREAS_MAX = 200;
 const JSON_MAX = 4 * 1024 * 1024;
 const RULES_MAX = 50;
 const TITLES_MAX = 10;
+/** A rule's kinds (Forge types.mjs RULE_KINDS; absent = exclude). */
+const RULE_KINDS = ['exclude', 'later', 'focus'];
 const OUTCOMES_MAX = 200;
 /** Decided items per memory page (forge/src/core/memory.mjs MEMORY_PAGE). */
 const MEMORY_PAGE = 50;
@@ -141,7 +143,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { ref: S, status: S, note: S, url: S }, required: ['ref', 'status'], additionalProperties: false } },
   { name: 'dowser_areas_push', description: 'Replace the project\'s area stats (areas_json, a JSON array of at most 200 {path,files,churn_90d,authors_90d?,last_change?}). Returns {stored}.',
     inputSchema: { type: 'object', properties: { project_key: S, run_id: S, areas_json: S }, required: ['project_key', 'run_id', 'areas_json'], additionalProperties: false } },
-  { name: 'dowser_reflect_sync', description: 'Offer rules (rules_json, a JSON array of at most 50 {id,lens,text,titles?,offered_at}) and read back every rule a person decided plus the newest 200 outcomes (with outcomes_since, an ISO time: the oldest 200 at or after it, and outcomes_more when more follow). Idempotent. Returns {rules:[{id,lens,state,text,decided_by,decided_at}], outcomes:[{ref,fp,rating,note?,issue_ref,decided_by,recorded_at}], outcomes_more?}.',
+  { name: 'dowser_reflect_sync', description: 'Offer rules (rules_json, a JSON array of at most 50 {id,lens,kind?,text,titles?,until?,offered_at}; kind exclude|later|focus, until YYYY-MM-DD only on later) and read back every rule a person decided plus the newest 200 outcomes (with outcomes_since, an ISO time: the oldest 200 at or after it, and outcomes_more when more follow). Idempotent. Returns {rules:[{id,lens,kind,state,text,until?,decided_by,decided_at}], outcomes:[{ref,fp,rating,note?,issue_ref,decided_by,recorded_at}], outcomes_more?}.',
     inputSchema: { type: 'object', properties: { project_key: S, rules_json: S, trust_json: S, outcomes_since: S, deliveries_json: S }, required: ['project_key'], additionalProperties: false } },
   { name: 'dowser_direction_get', description: 'What the team set in Settings for each lens of this inbox (lens = one lens id, or all). Returns {lenses:{[lens]:{focus?,exclude?,notes?,spaces?}}}.',
     inputSchema: { type: 'object', properties: { project_key: S, lens: S }, required: ['project_key'], additionalProperties: false } },
@@ -402,7 +404,8 @@ function dowserMemoryPull(b, args) {
   if (after === 0) {
     out.rules = Object.values(/** @type {Record<string, RuleRecord>} */ (p.rules)).filter((r) => r.state !== 'offered')
       .sort((x, y) => String(x.decided_at).localeCompare(String(y.decided_at)) || x.id.localeCompare(y.id))
-      .map((r) => omitAbsent({ id: r.id, lens: r.lens, state: r.state, text: r.text, offered_at: r.offered_at, decided_by: r.decided_by, decided_at: r.decided_at }));
+      .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until, offered_at: r.offered_at,
+        decided_by: r.decided_by, decided_at: r.decided_at }));
   }
   return out;
 }
@@ -535,15 +538,18 @@ function dowserReflectSync(b, args) {
     if (raw.titles !== undefined && (!Array.isArray(raw.titles) || raw.titles.length > TITLES_MAX || raw.titles.some((/** @type {unknown} */ t) => !str(t)))) {
       throw new ToolError('bad-input', `${at}.titles is at most ${TITLES_MAX} non-empty strings`);
     }
+    // as Forge: kind is exclude | later | focus (absent = exclude); until (YYYY-MM-DD) goes only with later
+    if (raw.kind !== undefined && !RULE_KINDS.includes(raw.kind)) throw new ToolError('bad-input', `${at}.kind must be one of ${RULE_KINDS.join(', ')}`);
+    if (raw.until !== undefined && (raw.kind !== 'later' || !/^\d{4}-\d{2}-\d{2}$/.test(String(raw.until)))) throw new ToolError('bad-input', `${at}.until is a date YYYY-MM-DD and goes only with kind later`);
   });
   for (const raw of /** @type {Obj[]} */ (offers)) {
     const cur = rules[raw.id];
     if (cur && cur.state !== 'offered') continue; // a decided rule is never reverted
-    rules[raw.id] = /** @type {RuleRecord} */ (omitAbsent({ id: raw.id, lens: raw.lens, text: raw.text, titles: raw.titles, offered_at: raw.offered_at, state: 'offered' }));
+    rules[raw.id] = /** @type {RuleRecord} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text, titles: raw.titles, until: raw.until, offered_at: raw.offered_at, state: 'offered' }));
   }
   const decided = Object.values(rules).filter((r) => r.state !== 'offered')
     .sort((x, y) => String(x.decided_at).localeCompare(String(y.decided_at)) || x.id.localeCompare(y.id))
-    .map((r) => omitAbsent({ id: r.id, lens: r.lens, state: r.state, text: r.text, decided_by: r.decided_by, decided_at: r.decided_at }));
+    .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until, decided_by: r.decided_by, decided_at: r.decided_at }));
   if (args.outcomes_since === undefined) {
     const outcomes = /** @type {OutcomeRecord[]} */ (p.outcomes).slice(-OUTCOMES_MAX).map((o) => omitAbsent(o));
     return { rules: decided, outcomes };

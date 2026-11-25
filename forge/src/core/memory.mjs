@@ -51,7 +51,8 @@ export async function memoryPull(deps, args) {
   if (rows.length > MEMORY_PAGE) out.more = true;
   if (after === 0) {
     out.rules = (await db.query("SELECT * FROM rules WHERE project_key = ? AND state IN ('accepted', 'declined') ORDER BY decided_at, id", [projectKey]))
-      .map((r) => omitAbsent({ id: r.id, lens: r.lens, state: r.state, text: r.text, offered_at: r.offered_at, decided_by: r.decided_by, decided_at: r.decided_at }));
+      .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until_date, offered_at: r.offered_at,
+        decided_by: r.decided_by, decided_at: r.decided_at }));
   }
   return out;
 }

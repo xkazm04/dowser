@@ -404,8 +404,14 @@ Load `references/triage.md` (statuses, moves, reason codes, budget, trust) and
    `would_apply` and changes nothing. Single `move` calls (step 2) stay valid for one card.
 4. `<name>` is the runner's name as they give it, or `runner` if they decline. Never record a
    human decision the runner did not make in this dialog.
-5. **Rule offers.** After the dialog, run `rules offer`. Present each new offer **once**, as its
-   draft text and the items it came from. The runner can accept it (optionally edited:
+5. **Rule offers.** After the dialog, run `rules offer` (at most two new offers per run; kinds in
+   `references/triage.md` "Rule offers"). Present each new offer **once**, as its draft text and the
+   items it came from, as one yes/no question. Guided wording by `kind`:
+   - `exclude`: "You turned down <titles>. Should Dowser stop suggesting <lens> ideas about <tokens>?"
+   - `later`: "You put off <titles> twice. Should Dowser hold back <lens> ideas about <tokens> until
+     <until>? After that day they can come back on their own."
+   - `focus`: "You accepted <titles>. Should Dowser look for more <lens> work like <tokens>?"
+   The runner can accept it (optionally edited:
    `rules accept <id> --by human:<name> --text "<edited>"`), or decline it
    (`rules decline <id> --by human:<name>`). Do not offer a declined rule again. `rules offer`
    never returns it. An offer the runner left unanswered on an earlier run comes back in

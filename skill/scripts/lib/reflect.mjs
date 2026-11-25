@@ -64,7 +64,8 @@ export function exportOffers(db, projectKey) {
       const p = /** @type {Row | undefined} */ (db.prepare('SELECT title FROM proposals WHERE fp = ?').get(fp));
       return p ? String(p.title) : undefined;
     }).filter((t) => t !== undefined);
-    return clean({ id: r.id, lens: r.lens, text: r.text, titles: titles.length ? titles : undefined, offered_at: r.offered_at });
+    // kind (exclude | later | focus) and a later rule's until ride along, additive to forge-mcp-2 (absent kind = exclude)
+    return clean({ id: r.id, lens: r.lens, kind: r.kind, text: r.text, titles: titles.length ? titles : undefined, until: r.until, offered_at: r.offered_at });
   });
   const trust = trustReport(db, { sync: false, maxEvents: TRUST_EVENTS_MAX, cards: false });
   const newest = /** @type {Row} */ (db.prepare('SELECT MAX(recorded_at) AS at FROM outcomes').get()).at;

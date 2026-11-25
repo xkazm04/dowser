@@ -395,6 +395,8 @@ Input: `{project_key, rules_json?, trust_json?, outcomes_since?, deliveries_json
 | `rules_json[].lens` | string | required: `opportunity`, `ux-friction`, `doc-drift` or `security-cra` |
 | `rules_json[].text` | string | required, 1-2000 characters. The draft wording |
 | `rules_json[].titles` | string[] | optional, at most 10, the titles of the rejected items behind the rule. Omitted when there are none |
+| `rules_json[].kind` | string | optional: `exclude` (do not propose), `later` (hold until a date, then it expires on its own) or `focus` (look for more). Absent is `exclude`: every rule before kinds was one. Stored in `rules.kind` (migration v036). Additive |
+| `rules_json[].until` | string | optional, `YYYY-MM-DD`, only with `kind: later`: the day the rule stops holding. Stored in `rules.until_date` (migration v037). Additive |
 | `rules_json[].offered_at` | string | required ISO timestamp |
 | `trust_json` | string | optional. A JSON object `{slices, events}`: the skill store's per-slice trust (`reflect export`, from `skill/scripts/lib/trust.mjs`), at most 200 slices and the newest 50 events. Forge stores it whole per inbox (table `trust`, migration v023) and shows it in the Learning tab; it never computes or acts on a level itself. Omitted (or empty) leaves the stored one. Malformed is `bad-input` |
 | `trust_json.slices[]` | object | `{slice, level, ceiling, start, n, agreement?, changed_at?, reason?}`: `slice` `<category>\|<lens>\|<risk_class>\|<size>` (at most 200 chars), levels 0-3 (Dowser's ceiling is 1), `n` >= 0 decisions in the current window, `agreement` 0-1 (omitted when n is 0) |
@@ -417,6 +419,8 @@ Output:
 |---|---|---|
 | `rules[]` | | every rule a person decided in Forge, oldest decision first. Rules that are still `offered` are not returned |
 | `rules[].state` | string | `accepted` or `declined` |
+| `rules[].kind` | string | `exclude`, `later` or `focus`; a rule offered without a kind answers `exclude`. Additive |
+| `rules[].until` | string | only on a `later` rule: its `YYYY-MM-DD`. Additive |
 | `rules[].text` | string | the wording on file: the person's edit when they edited it while accepting, else the offered text |
 | `rules[].decided_by`, `decided_at` | string | like a verdict: `forge:<accountId>` and an ISO timestamp |
 | `outcomes[]` | | without `outcomes_since`, the newest 200 outcomes of the project, newest first; with it, see `outcomes_since`. An outcome is how the person who owns the issue rates an accepted item |
@@ -426,7 +430,7 @@ Output:
 | `outcomes[].ref`, `fp`, `issue_ref` | string | the inbox item, its fingerprint and the Jira issue it created |
 
 **Idempotency and precedence.** Rules upsert by `(project_key, id)`. A rule that is still offered has its
-`lens`, `text`, `titles` and `offered_at` refreshed by a later push. A rule a person has decided in Forge
+`lens`, `kind`, `text`, `titles`, `until` and `offered_at` refreshed by a later push. A rule a person has decided in Forge
 is **never reverted** by a push, and its decided text is never overwritten: the Forge decision wins.
 Repeating a call changes nothing. The skill applies the returned decisions the way it applies verdicts
 (accepted rule: the lens prompt carries it; declined: it is never offered again).
@@ -455,7 +459,7 @@ Output:
 | `items[]` | object | at most 50 decided items (`accepted`, `rejected`, `snoozed`, `merged`; never `open`). Each is the dowser-proposal record as it was pushed (its `evidence` as `{type, ref, quote?, url?}`), without the pushed `status`, plus the decision: `fp`, `external_ref`, `status`, `reason?`, `note?`, `merged_into?` (an fp, or a Jira key for a merge into an issue), `decided_by`, `decided_at`, `issue_ref?`, `issue_url?`, `snooze_until?` |
 | `cursor` | string | pass it as `after` for the next page |
 | `more` | boolean | only when another page follows; omitted otherwise |
-| `rules[]` | object | first page only (`after: "0"`): the rules decided in Forge, `{id, lens, state, text, offered_at, decided_by?, decided_at?}`, `state` `accepted` or `declined` |
+| `rules[]` | object | first page only (`after: "0"`): the rules decided in Forge, `{id, lens, kind, state, text, until?, offered_at, decided_by?, decided_at?}`, `state` `accepted` or `declined`, `kind` as in `dowser_reflect_sync` (additive) |
 
 The skill checks every item before storing it (the fingerprint must match the record) and leaves an fp it already
 holds alone: local memory wins.

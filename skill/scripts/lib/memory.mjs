@@ -16,7 +16,7 @@ import { dowserHome, isInside } from './paths.mjs';
 import { outcomeCounts, outcomeNotes, outcomesOf } from './reflect.mjs';
 import { topicTokens } from './predict.mjs';
 import { directionFor } from './direction.mjs';
-import { clean, evidenceOf, getProposal, getRun, now, transitionsOf, tx } from './store.mjs';
+import { clean, evidenceOf, getProposal, getRun, localDate, now, sql, transitionsOf, tx } from './store.mjs';
 
 /**
  * @typedef {import('./store.mjs').Db} Db
@@ -42,6 +42,20 @@ export const NOTE_CAP = 300;
 const clip = (s, n) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 /** Items of one (lens, reason, token) needed before a rule is offered (D5). */
 export const RULE_THRESHOLD = 3;
+/**
+ * The reason one rejection is enough for: "true, but not where the product is going" is a team saying no to a
+ * direction, so a single one becomes an exclude offer (operator default, tiger triage-memory C4).
+ */
+export const DIRECTION_REASON = 'not-our-direction';
+/** Snoozed items of one (lens, token) that make a `later` offer. */
+export const LATER_THRESHOLD = 2;
+/** Accepted items of one (lens, token), decided on at least FOCUS_DAYS distinct days, that make a `focus` offer. */
+export const FOCUS_THRESHOLD = 3;
+export const FOCUS_DAYS = 2;
+/** New offers one `rules offer` makes at most (one call per run): the rest wait for the next run. */
+export const OFFERS_PER_RUN = 2;
+/** A rule's kind: exclude (do not propose), later (hold until a date, then expire on its own), focus (look for more). */
+export const RULE_KINDS = /** @type {const} */ (['exclude', 'later', 'focus']);
 
 // ------------------------------------------------------------------------------------------- lens packs
 
@@ -196,8 +210,9 @@ export function contextPack(db, { runId, lens, focus, lensDir }) {
     })));
   }
 
-  const rules =/** @type {Row[]} */ (db.prepare("SELECT id, text FROM rules WHERE lens = ? AND state = 'accepted' ORDER BY decided_at, id").all(lens))
-    .map((r) => ({ id: String(r.id), text: String(r.text) }));
+  // accepted rules of the lens; a `later` rule holds until its date, then drops out on its own
+  const ruleRows = activeRules(db, lens, localDate());
+  const rules = ruleRows.map((r) => ({ id: String(r.id), text: String(r.text) }));
 
   const exemplarRows = /** @type {Row[]} */ (db.prepare(
     `SELECT p.fp, p.title, p.rationale, p.effort_json FROM proposals p WHERE p.lens = ? AND p.status = 'accepted'
@@ -225,8 +240,40 @@ export function contextPack(db, { runId, lens, focus, lensDir }) {
     outcomes: counts ? { ...counts, ...(notes.length ? { notes } : {}) } : undefined,
     since_sha: run.mode === 'incremental' ? run.base_sha : undefined,
     focus: focus ?? run.focus,
-    direction: directionFor(db, runId, lens),
+    direction: withLearned(directionFor(db, runId, lens), ruleRows),
   }));
+}
+
+/**
+ * The accepted rules of a lens that hold today: every accepted rule but a `later` one whose date has come (it
+ * expires on its own, as a dated snooze wakes on its day). Oldest decision first.
+ * @param {Db} db
+ * @param {string} lens
+ * @param {string} today `YYYY-MM-DD`
+ * @returns {Row[]}
+ */
+export function activeRules(db, lens, today) {
+  return /** @type {Row[]} */ (db.prepare(
+    "SELECT * FROM rules WHERE lens = ? AND state = 'accepted' AND NOT (kind = 'later' AND (until IS NULL OR until <= ?)) ORDER BY decided_at, id",
+  ).all(lens, today));
+}
+
+/**
+ * The team's direction with what the team accepted from Dowser's offers added under `learned`
+ * (`[{id, kind, text, tokens, until?}]`, read-only: it changes only when a rule is decided). Undefined when there is
+ * neither.
+ * @param {import('./direction.mjs').LensDirection | undefined} direction
+ * @param {Row[]} rules  activeRules
+ * @returns {Row | undefined}
+ */
+function withLearned(direction, rules) {
+  const learned = rules.map((r) => {
+    const c = r.cluster_json ? JSON.parse(String(r.cluster_json)) : {};
+    const tokens = typeof c.token === 'string' ? [c.token, ...(Array.isArray(c.also_tokens) ? c.also_tokens : [])] : undefined;
+    return /** @type {Row} */ (clean({ id: String(r.id), kind: String(r.kind), text: String(r.text), tokens, until: r.until }));
+  });
+  if (!learned.length) return direction;
+  return { ...(direction ?? {}), learned };
 }
 
 // ------------------------------------------------------------------------------------------- similar
@@ -336,11 +383,13 @@ export function list(db, { lens, status, title } = {}) {
 // ------------------------------------------------------------------------------------------- rules
 
 /**
- * A rule id, deterministic per cluster key (lens, reason, token): the same cluster can never be inserted
- * twice, whatever became of the first offer.
- * @param {string} lens @param {string} reason @param {string} token
+ * A rule id, deterministic per cluster key (kind, lens, reason, token): the same cluster can never be inserted
+ * twice, whatever became of the first offer. An exclude keeps the pre-v9 key (lens, reason, token), so a store's
+ * existing offers keep their ids.
+ * @param {string} lens @param {string} reason @param {string} token @param {typeof RULE_KINDS[number]} [kind]
  */
-export const ruleId = (lens, reason, token) => `rule-${createHash('sha256').update(`${lens}|${reason}|${token}`).digest('hex').slice(0, 12)}`;
+export const ruleId = (lens, reason, token, kind = 'exclude') =>
+  `rule-${createHash('sha256').update(kind === 'exclude' ? `${lens}|${reason}|${token}` : `${kind}|${lens}|${reason}|${token}`).digest('hex').slice(0, 12)}`;
 
 /**
  * The rule as JSON (cluster parsed, absent keys omitted).
@@ -353,60 +402,132 @@ function ruleOut(r) {
 }
 
 /**
- * Computes rejection clusters over the transition history (local moves and ingested Forge verdicts alike):
- * a (lens, reason, topic token) shared by at least RULE_THRESHOLD distinct rejected items. An item counts by its latest
- * decision only: one rejected, resurfaced and then accepted (or snoozed, merged, rejected again for another reason)
- * no longer stands for that rejection. Each new cluster is
- * inserted once as an `offered` rule with a draft text; a cluster whose id exists (offered, accepted or
- * declined) is never offered again. Clusters of one (lens, reason) that cover the very same items are one
- * offer, named by its longest token. Returns only the offers inserted now.
+ * The items whose LATEST decision (a move to accepted, rejected, snoozed or merged, by anyone: local moves, Forge
+ * verdicts and a delegate's alike) is `to`, with that decision's reason, day and the card's topic tokens (generic
+ * words left out). An item rejected, resurfaced and then accepted stands for the accept only.
  * @param {Db} db
+ * @param {'rejected' | 'snoozed' | 'accepted'} to
+ * @returns {{fp: string, lens: string, title: string, reason?: string, day: string, until?: string, tokens: string[]}[]}
+ */
+function latestDecided(db, to) {
+  return /** @type {Row[]} */ (db.prepare(
+    `SELECT p.fp, p.lens, p.topic, p.title, p.status, p.snooze_until, t.reason, t.at FROM transitions t JOIN proposals p ON p.fp = t.fp
+     WHERE t.to_status = ?
+       AND NOT EXISTS (SELECT 1 FROM transitions t2 WHERE t2.fp = t.fp AND t2.id > t.id
+         AND t2.to_status IN ('accepted', 'rejected', 'snoozed', 'merged'))
+     ORDER BY p.fp, t.id`,
+  ).all(to)).map((r) => /** @type {any} */ (clean({
+    fp: String(r.fp), lens: String(r.lens), title: String(r.title), reason: r.reason ?? undefined, day: String(r.at).slice(0, 10),
+    until: r.status === 'snoozed' && r.snooze_until ? String(r.snooze_until) : undefined,
+    tokens: topicTokens(String(r.topic)).filter((t) => !GENERIC_TOKENS.has(t)),
+  })));
+}
+
+/**
+ * Clusters items by (lens, key, token) and folds the clusters of one (lens, key) that cover the very same items
+ * into one group, named by its longest token (`tokens[0]`; the rest ride along). `min` is the size a cluster needs.
+ * @template {{fp: string, lens: string, tokens: string[]}} T
+ * @param {T[]} items
+ * @param {(it: T) => string} keyOf
+ * @param {(key: string) => number} min
+ * @returns {{lens: string, key: string, tokens: string[], items: T[]}[]}
+ */
+function groupsOf(items, keyOf, min) {
+  /** @type {Map<string, {lens: string, key: string, token: string, items: Map<string, T>}>} */
+  const clusters = new Map();
+  for (const it of items) {
+    for (const token of it.tokens) {
+      const k = `${it.lens}|${keyOf(it)}|${token}`;
+      let c = clusters.get(k);
+      if (!c) clusters.set(k, (c = { lens: it.lens, key: keyOf(it), token, items: new Map() }));
+      c.items.set(it.fp, it);
+    }
+  }
+  /** @type {Map<string, {lens: string, key: string, tokens: string[], items: T[]}>} */
+  const groups = new Map();
+  for (const c of clusters.values()) {
+    if (c.items.size < min(c.key)) continue;
+    const fps = [...c.items.keys()].sort();
+    const k = `${c.lens}|${c.key}|${fps.join(',')}`;
+    const g = groups.get(k);
+    if (g) g.tokens.push(c.token); else groups.set(k, { lens: c.lens, key: c.key, tokens: [c.token], items: fps.map((fp) => /** @type {T} */ (c.items.get(fp))) });
+  }
+  return [...groups.values()].map((g) => ({ ...g, tokens: g.tokens.sort((a, b) => b.length - a.length || a.localeCompare(b)) }))
+    // biggest first, so a single item a bigger group of the same (lens, key) already covers adds no offer of its own
+    .sort((a, b) => b.items.length - a.items.length || `${a.lens}|${a.key}|${a.tokens[0]}`.localeCompare(`${b.lens}|${b.key}|${b.tokens[0]}`));
+}
+
+/**
+ * Steering offers from every verdict kind (tiger triage-memory C4; D5 for the first). Over the decision history
+ * (local moves, Forge verdicts and a delegate's alike), each item counted by its LATEST decision only:
+ *  - exclude: a (lens, reason, topic token) shared by RULE_THRESHOLD rejected items, or by ONE item rejected as
+ *    DIRECTION_REASON (`not-our-direction`): "Do not propose <lens> items about <token>";
+ *  - later: a (lens, token) shared by LATER_THRESHOLD items still snoozed, at least one with a date; `until` is the
+ *    latest of their dates, and the rule stops holding on it (it expires on its own). A cluster whose date has
+ *    passed, or whose snoozes carry no date, makes no offer;
+ *  - focus: a (lens, token) shared by FOCUS_THRESHOLD accepted items decided on at least FOCUS_DAYS distinct days.
+ * Generic tokens (GENERIC_TOKENS) never make a cluster. Clusters of one (lens, key) covering the same items are one
+ * offer, named by its longest token; an item already covered by a bigger group of the same (lens, key), or by an
+ * existing rule's cluster, adds no offer of its own. The id is deterministic per (kind, lens, reason, token)
+ * (`ruleId`): a cluster whose id exists (offered, accepted or declined) is never offered again. At most
+ * OFFERS_PER_RUN new offers per call, excludes first, then later, then focus; the rest come on the next run.
+ * Returns the offers inserted now, and the earlier ones still unanswered under `earlier`.
+ * @param {Db} db
+ * @param {{today?: string}} [o]  today `YYYY-MM-DD` (default: the local date)
  * @returns {{offers: Row[], earlier?: Row[]}}
  */
-export function offerRules(db) {
+export function offerRules(db, { today = localDate() } = {}) {
   return tx(db, () => {
-    const rejected = /** @type {Row[]} */ (db.prepare(
-      `SELECT DISTINCT p.fp, p.lens, p.topic, p.title, t.reason FROM transitions t JOIN proposals p ON p.fp = t.fp
-       WHERE t.to_status = 'rejected' AND t.reason IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM transitions t2 WHERE t2.fp = t.fp AND t2.id > t.id
-           AND t2.to_status IN ('accepted', 'rejected', 'snoozed', 'merged'))
-       ORDER BY p.fp`,
-    ).all());
-    /** @type {Map<string, {lens: string, reason: string, token: string, fps: Set<string>}>} */
-    const clusters = new Map();
-    /** @type {Map<string, string>} */
-    const titles = new Map();
-    for (const r of rejected) {
-      titles.set(String(r.fp), String(r.title));
-      for (const token of topicTokens(String(r.topic))) {
-        const k = `${r.lens}|${r.reason}|${token}`;
-        let c = clusters.get(k);
-        if (!c) clusters.set(k, (c = { lens: String(r.lens), reason: String(r.reason), token, fps: new Set() }));
-        c.fps.add(String(r.fp));
-      }
-    }
-    /** @type {Map<string, {lens: string, reason: string, tokens: string[], fps: string[]}>} */
-    const groups = new Map();
-    for (const c of clusters.values()) {
-      if (c.fps.size < RULE_THRESHOLD) continue;
-      const fps = [...c.fps].sort();
-      const k = `${c.lens}|${c.reason}|${fps.join(',')}`;
-      const g = groups.get(k);
-      if (g) g.tokens.push(c.token); else groups.set(k, { lens: c.lens, reason: c.reason, tokens: [c.token], fps });
-    }
     const exists = db.prepare('SELECT 1 FROM rules WHERE id = ?');
-    const ins = db.prepare("INSERT INTO rules (id, lens, text, cluster_json, state, offered_at) VALUES (?, ?, ?, ?, 'offered', ?)");
+    // every fp an existing rule (any state, any kind) already stands on, per (kind, lens)
+    /** @type {Set<string>} */
+    const covered = new Set();
+    for (const r of /** @type {Row[]} */ (db.prepare('SELECT lens, kind, cluster_json FROM rules').all())) {
+      const fps = r.cluster_json ? /** @type {string[]} */ (JSON.parse(String(r.cluster_json)).fps ?? []) : [];
+      for (const fp of fps) covered.add(`${r.kind}|${r.lens}|${fp}`);
+    }
+    /** @typedef {{kind: typeof RULE_KINDS[number], lens: string, reason: string, tokens: string[], fps: string[], titles: string[], until?: string, days?: number}} Draft */
+    /** @type {Draft[]} */
+    const drafts = [];
+    /** @param {Draft} d */
+    const consider = (d) => {
+      if (d.fps.every((fp) => covered.has(`${d.kind}|${d.lens}|${fp}`))) return;
+      if (d.tokens.some((t) => exists.get(ruleId(d.lens, d.reason, t, d.kind)))) return;
+      for (const fp of d.fps) covered.add(`${d.kind}|${d.lens}|${fp}`);
+      drafts.push(d);
+    };
+
+    const rejected = latestDecided(db, 'rejected').filter((r) => r.reason !== undefined);
+    for (const g of groupsOf(rejected, (r) => String(r.reason), (reason) => (reason === DIRECTION_REASON ? 1 : RULE_THRESHOLD))) {
+      consider({ kind: 'exclude', lens: g.lens, reason: g.key, tokens: g.tokens, fps: g.items.map((i) => i.fp), titles: g.items.map((i) => i.title) });
+    }
+    for (const g of groupsOf(latestDecided(db, 'snoozed'), () => 'snoozed', () => LATER_THRESHOLD)) {
+      const until = g.items.map((i) => i.until).filter((u) => u !== undefined).sort().pop();
+      if (until === undefined || until <= today) continue;
+      consider({ kind: 'later', lens: g.lens, reason: 'snoozed', tokens: g.tokens, fps: g.items.map((i) => i.fp), titles: g.items.map((i) => i.title), until });
+    }
+    for (const g of groupsOf(latestDecided(db, 'accepted'), () => 'accepted', () => FOCUS_THRESHOLD)) {
+      const days = new Set(g.items.map((i) => i.day)).size;
+      if (days < FOCUS_DAYS) continue;
+      consider({ kind: 'focus', lens: g.lens, reason: 'accepted', tokens: g.tokens, fps: g.items.map((i) => i.fp), titles: g.items.map((i) => i.title), days });
+    }
+
+    const ins = db.prepare("INSERT INTO rules (id, lens, text, cluster_json, state, offered_at, kind, until) VALUES (?, ?, ?, ?, 'offered', ?, ?, ?)");
     /** @type {Row[]} */
     const offers = [];
     const at = now();
-    for (const g of [...groups.values()].sort((a, b) => `${a.lens}|${a.reason}`.localeCompare(`${b.lens}|${b.reason}`))) {
-      if (g.tokens.some((t) => exists.get(ruleId(g.lens, g.reason, t)))) continue;
-      const [token, ...also] = g.tokens.sort((a, b) => b.length - a.length || a.localeCompare(b));
-      const id = ruleId(g.lens, g.reason, token);
-      const text = `Do not propose ${g.lens} items about ${token} (rejected ${g.fps.length}x as ${g.reason})`;
-      const cluster = clean({ reason: g.reason, token, also_tokens: also.length ? also : undefined, fps: g.fps });
-      ins.run(id, g.lens, text, JSON.stringify(cluster), at);
-      offers.push({ id, lens: g.lens, state: 'offered', text, cluster, titles: g.fps.map((fp) => titles.get(fp)), offered_at: at });
+    const rank = (/** @type {Draft} */ d) => RULE_KINDS.indexOf(d.kind);
+    for (const d of drafts.sort((a, b) => rank(a) - rank(b) || `${a.lens}|${a.reason}`.localeCompare(`${b.lens}|${b.reason}`)).slice(0, OFFERS_PER_RUN)) {
+      const [token, ...also] = d.tokens;
+      const id = ruleId(d.lens, d.reason, token, d.kind);
+      const n = d.fps.length;
+      const text = d.kind === 'exclude' ? `Do not propose ${d.lens} items about ${[token, ...also].join(' ')} (rejected ${n}x as ${d.reason})`
+        : d.kind === 'later' ? `Hold ${d.lens} items about ${[token, ...also].join(' ')} until ${d.until} (snoozed ${n}x)`
+          : `Look for more ${d.lens} work like ${[token, ...also].join(' ')} (accepted ${n}x over ${d.days} days)`;
+      const cluster = clean({ kind: d.kind === 'exclude' ? undefined : d.kind, reason: d.reason, token, also_tokens: also.length ? also : undefined, fps: d.fps,
+        until: d.until, days: d.days });
+      ins.run(id, d.lens, text, JSON.stringify(cluster), at, d.kind, sql(d.until));
+      offers.push(/** @type {Row} */ (clean({ id, lens: d.lens, kind: d.kind, state: 'offered', text, cluster, until: d.until, titles: d.titles, offered_at: at })));
     }
     // Offers a runner left unanswered on an earlier run are still `offered`: they come back, marked `earlier`,
     // after the new ones (the campaign's offers were shown once and then never again). Declined and accepted
@@ -424,7 +545,8 @@ export function offerRules(db) {
       .map(({ r, cluster }) => {
         const fps = /** @type {string[]} */ (cluster?.fps ?? []);
         const t = fps.map((fp) => titleOf.get(fp)).filter(Boolean);
-        return /** @type {Row} */ (clean({ id: r.id, lens: r.lens, state: 'offered', earlier: true, text: r.text, cluster, titles: t.length ? t : undefined, offered_at: r.offered_at }));
+        return /** @type {Row} */ (clean({ id: r.id, lens: r.lens, kind: r.kind, state: 'offered', earlier: true, text: r.text, cluster, until: r.until,
+          titles: t.length ? t : undefined, offered_at: r.offered_at }));
       });
     return earlier.length ? { offers, earlier } : { offers };
   });

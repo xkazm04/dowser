@@ -304,4 +304,8 @@ export const MIGRATIONS = Object.freeze([
   { name: 'v034_inboxes_delegate_rejects', statement: 'ALTER TABLE inboxes ADD COLUMN delegate_rejects_per_day INT' },
   // The Jira issue a merge of this open item already commented on, so a retry after a failed record posts no second copy.
   { name: 'v035_proposals_merge_comment_on', statement: 'ALTER TABLE proposals ADD COLUMN merge_comment_on VARCHAR(255)' },
+  // Steering offers from every verdict kind (skill memory.mjs offerRules): a rule's kind (exclude | later | focus;
+  // NULL = exclude, every rule before kinds was one) and the date a `later` rule stops holding on (YYYY-MM-DD).
+  { name: 'v036_rules_kind', statement: 'ALTER TABLE rules ADD COLUMN kind VARCHAR(16)' },
+  { name: 'v037_rules_until', statement: 'ALTER TABLE rules ADD COLUMN until_date VARCHAR(10)' },
 ]);
