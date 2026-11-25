@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DECIDER_RE, DELEGATE_KIND, DowserError, LENSES, STATUSES, isOneOf } from './model.mjs';
 import { dowserHome, isInside } from './paths.mjs';
-import { outcomeCounts, outcomeNotes, outcomesOf } from './reflect.mjs';
+import { endOf, outcomeCounts, outcomeNotes, outcomesOf } from './reflect.mjs';
 import { GENERIC_TOKENS, topicTokens } from './predict.mjs';
 import { directionFor } from './direction.mjs';
 import { clean, evidenceOf, getProposal, getRun, localDate, now, sql, transitionsOf, tx } from './store.mjs';
@@ -35,6 +35,10 @@ export const NEAR_CAP = 40;
 /** Accepted items `near` lists per lens (newest decision first), on top of the NEAR_CAP open and held-back ones. */
 export const ACCEPTED_NEAR_CAP = 20;
 export const EXEMPLAR_CAP = 5;
+/** Accepted cards that went wrong, shown as what not to repeat (S3). */
+export const COUNTER_EXEMPLAR_CAP = 3;
+/** Accepted cards of a lens read to choose the exemplars (newest decision first). */
+const EXEMPLAR_POOL = 60;
 /** Outcome notes `context` carries per lens (newest first), and the length a note is clipped to there. */
 export const OUTCOME_NOTES_CAP = 5;
 export const NOTE_CAP = 300;
@@ -204,9 +208,11 @@ export function contextPack(db, { runId, lens, focus, lensDir }) {
     `SELECT fp, title, topic, anchors_json, status, note FROM proposals WHERE lens = ? AND status = 'accepted'
      ORDER BY decided_at DESC, updated_at DESC, fp LIMIT ?`,
   ).all(lens, ACCEPTED_NEAR_CAP))) {
+    // how it turned out rides along (S3): the latest rating and the Jira fate, so a lens does not copy an accept that went wrong
+    const end = endOf(db, String(r.fp));
     near.push(/** @type {Row} */ (clean({
       fp: r.fp, title: r.title, topic: r.topic, anchors: parsed(r, 'anchors_json'), status: r.status,
-      note: typeof r.note === 'string' ? clip(r.note, NOTE_CAP) : undefined,
+      note: typeof r.note === 'string' ? clip(r.note, NOTE_CAP) : undefined, outcome: end.rating, fate: end.fate,
     })));
   }
 
@@ -214,10 +220,17 @@ export function contextPack(db, { runId, lens, focus, lensDir }) {
   const ruleRows = activeRules(db, lens, localDate());
   const rules = ruleRows.map((r) => ({ id: String(r.id), text: String(r.text) }));
 
-  const exemplarRows = /** @type {Row[]} */ (db.prepare(
+  // exemplars teach by how the work turned out (S3, exposure is not credit): proven first (rated right, or its quoted
+  // problem resolved in the code), then unrated, then rated partly; an accept that ended badly (rated wrong, abandoned
+  // in Jira, found again after delivery) is never an exemplar: up to COUNTER_EXEMPLAR_CAP of them are counter_exemplars
+  const pool = /** @type {Row[]} */ (db.prepare(
     `SELECT p.fp, p.title, p.rationale, p.effort_json FROM proposals p WHERE p.lens = ? AND p.status = 'accepted'
      ORDER BY p.decided_at DESC, (SELECT MAX(t.id) FROM transitions t WHERE t.fp = p.fp) DESC LIMIT ?`,
-  ).all(lens, EXEMPLAR_CAP));
+  ).all(lens, EXEMPLAR_POOL)).map((r, i) => ({ r, i, end: endOf(db, String(r.fp)) }));
+  const tier = (/** @type {ReturnType<typeof endOf>} */ e) => (e.proven ? 0 : e.rating === undefined ? 1 : 2);
+  const exemplarRows = pool.filter((x) => !x.end.bad_end).sort((a, b) => tier(a.end) - tier(b.end) || a.i - b.i).slice(0, EXEMPLAR_CAP).map((x) => x.r);
+  const counterExemplars = pool.filter((x) => x.end.bad_end).slice(0, COUNTER_EXEMPLAR_CAP)
+    .map((x) => /** @type {Row} */ (clean({ fp: x.r.fp, title: x.r.title, outcome: x.end.rating, fate: x.end.fate, why: clip(String(x.end.why), NOTE_CAP) })));
   // the exemplars' evidence types in one query, not one per exemplar
   /** @type {Map<string, string[]>} */
   const typesOf = new Map();
@@ -237,6 +250,7 @@ export function contextPack(db, { runId, lens, focus, lensDir }) {
   const notes = counts ? outcomeNotes(db, lens, OUTCOME_NOTES_CAP, NOTE_CAP) : [];
   return /** @type {Row} */ (clean({
     lens, lens_version: pack.version, kinds: pack.kinds, budget: pack.budget, suppressed, near, rules, exemplars,
+    counter_exemplars: counterExemplars.length ? counterExemplars : undefined,
     outcomes: counts ? { ...counts, ...(notes.length ? { notes } : {}) } : undefined,
     since_sha: run.mode === 'incremental' ? run.base_sha : undefined,
     focus: focus ?? run.focus,

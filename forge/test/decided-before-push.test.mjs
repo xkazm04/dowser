@@ -39,3 +39,19 @@ test('decided_json: filed as decided items with one verdict each; open inbox ite
   assert.equal('rules' in pulled, false);
   assert.equal((await tool(d, 'dowser_memory_pull', { project_key: PK, after: '0', fps: 'nope' })).error, 'bad-input');
 });
+
+test('fates (S3): abandoned and recurred delivery rows come back in reflect sync, paged forward by fates_since', async () => {
+  const d = makeDeps();
+  await tool(d, 'dowser_proposals_push', pushArgs([record({ topic: 'a' }), record({ topic: 'b' })]));
+  const ids = /** @type {any[]} */ (d.db.raw.prepare('SELECT id, ref, fp FROM proposals ORDER BY id').all());
+  d.db.raw.prepare("INSERT INTO deliveries (proposal_id, project_key, jira_state, jira_status, jira_at) VALUES (?, ?, 'abandoned', 'Won''t Do', '2026-10-28T10:00:00.000Z')").run(ids[0].id, PK);
+  d.db.raw.prepare("INSERT INTO deliveries (proposal_id, project_key, jira_state, recurred_at) VALUES (?, ?, 'delivered', '2026-10-29T10:00:00.000Z')").run(ids[1].id, PK);
+  const out = await tool(d, 'dowser_reflect_sync', { project_key: PK, rules_json: '[]' });
+  assert.deepEqual(out.fates.map((/** @type {any} */ f) => [f.ref, f.fate, f.status, f.at]).sort(),
+    [[ids[0].ref, 'abandoned', "Won't Do", '2026-10-28T10:00:00.000Z'], [ids[1].ref, 'recurred', undefined, '2026-10-29T10:00:00.000Z']].sort());
+  const page = await tool(d, 'dowser_reflect_sync', { project_key: PK, rules_json: '[]', fates_since: '2026-10-29T10:00:00.000Z' });
+  assert.deepEqual(page.fates.map((/** @type {any} */ f) => f.fate), ['recurred'], 'at or after fates_since, oldest first');
+  const none = await tool(d, 'dowser_reflect_sync', { project_key: PK, rules_json: '[]', fates_since: '2026-12-01T00:00:00.000Z' });
+  assert.equal('fates' in none, false, 'absent when none');
+  assert.equal((await tool(d, 'dowser_reflect_sync', { project_key: PK, rules_json: '[]', fates_since: 'soon' })).error, 'bad-input');
+});

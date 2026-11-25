@@ -119,7 +119,9 @@ export const RECORD_MAX = 50;
  *   skill's output that was known work {emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}
  * @typedef {{id: string, lens: string, kind?: RuleKind, state: 'accepted' | 'declined' | 'retired', text: string, until?: string, match?: RuleMatch, decided_by: string, decided_at: string}} RuleDecision
  * @typedef {{ref: string, fp: string, rating: OutcomeRating, note?: string, issue_ref: string, decided_by: string, recorded_at: string}} Outcome
- * @typedef {{rules: RuleDecision[], outcomes: Outcome[], outcomes_more?: true}} ReflectOutput  outcomes: newest OUTCOMES_MAX, or with outcomes_since the oldest OUTCOMES_MAX at or after it (outcomes_more when more follow)
+ * @typedef {{ref: string, fp: string, fate: 'abandoned' | 'recurred', status?: string, at: string}} Fate  what became of an accepted item in Jira (S3)
+ * @typedef {{rules: RuleDecision[], outcomes: Outcome[], outcomes_more?: true, decided?: {fp: string, result: string, external_ref?: string, external_url?: string,
+ *   current?: string, why?: string}[], fates?: Fate[], fates_more?: true}} ReflectOutput  decided: C2's filing answers; fates: S3, paged by fates_since; outcomes: newest OUTCOMES_MAX, or with outcomes_since the oldest OUTCOMES_MAX at or after it (outcomes_more when more follow)
  *
  * Lens direction (additive to forge-mcp-2; tool 8). What a team set in Settings, per inbox and per lens: what the
  * lens should focus on and leave out, the team's intent, and (doc-drift only) the Confluence spaces to search.

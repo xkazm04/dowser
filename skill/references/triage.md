@@ -260,8 +260,16 @@ is its lens pack's default (opportunity and ux-friction `product`, doc-drift and
 
 ## Exemplars
 
-The last 5 `accepted` items per lens, local or pulled from Jira, arrive in `context` as
-`exemplars` (with their fp). Every accepted item, up to 20 per lens, is also in `near` with its
+Accepted items teach by how they turned out. Five per lens, local or pulled from Jira, arrive in
+`context` as `exemplars` (with their fp): the proven ones first (rated `right`, or their quoted
+problem resolved in the code), then the unrated, then those rated `partly`, newest first in each.
+An accept that ended badly is never an exemplar: rated `wrong`, or (with no `right` or `partly`
+rating, since a person's rating outranks Jira) abandoned in Jira (closed Won't Do, Duplicate,
+Obsolete, or deleted) or found again after delivery. Up to 3 of those arrive as
+`counter_exemplars` with `why` (the person's note or the Jira resolution), and a lookalike of one
+is predicted `reject` with that reason as its counter-precedent. Jira's fates reach the store
+through `dowser_reflect_sync` (`fates`, paged by `fates_since`, stored append-only); a fate never
+moves a status or trust. Every accepted item, up to 20 per lens, is also in `near` with its
 fp, topic and anchors, so a re-found accepted item reuses its topic and a prediction quotes it. Use them as the bar: match their evidence depth, their sizing honesty and their
 title style. Do not propose re-worded variants of them; the same work reuses the accepted item's
 `topic` and `anchors` from `near`. An accepted item is

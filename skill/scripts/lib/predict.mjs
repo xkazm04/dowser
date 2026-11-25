@@ -89,7 +89,7 @@ export function scoreOf(c) {
  * Per store and lens: the decided rows (newest decision first) with anchors and topic tokens already parsed, so a
  * propose batch parses each decided row once, not once per candidate line. The cache is keyed on the newest
  * transition id: every status move appends a transition, so any decision (or undo) since the last read refreshes it.
- * @type {WeakMap<Db, {stamp: number, byLens: Map<string, {row: Row, anchors: string[], tokens: string[]}[]>}>}
+ * @type {WeakMap<Db, {stamp: string, byLens: Map<string, {row: Row, anchors: string[], tokens: string[]}[]>}>}
  */
 const decidedCache = new WeakMap();
 
@@ -99,19 +99,44 @@ const decidedCache = new WeakMap();
  * @returns {{row: Row, anchors: string[], tokens: string[]}[]}
  */
 function decidedOf(db, lens) {
-  const stamp = Number(/** @type {Row} */ (db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM transitions').get()).m);
+  // outcomes and fates change how a decided card ended (S3) without a transition: they key the cache too
+  const stamp = String(/** @type {Row} */ (db.prepare(`SELECT (SELECT COALESCE(MAX(id), 0) FROM transitions) || ':' || (SELECT COALESCE(MAX(id), 0) FROM outcomes)
+    || ':' || (SELECT COALESCE(MAX(id), 0) FROM fates) AS m`).get()).m);
   let c = decidedCache.get(db);
   if (!c || c.stamp !== stamp) { c = { stamp, byLens: new Map() }; decidedCache.set(db, c); }
   let list = c.byLens.get(lens);
   if (!list) {
     list = /** @type {Row[]} */ (db.prepare(
-      `SELECT fp, title, topic, anchors_json, status, reason, note, decided_by, decided_at FROM proposals
-       WHERE lens = ? AND status IN ('accepted', 'rejected', 'snoozed') ORDER BY decided_at DESC, fp`,
-    ).all(lens)).map((row) => ({ row, anchors: /** @type {string[]} */ (JSON.parse(row.anchors_json)), tokens: topicTokens(String(row.topic)) }));
+      `SELECT p.fp, p.title, p.topic, p.anchors_json, p.status, p.reason, p.note, p.decided_by, p.decided_at,
+         (SELECT o.rating FROM outcomes o WHERE o.fp = p.fp ORDER BY o.recorded_at DESC, o.id DESC LIMIT 1) AS rating,
+         (SELECT o.note FROM outcomes o WHERE o.fp = p.fp ORDER BY o.recorded_at DESC, o.id DESC LIMIT 1) AS rating_note,
+         (SELECT f.fate FROM fates f WHERE f.fp = p.fp ORDER BY f.at DESC, f.id DESC LIMIT 1) AS fate,
+         (SELECT f.status FROM fates f WHERE f.fp = p.fp ORDER BY f.at DESC, f.id DESC LIMIT 1) AS fate_status
+       FROM proposals p WHERE p.lens = ? AND p.status IN ('accepted', 'rejected', 'snoozed') ORDER BY p.decided_at DESC, p.fp`,
+    ).all(lens)).map((row) => ({ row: withEnd(row), anchors: /** @type {string[]} */ (JSON.parse(row.anchors_json)), tokens: topicTokens(String(row.topic)) }));
     c.byLens.set(lens, list);
   }
   return list;
 }
+
+/**
+ * An accepted precedent that ended badly (S3) gets `bad_end`, the reason in words: rated `wrong` (with the person's
+ * note), or, with no `right` or `partly` rating (a person's rating outranks a fate), abandoned in Jira (Won't Do,
+ * Duplicate, Obsolete...) or found again after delivery. Such an accept counts against similar work, not for it.
+ * @param {Row} r
+ * @returns {Row}
+ */
+function withEnd(r) {
+  const { rating, rating_note: note, fate, fate_status: status, ...row } = r;
+  if (row.status !== 'accepted') return row;
+  const fated = fate !== null && fate !== undefined && rating !== 'right' && rating !== 'partly';
+  const why = rating === 'wrong' ? `rated wrong${note ? `: ${String(note).replace(/\s+/g, ' ').trim()}` : ''}`
+    : fated ? (fate === 'abandoned' ? `abandoned in Jira${status ? ` (${status})` : ''}` : `came back after delivery${status ? ` (${status})` : ''}`) : undefined;
+  return why ? { ...row, bad_end: why } : row;
+}
+
+/** The verdict a decided precedent stands for: its decision, but an accept that ended badly stands for `reject`. @param {Row} p */
+export const verdictOf = (p) => (p.bad_end ? 'reject' : /** @type {Record<string, string>} */ (DECIDED)[String(p.status)]);
 
 /**
  * The closest decided item of the same lens: an accepted, rejected or snoozed proposal that shares at least one
@@ -144,6 +169,7 @@ export function closestPrecedent(db, { fp, lens, topic, anchors }) {
  * @returns {string}
  */
 export function precedentLine(p, label = 'closest precedent') {
+  if (p.bad_end) return `${label} "${p.title}" (${p.fp}) accepted, then ${p.bad_end}`;
   return `${label} "${p.title}" (${p.fp}) ${p.status}${p.reason ? ` as ${p.reason}` : ''}${p.note ? `: ${String(p.note).replace(/\s+/g, ' ').trim()}` : ''}`;
 }
 
@@ -171,11 +197,13 @@ export function predictionOf(c, precedent, model) {
   if (c.predicted_verdict !== undefined) {
     const own = c.predicted_why;
     const names = own !== undefined && (FP_IN_TEXT.test(own) || (precedent !== undefined && own.includes(String(precedent.title))));
-    const agrees = precedent !== undefined && /** @type {Record<string, string>} */ (DECIDED)[String(precedent.status)] === c.predicted_verdict;
+    const agrees = precedent !== undefined && verdictOf(precedent) === c.predicted_verdict;
     const shown = precedent ? precedentLine(precedent, agrees ? 'closest precedent' : 'counter-precedent') : undefined;
     const why = own === undefined ? shown ?? NO_PRECEDENT : shown && !names ? `${own} [${shown}]` : own;
     return { predicted_verdict: c.predicted_verdict, predicted_why: clip(why, WHY_MAX), predicted_by: by(model ?? 'unknown-model') };
   }
   if (!precedent || line === undefined) return {};
-  return { predicted_verdict: /** @type {Record<string, string>} */ (DECIDED)[String(precedent.status)], predicted_why: clip(line, WHY_MAX), predicted_by: by('memory') };
+  // an accept that ended badly is a counter-precedent: similar work is predicted `reject`, and the why says how it ended
+  const shown = precedent.bad_end ? precedentLine(precedent, 'counter-precedent') : line;
+  return { predicted_verdict: verdictOf(precedent), predicted_why: clip(shown, WHY_MAX), predicted_by: by('memory') };
 }

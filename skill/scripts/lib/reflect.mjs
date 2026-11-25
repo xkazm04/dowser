@@ -85,6 +85,8 @@ export function exportOffers(db, projectKey, { shareDecisions = false, quotes } 
   const known = knownWorkAll(db);
   if (Object.keys(known).length) trust.known_work = known;
   const newest = /** @type {Row} */ (db.prepare('SELECT MAX(recorded_at) AS at FROM outcomes').get()).at;
+  // S3: Forge pages the Jira fates of accepted cards forward from the newest one this store holds
+  const newestFate = /** @type {Row} */ (db.prepare('SELECT MAX(at) AS at FROM fates').get()).at;
   // the newest code re-check of each accepted card the inbox knows (lib/delivery.mjs), for the Learning tab
   const deliveries = /** @type {Row[]} */ (db.prepare(
     `SELECT d.fp, d.state, d.found, d.total, d.commits_json, d.checked_at FROM deliveries d JOIN proposals p ON p.fp = d.fp
@@ -113,6 +115,7 @@ export function exportOffers(db, projectKey, { shareDecisions = false, quotes } 
     decided_json: decided.length ? JSON.stringify(decided) : undefined, decided_more: decidedMore ? true : undefined,
     trust_json: trust.slices.length || trust.events.length || trust.known_work ? JSON.stringify(trust) : undefined,
     outcomes_since: typeof newest === 'string' && newest ? newest : undefined,
+    fates_since: typeof newestFate === 'string' && newestFate ? newestFate : undefined,
     deliveries_json: deliveries.length ? JSON.stringify(deliveries) : undefined,
     more: more ? true : undefined,
   }));
@@ -204,6 +207,17 @@ export function ingestReflect(db, doc) {
     if (r.outcome === 'added') outcomesAdded++;
     else if (r.outcome === 'invalid') invalid.push({ kind: 'outcome', index: i, why: r.why });
   }
+  // S3: the Jira fate of accepted cards (abandoned, recurred): append-only, unique (fp, at), so a replay adds nothing
+  let fatesAdded = 0;
+  for (const [i, raw] of (Array.isArray(doc.fates) ? doc.fates : []).entries()) {
+    if (!isObj(raw) || !str(raw.fp) || !str(raw.ref) || !str(raw.at) || !['abandoned', 'recurred'].includes(String(raw.fate))) {
+      invalid.push({ kind: 'fate', index: i, why: 'a fate needs fp, ref, at and fate abandoned|recurred' });
+      continue;
+    }
+    const r = db.prepare('INSERT OR IGNORE INTO fates (fp, ref, fate, status, at) VALUES (?, ?, ?, ?, ?)')
+      .run(String(raw.fp), String(raw.ref), String(raw.fate), str(raw.status) ? String(raw.status) : null, String(raw.at));
+    fatesAdded += Number(r.changes);
+  }
   // C2: what the inbox did with the decided records sent (`decided_json`): filed (a new decided item), present (the
   // inbox already held it so) or conflict (it holds that fp otherwise, e.g. open: the inbox is never overwritten).
   // Each is marked filed here so it is sent once; filed/present link the card to its inbox ref.
@@ -239,6 +253,7 @@ export function ingestReflect(db, doc) {
       invalid: invalid.length ? invalid : undefined,
       outcomes_more: doc.outcomes_more === true ? true : undefined,
       decided: Object.keys(decided).length ? decided : undefined, decided_conflicts: conflicts.length ? conflicts : undefined,
+      fates_added: Array.isArray(doc.fates) ? fatesAdded : undefined, fates_more: doc.fates_more === true ? true : undefined,
     })),
   };
 }
@@ -298,4 +313,25 @@ export function outcomeNotes(db, lens, max, noteCap) {
 export function outcomesOf(db, fp) {
   return /** @type {Row[]} */ (db.prepare('SELECT ref, rating, note, issue_ref, decided_by, recorded_at FROM outcomes WHERE fp = ? ORDER BY recorded_at, id').all(fp))
     .map((r) => /** @type {Row} */ (clean(r)));
+}
+
+/**
+ * What became of an accepted card, as memory reads it (S3): its latest outcome rating and note, its newest code
+ * re-check, and its newest Jira fate. A person's rating outranks a fate: `bad_end` is a `wrong` rating, or, with no
+ * `right` or `partly` rating, a fate (abandoned in Jira, or recurred); `proven` is a `right` rating or code resolved.
+ * @param {Db} db
+ * @param {string} fp
+ * @returns {{rating?: string, note?: string, delivery?: string, fate?: string, fate_status?: string, proven: boolean, bad_end: boolean, why?: string}}
+ */
+export function endOf(db, fp) {
+  const o = /** @type {Row | undefined} */ (db.prepare('SELECT rating, note FROM outcomes WHERE fp = ? ORDER BY recorded_at DESC, id DESC LIMIT 1').get(fp));
+  const d = /** @type {Row | undefined} */ (db.prepare('SELECT state FROM deliveries WHERE fp = ? ORDER BY id DESC LIMIT 1').get(fp));
+  const f = /** @type {Row | undefined} */ (db.prepare('SELECT fate, status FROM fates WHERE fp = ? ORDER BY at DESC, id DESC LIMIT 1').get(fp));
+  const rating = o ? String(o.rating) : undefined;
+  const fated = f !== undefined && rating !== 'right' && rating !== 'partly';
+  const badEnd = rating === 'wrong' || fated;
+  const why = rating === 'wrong' ? `rated wrong${o?.note ? `: ${String(o.note).replace(/\s+/g, ' ').trim()}` : ''}`
+    : fated ? (f.fate === 'abandoned' ? `abandoned in Jira${f.status ? ` (${f.status})` : ''}` : `came back after delivery${f.status ? ` (${f.status})` : ''}`) : undefined;
+  return /** @type {any} */ (clean({ rating, note: o?.note ?? undefined, delivery: d ? String(d.state) : undefined, fate: f ? String(f.fate) : undefined,
+    fate_status: f?.status ?? undefined, proven: rating === 'right' || (d?.state === 'resolved' && !badEnd), bad_end: badEnd, why }));
 }

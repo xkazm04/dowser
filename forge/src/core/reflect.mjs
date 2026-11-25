@@ -135,7 +135,8 @@ export async function reflectSync(deps, args, o = {}) {
       decided_by: String(r.decided_by ?? ''), decided_at: String(r.decided_at ?? ''),
     })));
   const since = args.outcomes_since;
-  const extra = decided ? { decided } : {};
+  const fatesOut = await fatesOf(db, projectKey, args.fates_since);
+  const extra = { ...(decided ? { decided } : {}), ...fatesOut };
   if (since === undefined || since === null || since === '') {
     const outcomes = (await db.query(`SELECT * FROM outcomes WHERE project_key = ? ORDER BY recorded_at DESC, ref DESC LIMIT ${OUTCOMES_MAX}`, [projectKey])).map(toOutcome);
     return { rules, outcomes, ...extra };
@@ -144,6 +145,45 @@ export async function reflectSync(deps, args, o = {}) {
   const page = await db.query(`SELECT * FROM outcomes WHERE project_key = ? AND recorded_at >= ? ORDER BY recorded_at, ref LIMIT ${OUTCOMES_MAX + 1}`, [projectKey, since]);
   const outcomes = page.slice(0, OUTCOMES_MAX).map(toOutcome);
   return page.length > OUTCOMES_MAX ? { rules, outcomes, outcomes_more: true, ...extra } : { rules, outcomes, ...extra };
+}
+
+/** Fates per `dowser_reflect_sync` answer. */
+export const FATES_MAX = 200;
+
+/**
+ * What became of accepted items in Jira (S3), from the delivery rows (core/delivery.mjs): `abandoned` (closed as
+ * Won't Do, Duplicate, Obsolete..., or deleted; at = the issue event's time) and `recurred` (a later push found a
+ * delivered card again; at = then). Without `fates_since` the newest FATES_MAX; with it (the newest `at` the skill
+ * holds) the oldest FATES_MAX at or after it and `fates_more` when more follow. `{}` when there are none: the key is
+ * additive and absent then. The skill stores them append-only; they never move a status or trust.
+ * @param {Db} db
+ * @param {string} projectKey
+ * @param {unknown} since
+ * @returns {Promise<{fates?: {ref: string, fp: string, fate: 'abandoned' | 'recurred', status?: string, at: string}[], fates_more?: true}>}
+ */
+async function fatesOf(db, projectKey, since) {
+  if (since !== undefined && since !== null && since !== '' && (typeof since !== 'string' || Number.isNaN(Date.parse(since)))) {
+    throw new AppError('bad-input', 'fates_since must be an ISO date-time (omit it when absent)');
+  }
+  const rows = await db.query(
+    `SELECT p.ref, p.fp, d.jira_state, d.jira_status, d.jira_at, d.recurred_at FROM deliveries d JOIN proposals p ON p.id = d.proposal_id
+      WHERE d.project_key = ? AND ((d.jira_state = 'abandoned' AND d.jira_at IS NOT NULL) OR d.recurred_at IS NOT NULL)`,
+    [projectKey],
+  );
+  /** @type {{ref: string, fp: string, fate: 'abandoned' | 'recurred', status?: string, at: string}[]} */
+  const all = [];
+  for (const r of rows) {
+    if (r.jira_state === 'abandoned' && r.jira_at) all.push(/** @type {any} */ (omitAbsent({ ref: String(r.ref), fp: String(r.fp), fate: 'abandoned', status: r.jira_status ?? undefined, at: String(r.jira_at) })));
+    if (r.recurred_at) all.push({ ref: String(r.ref), fp: String(r.fp), fate: 'recurred', at: String(r.recurred_at) });
+  }
+  if (!all.length) return {};
+  if (typeof since !== 'string' || !since) {
+    const newest = all.sort((a, b) => b.at.localeCompare(a.at) || b.ref.localeCompare(a.ref)).slice(0, FATES_MAX);
+    return { fates: newest };
+  }
+  const page = all.filter((f) => f.at >= since).sort((a, b) => a.at.localeCompare(b.at) || a.ref.localeCompare(b.ref));
+  if (!page.length) return {};
+  return page.length > FATES_MAX ? { fates: page.slice(0, FATES_MAX), fates_more: true } : { fates: page };
 }
 
 /** The statuses a locally decided record may carry (an offline accept is never filed: acceptance is the inbox's act). */

@@ -11,7 +11,7 @@ import {
   BANDS, CATEGORIES, CONFIDENCES, DowserError, EVIDENCE_TYPES, LENSES, MVP_RULES, REASONS, RUN_MODES, RUN_STATUSES, STATUSES, VERDICTS,
 } from './model.mjs';
 
-export const USER_VERSION = 11;
+export const USER_VERSION = 12;
 /**
  * A rule's states (lib/memory.mjs owns the logic): `offered` until a person decides it, then `accepted` or
  * `declined`; an accepted rule a person retires is `retired` (it binds no more). Not a model.mjs enum (Forge keeps
@@ -187,6 +187,27 @@ CREATE TRIGGER IF NOT EXISTS triage_marks_no_delete BEFORE DELETE ON triage_mark
 `;
 
 /**
+ * v12: what became of an accepted card in Jira (lib/reflect.mjs, `dowser_reflect_sync` `fates`): `abandoned` (closed
+ * as Won't Do, Duplicate, Obsolete and the like, or deleted) or `recurred` (delivered, and a later scan found it again),
+ * with the Jira status or resolution. Append-only; unique (fp, at) makes a replayed sync a no-op. A fate never moves a
+ * status or trust; a person's outcome rating outranks it. No FK on fp: a fate may name a card this store never held.
+ */
+const FATES_DDL = `
+CREATE TABLE IF NOT EXISTS fates (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  fp      TEXT NOT NULL,
+  ref     TEXT NOT NULL,
+  fate    TEXT NOT NULL CHECK (fate IN ('abandoned','recurred')),
+  status  TEXT,
+  at      TEXT NOT NULL,
+  UNIQUE (fp, at)
+);
+CREATE INDEX IF NOT EXISTS fates_fp ON fates (fp, id);
+CREATE TRIGGER IF NOT EXISTS fates_no_update BEFORE UPDATE ON fates BEGIN SELECT RAISE(ABORT, 'fates is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS fates_no_delete BEFORE DELETE ON fates BEGIN SELECT RAISE(ABORT, 'fates is append-only'); END;
+`;
+
+/**
  * The DDL a fresh store gets, its model-backed CHECK lists built from `e` (default ENUMS, so a fresh store can never
  * disagree with model.mjs). `rules.state` and `outcomes.rating` are not model enums and stay literal.
  * @param {Enums} [e]
@@ -352,7 +373,8 @@ ${TRUST_DDL}
 ${DELIVERIES_DDL}
 ${edgesDDL(e)}
 ${ruleEventsDDL(e)}
-${TRIAGE_MARKS_DDL}`;
+${TRIAGE_MARKS_DDL}
+${FATES_DDL}`;
 }
 
 export const DDL = buildDDL();
@@ -451,6 +473,11 @@ PRAGMA user_version = 10;
 -- v11: every sheet answer kept, a keep included (lib/triage.mjs), so trust grades L1 on what it automates.
 ${TRIAGE_MARKS_DDL}
 PRAGMA user_version = 11;
+`,
+  11: `
+-- v12: the Jira fate of accepted cards (abandoned, recurred), returned by dowser_reflect_sync (lib/reflect.mjs).
+${FATES_DDL}
+PRAGMA user_version = 12;
 `,
   };
 }

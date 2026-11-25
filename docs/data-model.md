@@ -17,14 +17,14 @@ with no origin gets `local-` plus the first 12 hex of sha256(realpath(repo root)
 Nothing is ever written inside the scanned repo. Paths are compared by real path, and a store path inside
 the repo is refused with exit 3.
 
-The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 11`
+The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 12`
 (`store-core.mjs` `USER_VERSION`; what each version added is under Migration). The DDL runs in one
 `BEGIN IMMEDIATE` transaction that re-reads the version.
 
 **Migration.** A new file is created at the current version. An existing file is upgraded in place, one step
-at a time (1 -> 2 -> ... -> 11), inside the same `BEGIN IMMEDIATE` transaction, after re-reading
+at a time (1 -> 2 -> ... -> 12), inside the same `BEGIN IMMEDIATE` transaction, after re-reading
 the version. Columns and tables are only ever added; no row is rewritten, and every added column starts NULL
-(absent) on existing rows (or takes its declared default). Any version other than 0 (new) through 11 is refused with exit 3 (a file from a newer
+(absent) on existing rows (or takes its declared default). Any version other than 0 (new) through 12 is refused with exit 3 (a file from a newer
 Dowser included). The steps:
 
 - 2 (forge-mcp-2): `proposals.issue_ref` and `proposals.issue_url` (`ALTER TABLE proposals ADD COLUMN ... TEXT`).
@@ -47,6 +47,8 @@ Dowser included). The steps:
 - 11: the append-only `triage_marks` table: one row per (run, card, mark) a person answered on the sheet (`keep`,
   `reject`, `snooze`, `merge`; `swept` for `rest keep`), with the card's slice, band, prediction and `judged` frozen
   and `seq` (the newest transitions.id then), so marks and verdicts order on one axis.
+- 12: the append-only `fates` table: what became of an accepted card in Jira (`abandoned` or `recurred`, its `status`, `at`), from
+  `dowser_reflect_sync` `fates`; UNIQUE (`fp`, `at`). Read by `context` (exemplars, counter_exemplars) and the precedent search.
 
 Each step ends by setting `PRAGMA user_version` to its number.
 

@@ -71,7 +71,7 @@ import { LENSES, STORE_OWNED, resurfaces, validateCandidate } from '../skill/scr
  * (absent = exclude); until only on later; match = {lens, tokens}, the cards the rule holds
  * @typedef {{ref: string, fp: string, rating: string, note?: string, issue_ref: string, decided_by: string, recorded_at: string}} OutcomeRecord
  * @typedef {{items: Record<string, Item>, verdicts: Verdict[], areas: Area[], areas_run_id?: string,
- *   rules?: Record<string, RuleRecord>, outcomes?: OutcomeRecord[], trust?: Obj, deliveries?: unknown[],
+ *   rules?: Record<string, RuleRecord>, outcomes?: OutcomeRecord[], fates?: Obj[], trust?: Obj, deliveries?: unknown[],
  *   delegation?: {until: string, accepts: number, rejects: number}}} Project
  * @typedef {{
  *   tickets: SourceItem[], pages: SourceItem[], goals: SourceItem[], merge_existing: Record<string, string>,
@@ -145,7 +145,7 @@ export const TOOLS = [
   { name: 'dowser_areas_push', description: 'Replace the project\'s area stats (areas_json, a JSON array of at most 200 {path,files,churn_90d,authors_90d?,last_change?}). Returns {stored}.',
     inputSchema: { type: 'object', properties: { project_key: S, run_id: S, areas_json: S }, required: ['project_key', 'run_id', 'areas_json'], additionalProperties: false } },
   { name: 'dowser_reflect_sync', description: 'Offer rules (rules_json, a JSON array of at most 50 {id,lens,kind?,text,titles?,until?,offered_at}; kind exclude|later|focus, until YYYY-MM-DD only on later) and read back every rule a person decided plus the newest 200 outcomes (with outcomes_since, an ISO time: the oldest 200 at or after it, and outcomes_more when more follow). Idempotent. Returns {rules:[{id,lens,kind,state,text,until?,decided_by,decided_at}], outcomes:[{ref,fp,rating,note?,issue_ref,decided_by,recorded_at}], outcomes_more?}.',
-    inputSchema: { type: 'object', properties: { project_key: S, rules_json: S, trust_json: S, outcomes_since: S, deliveries_json: S, decided_json: S }, required: ['project_key'], additionalProperties: false } },
+    inputSchema: { type: 'object', properties: { project_key: S, rules_json: S, trust_json: S, outcomes_since: S, deliveries_json: S, decided_json: S, fates_since: S }, required: ['project_key'], additionalProperties: false } },
   { name: 'dowser_direction_get', description: 'What the team set in Settings for each lens of this inbox (lens = one lens id, or all). Returns {lenses:{[lens]:{focus?,exclude?,notes?,spaces?}}}.',
     inputSchema: { type: 'object', properties: { project_key: S, lens: S }, required: ['project_key'], additionalProperties: false } },
   { name: 'dowser_verdicts_record', description: 'Record verdicts as the inbox\'s delegate (delegate:temper) while a person has switched on delegated triage in Settings, within its daily caps (verdicts_json, a JSON array of at most 50 {ref, verdict: accept|reject|snooze|merge, reason?, note?, into?, until?}). Returns {results:[{ref,result: recorded|refused,why?,issue_ref?}], more?}.',
@@ -156,6 +156,8 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { fp: S, status: S, reason: S, note: S, merged_into: S, decided_by: S, project_key: S, snooze_until: S }, required: ['fp', 'status'], additionalProperties: false } },
   { name: 'mock_decide_rule', description: 'TEST ONLY: simulate a person accepting or declining an offered rule in Forge, or retiring an accepted one (state accepted|declined|retired, text = the edited wording).',
     inputSchema: { type: 'object', properties: { project_key: S, id: S, state: S, text: S, decided_by: S }, required: ['project_key', 'id', 'state'], additionalProperties: false } },
+  { name: 'mock_fate', description: 'TEST ONLY: simulate Jira closing an accepted item issue without doing it (fate abandoned, status Wont Do) or a delivered card recurring (fate recurred). Returns {fate}.',
+    inputSchema: { type: 'object', properties: { ref: S, fate: S, status: S, project_key: S }, required: ['ref', 'fate'], additionalProperties: false } },
   { name: 'mock_outcome', description: 'TEST ONLY: simulate a person rating the built result of an accepted item (ref = its inbox ref DW-n; rating right|partly|wrong).',
     inputSchema: { type: 'object', properties: { ref: S, rating: S, note: S, project_key: S, decided_by: S }, required: ['ref', 'rating'], additionalProperties: false } },
   { name: 'mock_inbox', description: 'TEST ONLY: read one inbox item back. Returns {item:{fp,external_ref,status,reopened?,evidence,pushes,issue_ref?,issue_url?,score?,band?,mvp?,pretriaged_by?}}.',
@@ -201,6 +203,7 @@ const project = (b, key) => {
   p.areas ??= [];
   p.rules ??= {};
   p.outcomes ??= [];
+  p.fates ??= [];
   return p;
 };
 
@@ -565,19 +568,23 @@ function dowserReflectSync(b, args) {
     rules[raw.id] = /** @type {RuleRecord} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text, titles: raw.titles, until: raw.until, match: raw.match, offered_at: raw.offered_at, state: 'offered' }));
   }
   const decidedOut = decided;
+  // as Forge (reflect.mjs fatesOf, S3): the Jira fates, paged forward from fates_since; absent when none
+  const allFates = /** @type {Obj[]} */ (p.fates ?? []);
+  const fatesPage = str(args.fates_since) ? allFates.filter((f) => String(f.at) >= String(args.fates_since)).sort((x, y) => String(x.at).localeCompare(String(y.at))) : allFates.slice(-200);
+  const fatesExtra = fatesPage.length ? { fates: fatesPage.slice(0, 200), ...(fatesPage.length > 200 ? { fates_more: true } : {}) } : {};
   const decidedRules = Object.values(rules).filter((r) => r.state !== 'offered')
     .sort((x, y) => String(x.decided_at).localeCompare(String(y.decided_at)) || x.id.localeCompare(y.id))
     .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until, match: r.match, decided_by: r.decided_by, decided_at: r.decided_at }));
   if (args.outcomes_since === undefined) {
     const outcomes = /** @type {OutcomeRecord[]} */ (p.outcomes).slice(-OUTCOMES_MAX).map((o) => omitAbsent(o));
-    return decidedOut ? { rules: decidedRules, outcomes, decided: decidedOut } : { rules: decidedRules, outcomes };
+    return decidedOut ? { rules: decidedRules, outcomes, decided: decidedOut, ...fatesExtra } : { rules: decidedRules, outcomes, ...fatesExtra };
   }
   if (!str(args.outcomes_since) || Number.isNaN(Date.parse(String(args.outcomes_since)))) throw new ToolError('bad-input', 'outcomes_since must be an ISO date-time (omit it when absent)');
   const page = /** @type {OutcomeRecord[]} */ (p.outcomes).filter((o) => String(o.recorded_at) >= String(args.outcomes_since))
     .sort((x, y) => String(x.recorded_at).localeCompare(String(y.recorded_at)) || String(x.ref).localeCompare(String(y.ref)));
   const outcomes = page.slice(0, OUTCOMES_MAX).map((o) => omitAbsent(o));
   const more = page.length > OUTCOMES_MAX ? { outcomes_more: true } : {};
-  return decidedOut ? { rules: decidedRules, outcomes, ...more, decided: decidedOut } : { rules: decidedRules, outcomes, ...more };
+  return decidedOut ? { rules: decidedRules, outcomes, ...more, decided: decidedOut, ...fatesExtra } : { rules: decidedRules, outcomes, ...more, ...fatesExtra };
 }
 
 /**
@@ -637,6 +644,18 @@ function mockDecideRule(b, args) {
   rule.decided_by = str(args.decided_by) ? args.decided_by : 'forge:mock-user';
   rule.decided_at = new Date(Date.now() + b.next_seq++).toISOString();
   return { rule: omitAbsent({ id: rule.id, lens: rule.lens, state: rule.state, text: rule.text, decided_by: rule.decided_by, decided_at: rule.decided_at }) };
+}
+
+/** `mock_fate` (S3; Forge core/delivery.mjs records it from issue events). @param {Backend} b @param {Obj} args @returns {Obj} */
+function mockFate(b, args) {
+  if (!str(args.ref) || !['abandoned', 'recurred'].includes(args.fate)) throw new ToolError('bad-input', 'ref and fate abandoned|recurred are required');
+  const keys = str(args.project_key) ? [String(args.project_key)] : Object.keys(b.projects);
+  const key = keys.find((k) => Object.values(b.projects[k]?.items ?? {}).some((it) => it.external_ref === args.ref));
+  if (!key) throw new ToolError('bad-input', `no inbox item ${args.ref}`);
+  const item = /** @type {Item} */ (Object.values(b.projects[key].items).find((it) => it.external_ref === args.ref));
+  const fate = omitAbsent({ ref: item.external_ref, fp: item.fp, fate: args.fate, status: str(args.status) ? args.status : undefined, at: new Date(Date.now() + b.next_seq++).toISOString() });
+  /** @type {Obj[]} */ (project(b, key).fates).push(fate);
+  return { fate };
 }
 
 /** `mock_outcome`. @param {Backend} b @param {Obj} args @returns {Obj} */
@@ -817,6 +836,7 @@ const HANDLERS = {
   mock_delegate: mockDelegate,
   mock_decide_rule: mockDecideRule,
   mock_outcome: mockOutcome,
+  mock_fate: mockFate,
   mock_decide: mockDecide,
   mock_inbox: mockInbox,
   mock_trust: mockTrust,

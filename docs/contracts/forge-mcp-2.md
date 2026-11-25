@@ -433,6 +433,8 @@ Output:
 | `outcomes[].rating` | string | `right`, `partly` or `wrong` |
 | `outcomes[].note` | string | optional. Omitted when the person gave none |
 | `outcomes[].ref`, `fp`, `issue_ref` | string | the inbox item, its fingerprint and the Jira issue it created |
+| `fates_since` (input) | string | optional ISO timestamp, additive (skill S3): the newest fate `at` the caller holds (`reflect export` sends it). With it, `fates` are the OLDEST 200 at or after it, oldest first, and `fates_more: true` says more follow. Not an ISO time is `bad-input` |
+| `fates[]` | object | additive (skill S3), absent when there are none: what became of accepted items in Jira, from the delivery rows, `{ref, fp, fate, status?, at}`: `fate` `abandoned` (the issue closed with a resolution such as Won't Do, Duplicate, Obsolete, or deleted; `status` the Jira status or resolution) or `recurred` (a later push found a delivered card again). Without `fates_since`, the newest 200. The skill stores them append-only, unique (fp, at); they never move a status or trust, and a person's rating outranks them |
 | `decided[]` | object | only when `decided_json` was sent: per record `{fp, result, external_ref?, external_url?, current?, why?}`, `result` `filed` (a new decided item), `present` (the inbox already holds it with that status), `conflict` (it holds the fp otherwise, `current` names its status; nothing changed) or `refused` (malformed, `why`). Additive |
 
 **Idempotency and precedence.** Rules upsert by `(project_key, id)`. A rule that is still offered has its

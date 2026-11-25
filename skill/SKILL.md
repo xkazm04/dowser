@@ -237,8 +237,11 @@ For each lens, print one progress line (`<lens>: gathering (tickets 42, code)`),
    title, topic, anchors and status, so you do not re-word one into a "new" proposal: open and
    held-back items, up to 40, then accepted ones, up to 20, newest decision first; a held-back
    one carries the person's `reason` and `note`), `rules` (accepted runner rules for this lens,
-   which bind like the pack's own rules), `exemplars` (the 5 newest accepted proposals, with fp,
-   as the bar to match), `outcomes` (`{right, partly, wrong}`:
+   which bind like the pack's own rules), `exemplars` (5 accepted proposals with fp, as the bar
+   to match: the proven ones first, rated right or resolved in the code, then the unrated), and
+   `counter_exemplars` (up to 3 accepts that went wrong: rated wrong, abandoned in Jira, or found
+   again after delivery, each with `why`: do not repeat their pattern; absent when none; accepted
+   `near` rows carry `outcome` and `fate` too), `outcomes` (`{right, partly, wrong}`:
    how this lens's accepted items fared once built, with up to 5 of the people's `notes`; absent
    when none was rated), `budget` and `since_sha`. Many `wrong` or `partly` outcomes mean the
    lens's accepted patterns did not deliver: propose fewer of that kind and say what makes this
