@@ -159,14 +159,30 @@ Each quoted `code`/`doc` row says what happens to its line when the work is done
 - `keep`: a line the work must not remove. The plug-in place (the existing function an
   opportunity exposes), or the code truth a doc must be brought in line with.
 
-The pack's frontmatter `roles` gives the default for each type (doc-drift: the doc line
-`change`, the code line `keep`). Write `role` on a row only when the default is wrong for it:
-the doc is right and the code is wrong (`code` row `change`, `doc` row `keep`), or an
-opportunity's route line that the work rewrites (`change`). The store keeps the newest line's
-roles, so a re-propose corrects them. Build mode's `done_when` lists `change` rows as "no longer
-contains" and `keep` rows as "still contains"; the next scan's `delivery` re-check reads the
-same split. A row with no role, under a pack with no default, keeps the old rule: its line must
-be gone.
+**Write `role` on every code and doc row.** Decide each quote on its own with one question:
+*does the fix this card describes (its After line; the first one when it offers two) rewrite or
+remove this exact line?*
+
+- Yes: `change`. Usually one to three rows per card: the wrong value, the generic message, the
+  condition that misses the case, the call that skips the guard, the doc sentence that states the
+  wrong thing or the list that leaves the item out, a comment that describes the gap.
+- No: `keep`. Everything else you quoted to make the case: the plug-in place, the code truth a
+  doc must match, the caller or neighbour that shows where the gap sits, the comment or doc line
+  that states the promise or rule the card leans on, a line that stays true after the fix (the
+  message still right for the unfiltered case), a status-page follow-up line. If a builder could
+  close the card the natural way without touching the line, it is `keep`.
+- A card whose gap is an absence (a missing file, step, setting or section) may have no `change`
+  row at all: every row `keep`. Do not promote a context line to `change` to give it one.
+
+Decide from the claim, never from which way the pack leans: in a ux or security card most
+quoted rows are context (`keep`), and in a doc-drift card where the doc is right and the code is
+wrong the roles flip (`code` row `change`, `doc` row `keep`). The pack's frontmatter `roles` is
+only the fallback the store applies to a row you left without one; `propose` counts such rows
+(`roles_defaulted` on the line and in the summary), so a count above 0 means rows to label and
+re-propose. The store keeps the newest line's roles, so a re-propose corrects them. Build mode's
+`done_when` lists `change` rows as "no longer contains" and `keep` rows as "still contains"; the
+next scan's `delivery` re-check reads the same split. A row with no role, under a pack with no
+default, keeps the old rule: its line must be gone.
 
 ### Done checks (`checks`)
 

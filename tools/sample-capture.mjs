@@ -14,8 +14,9 @@
 //     --out       where the file goes; never inside --repo
 //     --repo-only drop every evidence row that does not live in the repository (keeps code, doc and git; drops
 //                 ticket, page, goal and anything else, quote and link with it), in the new run and in --base, and
-//                 drop a card left with no evidence (and its delivery entry). The sample is public: a dogfood world's
-//                 tickets and pages link to a site nobody else can open. A flag, takes no value.
+//                 drop a card left with no evidence, or whose own text still names a removed row's ref (its case
+//                 rests on a source the sample no longer shows), with its delivery entry. The sample is public: a
+//                 dogfood world's tickets and pages link to a site nobody else can open. A flag, takes no value.
 //     --base      an existing sample file (dowser-sample/1 or /2): the captured scan is APPENDED to it as a later run
 //                 (`dowser-sample/2` `runs`), for the sample's second act (`sample.next`). The new run carries
 //                 `deliveries_json`: the skill's quote re-check (lib/verify.mjs findQuote) of every card of the earlier
@@ -177,36 +178,67 @@ export async function appendRun(base, doc, root) {
 /** Evidence types that live in the scanned repository: the only ones a public sample keeps under --repo-only. */
 export const REPO_EVIDENCE = Object.freeze(['code', 'doc', 'git']);
 
+/** @param {string} s */
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The refs of removed evidence rows that a card's own words still name (title, rationale, body, the *_why lines,
+ * doc_impact: every field but the evidence list), matched as whole tokens. A card that names one argues from a
+ * source the public sample no longer shows. @param {Obj} card @param {string[]} refs @returns {string[]}
+ */
+export function namedRefs(card, refs) {
+  const { evidence: _evidence, ...words } = card;
+  const text = JSON.stringify(words);
+  return [...new Set(refs)].filter((ref) => ref && new RegExp(`(^|[^A-Za-z0-9_-])${escapeRe(ref)}(?![A-Za-z0-9_-])`).test(text));
+}
+
 /**
  * Strips every non-repo evidence row (ticket, page, goal, ...) from a sample document's cards, the base run and every
- * later run, and drops a card left with none, with its entry in any run's deliveries_json. Pure: returns a new document.
+ * later run, and drops a card left with none, or whose text still names a removed row's ref (its case rests on a
+ * source the public sample no longer shows), with its entry in any run's deliveries_json. A run that loses cards
+ * keeps lens_kinds_json only for the lenses its cards still use. Pure: returns a new document.
  * @param {Obj} doc  a dowser-sample/1 or /2 document
- * @returns {{doc: Obj, removed: {fp: string, type: string, ref: string}[], dropped: string[]}}
+ * @returns {{doc: Obj, removed: {fp: string, type: string, ref: string}[], dropped: string[], named: Record<string, string[]>}}
  */
 export function repoOnly(doc) {
   /** @type {{fp: string, type: string, ref: string}[]} */
   const removed = [];
   /** @type {string[]} */
   const dropped = [];
+  /** @type {Record<string, string[]>} fp -> the removed refs its text still names */
+  const named = {};
   const strip = (/** @type {Obj[]} */ cards) => cards.flatMap((p) => {
+    /** @type {string[]} */
+    const gone = [];
     const evidence = (p.evidence ?? []).filter((/** @type {Obj} */ e) => {
       const keep = REPO_EVIDENCE.includes(e.type);
-      if (!keep) removed.push({ fp: String(p.fp), type: String(e.type), ref: String(e.ref) });
+      if (!keep) { removed.push({ fp: String(p.fp), type: String(e.type), ref: String(e.ref) }); gone.push(String(e.ref)); }
       return keep;
     });
-    if (!evidence.length) { dropped.push(String(p.fp)); return []; }
+    const names = namedRefs(p, gone);
+    if (names.length) named[String(p.fp)] = names;
+    if (!evidence.length || names.length) { dropped.push(String(p.fp)); return []; }
     return [{ ...p, evidence }];
   });
+  /** @param {Obj} run @param {Obj[]} kept */
+  const kinds = (run, kept) => {
+    if (typeof run.lens_kinds_json !== 'string' || kept.length === (run.proposals ?? []).length) return {};
+    const used = new Set(kept.map((p) => String(p.lens)));
+    return { lens_kinds_json: JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(run.lens_kinds_json)).filter(([l]) => used.has(l)))) };
+  };
   const proposals = strip(doc.proposals ?? []);
   /** @type {Obj[] | undefined} */
-  const runs = Array.isArray(doc.runs) ? doc.runs.map((/** @type {Obj} */ r) => ({ ...r, proposals: strip(r.proposals ?? []) })) : undefined;
+  const runs = Array.isArray(doc.runs) ? doc.runs.map((/** @type {Obj} */ r) => {
+    const kept = strip(r.proposals ?? []);
+    return { ...r, ...kinds(r, kept), proposals: kept };
+  }) : undefined;
   if (runs && dropped.length) {
     for (const r of runs) {
       if (typeof r.deliveries_json !== 'string') continue;
       r.deliveries_json = JSON.stringify(JSON.parse(r.deliveries_json).filter((/** @type {Obj} */ d) => !dropped.includes(String(d.fp))));
     }
   }
-  return { doc: { ...doc, proposals, ...(runs ? { runs } : {}) }, removed, dropped };
+  return { doc: { ...doc, ...kinds(doc, proposals), proposals, ...(runs ? { runs } : {}) }, removed, dropped, named };
 }
 
 /** @param {string[]} argv */
@@ -229,7 +261,9 @@ async function main(argv) {
     }
     if (o.repoOnly) {
       const r = repoOnly(doc);
-      console.error(`sample-capture: --repo-only removed ${r.removed.length} non-repo evidence row(s)${r.dropped.length ? `, dropped ${r.dropped.length} card(s) left with none (${r.dropped.join(', ')})` : ''}`);
+      const named = Object.entries(r.named).map(([fp, refs]) => `${fp} names ${refs.join(' ')}`);
+      console.error(`sample-capture: --repo-only removed ${r.removed.length} non-repo evidence row(s)${r.dropped.length ? `, dropped ${r.dropped.length} card(s) (${r.dropped.join(', ')})` : ''}`
+        + `${named.length ? `; text still naming a removed source: ${named.join('; ')}` : ''}`);
       doc = r.doc;
     }
     mkdirSync(dirname(o.out), { recursive: true });

@@ -237,8 +237,9 @@ export const COMMANDS = {
     help: 'JSONL out, one line per input line: {line, result, fp?, ...} where result is created | held | evidence-grew | suppressed | ' +
       'duplicate | invalid:<why> (held: a new card an accepted rule or the team direction exclude matches, with held_by; ' +
       'stored, never pushed, listed on the sheet; a security-cra card is only flagged: created with flagged_by); a line without predicted_verdict adds warning: no-predicted-verdict; a category the lens may ' +
-      'not set (product lens -> technical) is stored as the lens default and adds clamped: {category: {asked, stored}}; then one ' +
-      '{summary} line (unpredicted: n, clamped: n when any). A kind is checked against the lens pack\'s frontmatter kinds; ' +
+      'not set (product lens -> technical) is stored as the lens default and adds clamped: {category: {asked, stored}}; a line with code/doc ' +
+      'rows that carry no role of their own adds roles_defaulted: n (the pack default filled them; never a refusal); then one ' +
+      '{summary} line (unpredicted: n, clamped: n, roles_defaulted: total rows, when any). A kind is checked against the lens pack\'s frontmatter kinds; ' +
       '--kinds narrows to the lenses and kinds named (each one of its pack\'s kinds)',
     run(a, ctx) {
       const runId = req(a, 'run');
@@ -260,6 +261,7 @@ export const COMMANDS = {
       let held = 0;
       let unpredicted = 0;
       let clamped = 0;
+      let rolesDefaulted = 0;
       text.split(/\r?\n/).forEach((raw, i) => {
         if (!raw.trim()) return;
         counts.lines++;
@@ -275,9 +277,10 @@ export const COMMANDS = {
         else counts[r.result.startsWith('invalid:') ? 'invalid' : r.result]++;
         if (r.warning === 'no-predicted-verdict') unpredicted++;
         if (r.clamped) clamped++;
+        if (r.roles_defaulted) rolesDefaulted += r.roles_defaulted;
         lines.push({ line: i + 1, ...r });
       });
-      lines.push({ summary: { ...counts, ...(held ? { held } : {}), ...(unpredicted ? { unpredicted } : {}), ...(clamped ? { clamped } : {}) } });
+      lines.push({ summary: { ...counts, ...(held ? { held } : {}), ...(unpredicted ? { unpredicted } : {}), ...(clamped ? { clamped } : {}), ...(rolesDefaulted ? { roles_defaulted: rolesDefaulted } : {}) } });
       return { code: counts.invalid > 0 ? 1 : 0, lines };
     },
   },

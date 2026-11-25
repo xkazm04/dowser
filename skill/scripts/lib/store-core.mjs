@@ -566,7 +566,7 @@ export const MIGRATIONS = buildMigrations();
  * @typedef {import('./model.mjs').Proposal} Proposal
  * @typedef {{refs: number, types: string[]}} EvidenceSnapshot
  * @typedef {'created' | 'held' | 'evidence-grew' | 'suppressed' | 'duplicate'} ProposeOutcome
- * @typedef {{result: ProposeOutcome | `invalid:${string}`, fp?: string, added?: number, resurfaced?: {from: string, rule: string}, status?: string, note?: string, warning?: 'no-predicted-verdict', clamped?: {category: {asked: string, stored: string}}, held_by?: string, flagged_by?: string, near_held?: string[]}} ProposeResult
+ * @typedef {{result: ProposeOutcome | `invalid:${string}`, fp?: string, added?: number, resurfaced?: {from: string, rule: string}, status?: string, note?: string, warning?: 'no-predicted-verdict', roles_defaulted?: number, clamped?: {category: {asked: string, stored: string}}, held_by?: string, flagged_by?: string, near_held?: string[]}} ProposeResult
  * @typedef {{state: 'ran'|'skipped'|'partial', reason?: string, emitted?: number, verified?: number, dropped?: number, truncated?: number,
  *   ranked?: number, reserve?: number, reserve_titles?: string[], held?: {n: number, by: {id: string, n: number, about: string}[]},
  *   known_work?: {emitted: number, suppressed: number, near_held: number, judged_same: number, judged_distinct: number, unjudged: number}}} LensRecord

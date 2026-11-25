@@ -301,9 +301,12 @@ For each lens, print one progress line (`<lens>: gathering (tickets 42, code)`),
    prediction at all: trust and `quality` leave it out of the agreement and count it only in
    `coverage` (the share of decided cards that carried a real prediction). Re-propose such a
    line with your verdict. Never write `score`, `band`, `mvp` or
-   `delivery_risk.bus_factor`: the store computes them. Each quoted `code`/`doc` row gets its
-   done role from the pack's frontmatter `roles`; write `role` (`change` or `keep`) on a row only
-   when that default is wrong for it (`references/cards.md` "Done roles").
+   `delivery_risk.bus_factor`: the store computes them. Write `role` on **every** quoted
+   `code`/`doc` row: `change` only when the fix the card's After line describes rewrites or
+   removes that exact line, `keep` for every other quoted line (context, plug-in place, the code
+   truth, the stated promise, a line still true after the fix). Do not lean on the pack's frontmatter `roles`: it is a fallback, and
+   `propose` counts the rows it filled (`roles_defaulted`); re-propose those lines with roles
+   (`references/cards.md` "Done roles").
 7. **Budget: write every card, the store ranks.** Write every candidate the pack says to write.
    Do not cut to 4: `verify` allocates the slots in code (section 6) and files the rest in
    reserve, so nothing you verified is lost and nothing is cut by hand.
