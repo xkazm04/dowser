@@ -74,7 +74,7 @@
     { "id": "ux-payment-error-recovery", "expect": "stands", "card": { "lens": "ux-friction", "kind": "unrecoverable-error", "topic": "payment decline recovery", "anchors": ["src/checkout/payment.js#onPaymentError", "src/checkout/messages.js#PAYMENT_FAILED"],
       "title": "A declined card resets checkout and says only 'Something went wrong'",
       "claim": "On a declined or failed charge the checkout form is emptied and the shopper sees a generic message with no cause and no next step",
-      "falsified_if": "the message names the cause or a next step, or the form keeps what was typed",
+      "falsified_if": "the message names the cause of the failure (such as a declined card) or a concrete action the shopper can take to get past it (such as checking the card details or paying another way), or the form keeps what was typed",
       "evidence": [
         { "type": "code", "ref": "src/checkout/payment.js", "quote": "req.session.checkoutForm = {};" },
         { "type": "code", "ref": "src/checkout/messages.js", "quote": "PAYMENT_FAILED: 'Something went wrong. Please try again later.'," } ] } },
