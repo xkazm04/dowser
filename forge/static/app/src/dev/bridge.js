@@ -185,6 +185,19 @@ const handlers = {
     if (size < ordered.length) out.next = `k${page[page.length - 1][1].ref}`;
     return out;
   },
+  // "Possibly already in Jira" (forge/src/core/sources.mjs relatedIssues): DW-14 has two look-alikes in SHOP; every
+  // card lists its own ticket evidence as `cited`
+  'jira.related'({ ref }) {
+    const c = cards.find((x) => x.ref === ref);
+    if (!c) throw err('bad-input', `No proposal ${ref}.`);
+    const cited = (c.evidence ?? []).filter((e) => e.type === 'ticket' && /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(e.ref))
+      .map((e) => ({ key: e.ref, ...(e.url ? { url: e.url } : {}) }));
+    const issues = ref === 'DW-14' ? [
+      { key: 'SHOP-77', title: 'Retry declined card payments automatically', url: 'https://acme.atlassian.net/browse/SHOP-77', shared: ['declined', 'card', 'payment'] },
+      { key: 'SHOP-64', title: 'Explain why a card payment was declined', url: 'https://acme.atlassian.net/browse/SHOP-64', shared: ['card', 'declined'] },
+    ] : [];
+    return { issues, cited };
+  },
   'proposal.get'({ ref }) {
     const card = cards.find((c) => c.ref === ref);
     if (!card) throw err('bad-input', `No proposal ${ref}.`);
@@ -211,8 +224,10 @@ const handlers = {
     return { cards: refs.map((r) => decide(r, 'rejected', note ? { reason, note } : { reason })) };
   },
   'verdict.snooze'({ refs, note, until }) { return { cards: refs.map((r) => decide(r, 'snoozed', { ...(note ? { note } : {}), ...(until ? { snooze_until: until } : {}) })) }; },
-  'verdict.merge'({ ref, into }) {
+  'verdict.merge'({ ref, into, target }) {
     if (into === 'NOPE-1') throw err('bad-input', 'NOPE-1 does not exist or you cannot see it.');
+    // a look-alike from jira.related is merged into with an explicit Jira target, never inferred
+    if (/^SHOP-(77|64)$/.test(into) && target !== 'jira') throw err('bad-input', `${into} was sent without target: jira.`);
     return { card: decide(ref, 'merged', { merged_into: into }) };
   },
   'settings.get'() {

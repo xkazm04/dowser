@@ -100,6 +100,17 @@ Each Custom UI module calls only its own resolver keys (`MODULE_KEYS` in `core/a
 only `panel.forIssue`, the Confluence byline `byline.forPage` and `byline.draftFix` (which posts Draft the fix
 as a page comment), the banner only `byline.forPage`, the inbox page everything else.
 
+Triage inbox additions (tiger triage-inbox, 2026-11-25):
+
+- `panel.forIssue` also answers `merged`: the findings merged into the issue that the caller may open, with the
+  evidence later scans added (marked `new` after the merge). Access is applied before anything is read into the answer.
+- Every card carries `revision` (title, rationale and body, evidence keys). `verdict.accept` takes it back and refuses
+  a card a push revised since, naming the change, before the claim and before Jira; an identical re-push keeps it.
+- `jira.related {ref}` (read-only): up to 3 issues of the inbox's Jira project, open or resolved in the last 90 days,
+  sharing at least 2 topic words with the card's title and topic. It is searched as the signed-in user and ranked in
+  core. `cited` lists the card's own ticket evidence. `verdict.merge` takes `target: 'jira'`, so a key in a Jira
+  project named DW is never read as an inbox ref.
+
 ### The Learning tab backend (reflection)
 
 Three resolvers serve the Learning tab (page route `reflect`), and tool 7 serves the skill.

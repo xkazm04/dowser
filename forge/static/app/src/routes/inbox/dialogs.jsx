@@ -11,6 +11,7 @@ import { DW_REF_RE, JIRA_KEY_RE, REASONS, issuePreview, plural } from '../../com
 import { Markdown } from '../../components/Markdown.jsx';
 import { Artifact } from '../../components/Artifact.jsx';
 import { safeHref } from '../../safeHref.js';
+import { relatedCache } from './useRelated.js';
 
 /** Escape while a call runs: the call cannot be taken back, so the dialog stays until it answers. */
 const ignoreClose = () => {};
@@ -217,6 +218,9 @@ export function AcceptDialog({ card: listed, onClose, onDone, onFailed, onBefore
  * @param {{card: any, openCards: any[], hidden: Set<string>, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void}} props
  */
 export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed, onBeforeSubmit }) {
+  // "Possibly already in Jira" (useRelated, already fetched for the selected card): numbered, `1`-`3` merges into one
+  const lookAlikes = relatedCache.get(card.ref)?.issues ?? [];
+  const [jiraPick, setJiraPick] = useState('');
   // null while loading; `failed` when a list could not load (then the list says it may be short)
   const [loaded, setLoaded] = useState(/** @type {{items: any[], failed: boolean} | null} */ (null));
   const [cutShort, setCutShort] = useState(false);
@@ -252,14 +256,16 @@ export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed
   const key = jiraKey.trim().toUpperCase();
   // a pick the search has hidden is not on screen, so it is not what the person confirms: it counts again when it shows
   const pickHidden = Boolean(picked) && !candidates.some((c) => c.ref === picked);
-  const into = key || (pickHidden ? '' : picked);
+  const into = key || jiraPick || (pickHidden ? '' : picked);
   const keyInvalid = Boolean(key) && !JIRA_KEY_RE.test(key) && !DW_REF_RE.test(key);
 
-  async function submit() {
+  /** @param {string} [jiraKeyOverride]  a look-alike's key (the `1`-`3` keys): an explicit Jira target */
+  async function submit(jiraKeyOverride) {
     setBusy(true); setError('');
     onBeforeSubmit?.();
+    const target = jiraKeyOverride ?? (!key && jiraPick ? jiraPick : undefined);
     try {
-      const res = await call('verdict.merge', { ref: card.ref, into });
+      const res = await call('verdict.merge', target ? { ref: card.ref, into: target, target: 'jira' } : { ref: card.ref, into });
       onDone(res.card);
     } catch (e) {
       const msg = String(e?.message ?? 'The merge failed.');
@@ -267,16 +273,43 @@ export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed
     }
   }
 
+  // `1`-`3` merge into that look-alike (not while typing in a field: a DW number or Jira key can hold digits)
+  useEffect(() => {
+    if (!lookAlikes.length) return undefined;
+    function onKey(e) {
+      const t = e.target;
+      if (busy || e.ctrlKey || e.metaKey || e.altKey || (t instanceof HTMLInputElement && t.type === 'text') || t instanceof HTMLTextAreaElement) return;
+      const n = Number(e.key);
+      if (!/^[1-9]$/.test(e.key) || n > lookAlikes.length) return;
+      e.preventDefault();
+      setJiraPick(lookAlikes[n - 1].key);
+      submit(lookAlikes[n - 1].key);
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+
   return (
     <Dialog
       title={`Merge ${card.ref}`}
       onClose={busy ? ignoreClose : onClose}
       footer={<>
         <Button appearance="subtle" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button appearance="primary" onClick={submit} disabled={!into || keyInvalid || busy} busy={busy}>Merge</Button>
+        <Button appearance="primary" onClick={() => submit()} disabled={!into || keyInvalid || busy} busy={busy}>Merge</Button>
       </>}
     >
       <p className="dw-subtle" style={{ marginTop: 0 }}>Merge only the same work: the same capability or defect in the same place.</p>
+      {lookAlikes.length > 0 && (
+        <fieldset className="dw-radio-list" aria-label="Possibly already in Jira" disabled={Boolean(key) || busy}>
+          <span className="dw-label">Possibly already in Jira <span className="dw-subtlest">(press 1-{lookAlikes.length} to merge into one)</span></span>
+          {lookAlikes.map((i, n) => (
+            <label key={i.key} className="dw-radio">
+              <input type="radio" name="dw-merge-jira" value={i.key} checked={jiraPick === i.key} onChange={() => { setJiraPick(i.key); setPicked(''); }} />
+              <span><span className="dw-subtlest">{n + 1} · Jira issue {i.key}</span> {i.title}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <div className="dw-field">
         <label htmlFor="dw-merge-q">Find an open or accepted proposal</label>
         <input id="dw-merge-q" className="dw-input" value={query} disabled={busy} onChange={(e) => setQuery(e.target.value)} placeholder="DW-12 or words from the title" autoComplete="off" />
@@ -298,7 +331,7 @@ export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed
         )}
         {candidates.map((c) => (
           <label key={c.ref} className="dw-radio">
-            <input type="radio" name="dw-merge-into" value={c.ref} checked={picked === c.ref} onChange={() => setPicked(c.ref)} />
+            <input type="radio" name="dw-merge-into" value={c.ref} checked={picked === c.ref} onChange={() => { setPicked(c.ref); setJiraPick(''); }} />
             <span><span className="dw-subtlest">{c.ref} · {c.status}</span> {c.title}</span>
           </label>
         ))}

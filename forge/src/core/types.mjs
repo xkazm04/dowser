@@ -219,7 +219,8 @@ export const RECORD_MAX = 50;
  *   'verdict.accept': [{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string}, {card: Card}],
  *   'verdict.reject': [{refs: string[], reason: string, note?: string}, {cards: Card[]}],
  *   'verdict.snooze': [{refs: string[], note?: string, until?: string}, {cards: Card[]}],
- *   'verdict.merge': [{ref: string, into: string}, {card: Card}],
+ *   'verdict.merge': [{ref: string, into: string, target?: 'jira' | 'item'}, {card: Card}],
+ *   'jira.related': [{ref: string}, {issues: {key: string, title: string, url: string, status?: string, shared: string[]}[], cited: {key: string, url?: string}[]}],
  *   'settings.get': [{}, {inboxes: InboxSummary[]}],
  *   'settings.set': [{project_key: string, jira_project_key?: string, issue_type_id?: string, delegate_until?: string,
  *     delegate_accepts_per_day?: number, delegate_rejects_per_day?: number}, {inbox: InboxSummary}],
@@ -239,6 +240,9 @@ export const RECORD_MAX = 50;
  * }} ResolverContract
  *   `panel.forIssue` `merged`: the findings merged into the issue that the caller may open, oldest first; evidence added
  *   after the merge carries `new`. Omitted when there are none.
+ *   `jira.related`: at most 3 issues of the inbox's Jira project (open, or resolved in the last 90 days) sharing at least 2
+ *   topic words with the card, searched as the caller; `cited` = the card's own ticket evidence. Read-only.
+ *   `verdict.merge` `target`: `jira` makes `into` a Jira issue key even when it looks like a DW ref; omitted = inferred.
  *   `direction.set` replaces the lens's direction whole; all four fields absent or empty clears it (`direction` omitted).
  *   `settings.set` sets the accept target (`jira_project_key` with `issue_type_id`), the delegation (`delegate_until`
  *   with both caps; `delegate_until: ''` alone switches it off), or both in one call.

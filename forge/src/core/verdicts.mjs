@@ -429,10 +429,24 @@ export async function snooze(deps, args, who) {
 }
 
 /**
+ * Which kind of target a merge names: `target` when the caller says (`jira` | `item`), else inferred - a DW ref or fp
+ * names an inbox item, even when it also looks like a Jira key (`DW-3`); any other issue key names a Jira issue.
+ * @param {string} into @param {unknown} target
+ * @returns {'jira' | 'item'}
+ */
+export function mergeTarget(into, target) {
+  if (target === undefined || target === null) return !REF_RE.test(into) && !FP_RE.test(into) && ISSUE_KEY_RE.test(into) ? 'jira' : 'item';
+  if (target !== 'jira' && target !== 'item') throw new AppError('bad-input', 'target must be jira or item');
+  if (target === 'jira' && !ISSUE_KEY_RE.test(into)) throw new AppError('bad-input', `${into} is not a Jira issue key`);
+  return target;
+}
+
+/**
  * Merge an item into another inbox item (`into` = DW ref or fp -> `merged_into` = its fp) or into an existing
- * Jira issue (`into` = issue key -> a comment with the evidence is added first, `merged_into` = the key).
+ * Jira issue (`into` = issue key -> a comment with the evidence is added first, `merged_into` = the key). `target`
+ * (optional, `jira` | `item`) says which, so a Jira key in a project keyed DW is never read as an inbox ref.
  * @param {Deps} deps
- * @param {{ref: unknown, into: unknown}} args
+ * @param {{ref: unknown, into: unknown, target?: unknown}} args
  * @param {Decider} who
  * @returns {Promise<{card: Card}>}
  */
@@ -440,9 +454,9 @@ export async function merge(deps, args, who) {
   const { db } = deps;
   const p = await findProposal(db, needStr(args, 'ref'));
   const into = needStr(args, 'into');
+  const kind = mergeTarget(into, args.target);
   needOpen(p);
-  // A DW ref or fp names an inbox item, even when it also looks like a Jira key (`DW-3`).
-  if (!REF_RE.test(into) && !FP_RE.test(into) && ISSUE_KEY_RE.test(into)) {
+  if (kind === 'jira') {
     if (!deps.jira) throw new AppError('unavailable', 'Jira is not reachable from this module');
     // As accept stamps its issue: the comment is noted on the open row before the decision, so a retry after a failed
     // record does not post it again. Only a failure between Jira's answer and the stamp can still leave a second copy.

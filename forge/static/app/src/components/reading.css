@@ -429,3 +429,7 @@
 :root .dw-setup__status--ok .dw-setup__icon { background: var(--ds-icon-success, #6A9A23); color: var(--ds-text-inverse, #FFFFFF); }
 :root .dw-setup__icon--wait { border: 2px solid var(--ds-border-bold, #7D818A); box-sizing: border-box; }
 :root .dw-setup__loading { display: flex; gap: 8px; align-items: center; color: var(--ds-text-subtle, #505258); margin: 8px 0 0; }
+
+/* "Possibly already in Jira" above the card in the reading pane: numbered so `m` then `1`-`3` reads off the screen */
+:root .dwr-related { margin: 0 0 12px; }
+:root .dwr-related__list { margin: 4px 0; padding-left: 22px; line-height: 20px; }

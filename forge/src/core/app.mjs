@@ -2,7 +2,7 @@
 // The one dispatch door (mcp-tools: "Schemas are contracts; enforcement is the server's"): every MCP tool,
 // resolver and Rovo action passes through here, which checks the caller, validates, runs the core and turns a
 // failure into `{error, message}`. Forge-free: index.js supplies the Deps and the caller's accountId.
-import { getProposal, bylineForPage, inboxSummaries, listInbox, panelForIssue } from './cards.mjs';
+import { cardOf, getProposal, bylineForPage, inboxSummaries, listInbox, panelForIssue } from './cards.mjs';
 import { mapData, pushAreas } from './areas.mjs';
 import { pushProposals } from './push.mjs';
 import { observed, recordCall } from './observe.mjs';
@@ -11,10 +11,10 @@ import { outcomeRecord, reflectData, reflectSync, ruleDecide } from './reflect.m
 import { memoryPull } from './memory.mjs';
 import { workGet, workList, workReport } from './work.mjs';
 import { draftFix } from './doc-drift.mjs';
-import { sourcesGoals, sourcesPages, sourcesTickets } from './sources.mjs';
+import { relatedIssues, sourcesGoals, sourcesPages, sourcesTickets } from './sources.mjs';
 import { directionGet, directionSet, directionTool } from './direction.mjs';
 import { getInbox, isSampleKey } from './store.mjs';
-import { accept, deciderOf, merge, pullVerdicts, record, reject, snooze } from './verdicts.mjs';
+import { accept, deciderOf, merge, mergeTarget, pullVerdicts, record, reject, snooze } from './verdicts.mjs';
 import { DELEGATE, VERBS, delegationInput, recordVerdicts } from './delegate.mjs';
 import { accessFor } from './access.mjs';
 import { AppError, FP_RE, ISSUE_KEY_RE, errTag, isObj, isSchemaBehind, needStr, omitAbsent, optStr } from './util.mjs';
@@ -106,16 +106,18 @@ async function openAccept(d, acc, ref, jiraProjectKey) {
 
 /**
  * Merge: the item must be openable; the target is either another item (which must be openable too; `merge`
- * keeps it in the same inbox) or a Jira issue the caller may comment on.
- * @param {Access} acc @param {unknown} ref @param {unknown} into
+ * keeps it in the same inbox) or a Jira issue the caller may comment on. `target` (`jira` | `item`, optional) says
+ * which, as `merge` reads it (verdicts.mjs mergeTarget).
+ * @param {Access} acc @param {unknown} ref @param {unknown} into @param {unknown} [target]
  */
-async function openMerge(acc, ref, into) {
-  if (typeof ref !== 'string') return { ref, into };
+async function openMerge(acc, ref, into, target = undefined) {
+  if (typeof ref !== 'string') return { ref, into, target };
   const p = await acc.proposal(ref);
-  if (typeof into !== 'string') return { ref: p.ref, into };
-  if (!REF_RE.test(into) && !FP_RE.test(into) && ISSUE_KEY_RE.test(into)) await needJira(acc, 'ADD_COMMENTS', { issueKey: into });
-  else if (REF_RE.test(into) || FP_RE.test(into)) return { ref: p.ref, into: (await acc.proposal(into)).ref };
-  return { ref: p.ref, into };
+  if (typeof into !== 'string') return { ref: p.ref, into, target };
+  const kind = mergeTarget(into.trim(), target);
+  if (kind === 'jira') await needJira(acc, 'ADD_COMMENTS', { issueKey: into.trim() });
+  else if (REF_RE.test(into) || FP_RE.test(into)) return { ref: p.ref, into: (await acc.proposal(into)).ref, target };
+  return { ref: p.ref, into, target };
 }
 
 /**
@@ -279,7 +281,13 @@ export const RESOLVERS = {
   },
   'verdict.reject': async (d, p, id, via, acc) => reject(d, { refs: await openRefs(acc, p.refs), reason: p.reason, note: p.note }, who(id, via)),
   'verdict.snooze': async (d, p, id, via, acc) => snooze(d, { refs: await openRefs(acc, p.refs), note: p.note, until: p.until }, who(id, via)),
-  'verdict.merge': async (d, p, id, via, acc) => merge(d, await openMerge(acc, p.ref, p.into), who(id, via)),
+  'verdict.merge': async (d, p, id, via, acc) => merge(d, await openMerge(acc, p.ref, p.into, p.target), who(id, via)),
+  // "Possibly already in Jira" (core/sources.mjs): read-only; the search runs as the caller, in the inbox's Jira project
+  'jira.related': async (d, p, _, __, acc) => {
+    const item = await acc.proposal(needStr(p, 'ref'));
+    const card = await cardOf(d.db, item);
+    return relatedIssues(d, { title: item.title, topic: item.record.topic, evidence: card.evidence }, (await getInbox(d.db, item.project_key))?.jira_project_key);
+  },
   'settings.get': async (d, _, __, ___, acc) => ({ inboxes: await inboxSummaries(d.db, await acc.visibleKeys()) }),
   'settings.set': (d, p, _, __, acc) => setSettings(d, p, acc),
   'jira.projects': async (d) => {

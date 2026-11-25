@@ -23,6 +23,7 @@ import { useInboxData } from './useInboxData.js';
 import { useInboxFocus } from './useInboxFocus.js';
 import { useInboxKeys } from './useInboxKeys.js';
 import { useVerdicts } from './useVerdicts.js';
+import { useRelated } from './useRelated.js';
 import { checkedVisible, initialTriage, phaseSets, snoozingRef, tallyOf, triage } from './triage.js';
 
 const WIDE = '(min-width: 900px)';
@@ -113,6 +114,7 @@ export default function Inbox({ context }) {
   const currentChange = current && currentGroup ? changeOf(current, currentGroup) : undefined;
   const needHistory = Boolean(current && (current.status !== 'open' || current.reopened || currentChange !== 'new'));
   const { history, retry: retryHistory } = useHistory(current, needHistory);
+  const { related, retry: retryRelated } = useRelated(current);
 
   const actions = {
     accept: (c) => open('accept', [c.ref]),
@@ -161,7 +163,7 @@ export default function Inbox({ context }) {
           {wide && (
             <ReadingPane
               current={current} currentChange={currentChange} history={history} onHistoryRetry={retryHistory} paneScroll={paneScroll} snoozeFor={snoozeFor}
-              errors={tri.errors} actions={actions} pageCleared={flat.length === 0 && Boolean(next)}
+              errors={tri.errors} actions={actions} pageCleared={flat.length === 0 && Boolean(next)} related={related} onRelatedRetry={retryRelated}
             />
           )}
         </div>
