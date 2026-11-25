@@ -215,16 +215,24 @@ against a slice. Stores written before this rule hold such cards as `defer` by `
 report `coverage` beside the agreement: the share of decided cards that carried a real prediction.
 Nothing acts on a prediction at level 0: it is measured.
 
-Trust is kept per **slice** `<category>|<lens>|-|<size>` (`lib/trust.mjs`), from the person's
-decisions only (`human:` and `forge:` moves to accepted, rejected or snoozed; a `delegate:`
-verdict never counts, so the ladder stays human-earned). A card's category
+Trust is kept per **slice** `<category>|<lens>|-|-` (`lib/trust.mjs`; sizes pool), from the
+person's signals only: verdicts (`human:` and `forge:` moves to accepted, rejected or snoozed; a
+`delegate:` verdict never counts, so the ladder stays human-earned) and sheet answers (every
+numbered card a `triage apply` answered, a keep included, is an append-only `triage_marks` row;
+`rest keep` marks the cards it swept as `swept`). A card's category
 is its lens pack's default (opportunity and ux-friction `product`, doc-drift and security-cra
 `technical`); the judge may move a card `technical` -> `product`, never `product` -> `technical`.
 `propose` stores a product lens's card as `product` whatever the line says and reports
 `clamped`, so a relabel never lands a product card in a technical slice that skips the person.
 
-- A `technical` slice starts at **L1** (the contract's L2 start capped by Dowser's ceiling: technical items default to automation); a `product` slice starts at **L0** and reaches **L1** when its predicted verdicts agreed with the
-  person's on at least 90 % of its last 20 decided items (at least 20; an item counts once, by its latest decision). Dowser's ceiling is L1:
+- Every slice starts at **L0**, `technical` included: a level is earned on a record (Dowser's
+  overlay in `docs/contracts/scan-finding-1.md`). A slice reaches **L1** on **accept precision**:
+  of its last 20 ranked cards the judge predicted `accept` that a person answered, at least 18 were
+  kept or accepted, with at least 5 explicit answers (a verdict, or a keep, reject, snooze or merge
+  the runner named; `rest keep` alone never earns it). Per card a verdict outranks a sheet answer.
+  `trust` reports `n`, `precision`, `explicit` and `coverage` per slice. At L0, `pretriage` lists
+  under `would_pretriage` the cards L1 would skip, so the runner sees the next rung before it is
+  earned. Dowser's ceiling is L1:
   a scan never writes into the repo, and a Jira issue leaves the system, so nothing is ever built
   or accepted by the machine on the strength of trust. (A delegate's accept is a person's
   delegation, set in Dowser Settings for one inbox, and it never raises trust.) Build mode

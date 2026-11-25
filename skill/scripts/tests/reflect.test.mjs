@@ -112,9 +112,10 @@ test('setup: three same-reason rejections offer a rule; `reflect export` is read
   const bare = cli('reflect', 'export').out;
   assert.deepEqual(Object.keys(bare).sort(), ['project_key', 'rules_json', 'trust_json'], 'rules_json sent when nothing is offered');
   assert.equal(bare.rules_json, '[]', 'an empty list, so a call with no tool name still routes to reflect');
-  // three human rejects of predicted cards: the slice has history, so its trust goes to the Learning tab
+  // three human rejects: the slice has history, so its trust goes to the Learning tab (n 0: predicted rejects are
+  // not in the accept-precision window; coverage says all three carried a prediction)
   const trust = JSON.parse(bare.trust_json);
-  assert.deepEqual(trust.slices.map((/** @type {any} */ s) => [s.slice, s.level, s.ceiling, s.n]), [['product|opportunity|-|S', 0, 1, 3]]);
+  assert.deepEqual(trust.slices.map((/** @type {any} */ s) => [s.slice, s.level, s.ceiling, s.n, s.coverage]), [['product|opportunity|-|-', 0, 1, 0, 1]]);
   assert.deepEqual(trust.events, [], 'no level change yet');
 
   const offers = cli('rules', 'offer').out.offers;

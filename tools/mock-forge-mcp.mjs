@@ -480,7 +480,7 @@ function dowserAreasPush(b, args) {
 
 /**
  * Checks `trust_json` as Forge's reflect.mjs checkTrust does: {slices, events} within the caps, each slice with
- * slice, level, ceiling, start (0-3), n (>= 0) and an optional agreement 0-1, each event with slice, from, to,
+ * slice, level, ceiling, start (0-3), n (>= 0) and optional agreement, precision, coverage (0-1) and explicit, each event with slice, from, to,
  * reason, n, at. Absent or empty -> undefined.
  * @param {unknown} raw
  * @returns {Obj | undefined}
@@ -501,8 +501,9 @@ function checkTrust(raw) {
   const line = (/** @type {unknown} */ v, /** @type {number} */ max) => str(v) && /** @type {string} */ (v).length <= max;
   const iso = (/** @type {unknown} */ v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
   t.slices.forEach((/** @type {any} */ s, /** @type {number} */ i) => {
-    if (!isObj(s) || !line(s.slice, 200) || !lvl(s.level) || !lvl(s.ceiling) || !lvl(s.start) || !cnt(s.n) || !share(s.agreement)) {
-      throw new ToolError('bad-input', `trust_json.slices[${i}] needs slice, level, ceiling, start (0-3), n (>= 0) and an optional agreement 0-1`);
+    if (!isObj(s) || !line(s.slice, 200) || !lvl(s.level) || !lvl(s.ceiling) || !lvl(s.start) || !cnt(s.n) || !share(s.agreement)
+      || !share(s.precision) || !share(s.coverage) || !(s.explicit === undefined || cnt(s.explicit))) {
+      throw new ToolError('bad-input', `trust_json.slices[${i}] needs slice, level, ceiling, start (0-3), n (>= 0) and optional agreement, precision, coverage (0-1) and explicit (>= 0)`);
     }
   });
   t.events.forEach((/** @type {any} */ e, /** @type {number} */ i) => {

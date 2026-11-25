@@ -6,12 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { COMPUTED_KEYS, DECIDER_GUARDS, MACHINE_DECIDER, STORE_OWNED, deciderAllowed, sliceKey, validateCandidate } from '../lib/model.mjs';
+import { COMPUTED_KEYS, DECIDER_GUARDS, MACHINE_DECIDER, STORE_OWNED, deciderAllowed, validateCandidate } from '../lib/model.mjs';
 import { getProposal, move, openStore, propose, runFinish, runStart } from '../lib/store.mjs';
 import { allocateRun } from '../lib/budget.mjs';
 import { contextPack } from '../lib/memory.mjs';
 import { proposalRecord } from '../lib/sync.mjs';
-import { CEILING, pretriageRun, syncTrust, trustReport } from '../lib/trust.mjs';
+import { CEILING, pretriageRun, sliceOf, syncTrust, trustReport } from '../lib/trust.mjs';
 import { KINDS, candidate, removeDir, tempDir } from './_fixture.mjs';
 
 /** A fresh store and a running run; `done()` closes and removes it. */
@@ -118,47 +118,49 @@ test('context: near carries the person\'s reason and note; titles alone are not 
 });
 
 /**
- * `n` cards of one slice pushed and decided by a person in Forge. `verdict` is the person's, `predicted` the judge's.
+ * `n` ranked cards of one slice pushed and decided by a person in Forge. `to` is the person's verdict, `predicted` the
+ * judge's (only ranked cards the judge predicted `accept` are eligible for the accept-precision window, S1).
  * @param {ReturnType<typeof fresh>} s @param {number} n @param {string} predicted @param {'rejected' | 'accepted'} to @param {string} tag
  */
 function decide(s, n, predicted, to, tag) {
   for (let i = 0; i < n; i++) {
     const fp = s.verified({ lens: 'opportunity', kind: 'gap', topic: `${tag} item ${i}`, anchors: [`src/${tag}${i}.js`], predicted_verdict: predicted });
+    s.db.prepare("UPDATE proposals SET band = 'ranked' WHERE fp = ?").run(fp);
     move(s.db, fp, 'pushed', { by: 'skill:dowser-sync' });
     move(s.db, fp, to, { by: 'forge:jane', reason: to === 'rejected' ? 'not-worth-it' : undefined });
   }
 }
 
-test('trust: 20 agreeing human verdicts earn L1 (never above the ceiling); 19 do not; every change is an event', () => {
+test('trust: 20 predicted accepts a person accepted earn L1 (never above the ceiling); 19 do not; every change is an event', () => {
   const s = fresh();
   try {
-    const SLICE = 'product|opportunity|-|S';
-    decide(s, 19, 'reject', 'rejected', 'a');
+    const SLICE = 'product|opportunity|-|-';
+    decide(s, 19, 'accept', 'accepted', 'a');
     assert.deepEqual(syncTrust(s.db), [], '19 decisions: not enough');
-    assert.deepEqual(trustReport(s.db, { slice: SLICE }).slices, [{ slice: SLICE, level: 0, ceiling: 1, start: 0, n: 19, agreement: 1, coverage: 1 }]);
-    decide(s, 1, 'reject', 'rejected', 'b');
+    assert.deepEqual(trustReport(s.db, { slice: SLICE }).slices, [{ slice: SLICE, level: 0, ceiling: 1, start: 0, n: 19, precision: 1, explicit: 19, coverage: 1 }]);
+    decide(s, 1, 'accept', 'accepted', 'b');
     const ev = syncTrust(s.db);
     assert.deepEqual(ev.map((e) => [e.slice, e.from, e.to, e.n, e.agreement]), [[SLICE, 0, 1, 20, 1]]);
-    assert.match(String(ev[0].reason), /^earned: predicted verdicts agreed on 100 % of the last 20 decisions$/);
+    assert.match(String(ev[0].reason), /^earned: accept precision 20 of the last 20 predicted accepts kept or accepted \(20 explicit\)$/);
     assert.deepEqual(syncTrust(s.db), [], 'a replay appends nothing');
-    decide(s, 20, 'reject', 'rejected', 'c');
+    decide(s, 20, 'accept', 'accepted', 'c');
     assert.equal(syncTrust(s.db).length, 0, `the ceiling is L${CEILING}`);
     assert.throws(() => s.db.prepare('DELETE FROM trust_events').run(), /append-only/);
     assert.throws(() => s.db.prepare('UPDATE trust_events SET to_level = 3').run(), /append-only/);
-    const other = trustReport(s.db, { slice: 'technical|doc-drift|-|M' }).slices[0];
-    assert.deepEqual(other, { slice: 'technical|doc-drift|-|M', level: 1, ceiling: 1, start: 1, n: 0 }, 'a technical slice with no history starts at the contract start capped by the ceiling, agreement absent');
-    const prod = trustReport(s.db, { slice: 'product|ux-friction|-|M' }).slices[0];
+    const other = trustReport(s.db, { slice: 'technical|doc-drift|-|-' }).slices[0];
+    assert.deepEqual(other, { slice: 'technical|doc-drift|-|-', level: 0, ceiling: 1, start: 0, n: 0 }, 'a technical slice with no record starts at L0 (S1), precision absent');
+    const prod = trustReport(s.db, { slice: 'product|ux-friction|-|-' }).slices[0];
     assert.equal(prod.level, 0, 'a product slice starts at L0');
   } finally { s.done(); }
 });
 
-test('trust: below 90 % agreement there is no promotion', () => {
+test('trust: below 18 of 20 kept or accepted there is no promotion', () => {
   const s = fresh();
   try {
-    decide(s, 17, 'reject', 'rejected', 'a');
-    decide(s, 3, 'reject', 'accepted', 'b');
+    decide(s, 17, 'accept', 'accepted', 'a');
+    decide(s, 3, 'accept', 'rejected', 'b');
     assert.deepEqual(syncTrust(s.db), []);
-    assert.equal(trustReport(s.db).slices[0].agreement, 0.85);
+    assert.equal(trustReport(s.db).slices[0].precision, 0.85);
   } finally { s.done(); }
 });
 
@@ -169,7 +171,7 @@ test('pretriage: only an L1 slice\'s ranked cards predicted accept are marked; a
     allocateRun(s.db, s.run);
     assert.deepEqual(pretriageRun(s.db, s.run).pretriaged, [], 'L0: nothing skips the person');
     move(s.db, lowFp, 'rejected', { by: 'human:ann', reason: 'not-worth-it' });
-    decide(s, 20, 'reject', 'rejected', 'a');
+    decide(s, 20, 'accept', 'accepted', 'a');
     syncTrust(s.db);
     const run2 = String(runStart(s.db, { mode: 'full', model: 'm' }).id);
     /** @param {Record<string, unknown>} over */
@@ -179,11 +181,11 @@ test('pretriage: only an L1 slice\'s ranked cards predicted accept are marked; a
     const big = v2({ topic: 'rewrite billing', anchors: ['src/b.js'], effort: { size: 'XL' }, predicted_verdict: 'accept' });
     allocateRun(s.db, run2);
     const out = pretriageRun(s.db, run2);
-    assert.deepEqual(out.pretriaged.map((/** @type {any} */ p) => p.fp), [yes]);
-    assert.deepEqual(out.for_person.map((/** @type {any} */ p) => [p.fp, p.level]).sort(), [[big, 0], [no, 1]].sort(), 'another size is another slice');
+    assert.deepEqual(out.pretriaged.map((/** @type {any} */ p) => p.fp).sort(), [yes, big].sort(), 'sizes pool into one slice (S1)');
+    assert.deepEqual(out.for_person.map((/** @type {any} */ p) => [p.fp, p.level]), [[no, 1]], 'a predicted reject goes to the person');
     const card = /** @type {any} */ (getProposal(s.db, yes));
     assert.deepEqual([card.status, card.pretriaged_by], ['verified', MACHINE_DECIDER], 'no status move: the card goes to the inbox as usual');
-    assert.equal(sliceKey(card), 'product|opportunity|-|S');
+    assert.equal(sliceOf(card), 'product|opportunity|-|-');
 
     // acceptance stays human: the invariant at model.mjs DECIDER_GUARDS is untouched
     assert.deepEqual(DECIDER_GUARDS['verified>accepted'], ['human']);
@@ -195,7 +197,7 @@ test('pretriage: only an L1 slice\'s ranked cards predicted accept are marked; a
     const ev = syncTrust(s.db);
     assert.deepEqual(ev.map((e) => [e.from, e.to, e.item_id]), [[1, 0, yes]]);
     assert.match(String(ev[0].reason), /^reversal: forge:jane rejected [0-9a-f]{16}, which machine:dowser pre-triaged$/);
-    const sl = trustReport(s.db, { slice: 'product|opportunity|-|S' }).slices[0];
+    const sl = trustReport(s.db, { slice: 'product|opportunity|-|-' }).slices[0];
     assert.deepEqual([sl.level, sl.n], [0, 0], 'the window resets after a demotion');
     assert.equal(trustReport(s.db).events.length, 2);
   } finally { s.done(); }
@@ -204,8 +206,8 @@ test('pretriage: only an L1 slice\'s ranked cards predicted accept are marked; a
 test('pretriage: a stale machine mark is re-checked; a card that resurfaces on a demoted slice goes to the person', () => {
   const s = fresh();
   try {
-    const SLICE = 'product|opportunity|-|S';
-    decide(s, 20, 'reject', 'rejected', 'a');
+    const SLICE = 'product|opportunity|-|-';
+    decide(s, 20, 'accept', 'accepted', 'a');
     syncTrust(s.db);
     assert.equal(trustReport(s.db, { slice: SLICE }).slices[0].level, 1);
     const a = s.verified({ lens: 'opportunity', kind: 'gap', topic: 'export csv now', anchors: ['src/e.js'], impact: 9, impact_why: 'x', predicted_verdict: 'accept' });
@@ -232,19 +234,20 @@ test('pretriage: a stale machine mark is re-checked; a card that resurfaces on a
 test('trust window: an item counts once, by its latest decision (snoozed, resurfaced, accepted = one agreeing item)', () => {
   const s = fresh();
   try {
-    const SLICE = 'product|opportunity|-|S';
+    const SLICE = 'product|opportunity|-|-';
     const a = s.verified({ lens: 'opportunity', kind: 'gap', topic: 'export csv now', anchors: ['src/e.js'], predicted_verdict: 'accept' });
+    s.db.prepare("UPDATE proposals SET band = 'ranked' WHERE fp = ?").run(a);
     move(s.db, a, 'pushed', { by: 'skill:dowser-sync' });
     move(s.db, a, 'snoozed', { by: 'forge:jane' });
     move(s.db, a, 'verified', { by: 'skill:dowser' });
     move(s.db, a, 'pushed', { by: 'skill:dowser-sync' });
     move(s.db, a, 'accepted', { by: 'forge:jane' });
     const sl = trustReport(s.db, { slice: SLICE }).slices[0];
-    assert.deepEqual([sl.n, sl.agreement], [1, 1]);
+    assert.deepEqual([sl.n, sl.precision], [1, 1]);
     // 19 more agreeing items reach the minimum of 20 items, not 21 decisions
-    decide(s, 18, 'reject', 'rejected', 'b');
+    decide(s, 18, 'accept', 'accepted', 'b');
     assert.deepEqual(syncTrust(s.db), [], '19 items');
-    decide(s, 1, 'reject', 'rejected', 'c');
+    decide(s, 1, 'accept', 'accepted', 'c');
     assert.deepEqual(syncTrust(s.db).map((e) => [e.from, e.to, e.n, e.agreement]), [[0, 1, 20, 1]]);
   } finally { s.done(); }
 });
@@ -252,8 +255,8 @@ test('trust window: an item counts once, by its latest decision (snoozed, resurf
 test('trust lose rule: a snooze of a machine pre-triaged card is a reversal, and a reversal at L0 restarts the window', () => {
   const s = fresh();
   try {
-    const SLICE = 'product|opportunity|-|S';
-    decide(s, 20, 'reject', 'rejected', 'a');
+    const SLICE = 'product|opportunity|-|-';
+    decide(s, 20, 'accept', 'accepted', 'a');
     syncTrust(s.db);
     const cards = ['one', 'two', 'three'].map((t) => s.verified({ lens: 'opportunity', kind: 'gap', topic: `export ${t} now`, anchors: [`src/${t}.js`], impact: 9, impact_why: 'x', predicted_verdict: 'accept' }));
     allocateRun(s.db, s.run);
@@ -270,9 +273,9 @@ test('trust lose rule: a snooze of a machine pre-triaged card is a reversal, and
     assert.deepEqual([st.level, st.n], [0, 0], 'the window restarted after the L0 reversal');
     assert.match(String(st.reason), /^window reset: forge:jane rejected [0-9a-f]{16}, which machine:dowser pre-triaged, at L0$/);
     move(s.db, cards[2], 'accepted', { by: 'forge:jane' });
-    decide(s, 18, 'reject', 'rejected', 'b');
+    decide(s, 18, 'accept', 'accepted', 'b');
     assert.deepEqual(syncTrust(s.db), [], '19 items since the reset');
-    decide(s, 1, 'reject', 'rejected', 'c');
+    decide(s, 1, 'accept', 'accepted', 'c');
     assert.deepEqual(syncTrust(s.db).map((e) => [e.from, e.to, e.n]), [[0, 1, 20]]);
   } finally { s.done(); }
 });

@@ -33,6 +33,7 @@ test('placeholder predictions are absent for trust and quality; coverage is the 
       const fp = String(propose(db, run, candidate({ lens: 'doc-drift', kind: 'stale', topic, anchors: [`docs/${topic}.md`],
         ...(predicted ? { predicted_verdict: predicted, predicted_why: 'judged' } : {}) }), { kinds: KINDS }).fp);
       move(db, fp, 'verified', { by: 'skill:dowser-verify' });
+      db.prepare("UPDATE proposals SET band = 'ranked' WHERE fp = ?").run(fp);
       move(db, fp, to, { by: 'human:ann' });
       return fp;
     };
@@ -42,8 +43,9 @@ test('placeholder predictions are absent for trust and quality; coverage is the 
       const fp = card(`legacy ${i}`, undefined, 'accepted');
       db.prepare("UPDATE proposals SET predicted_verdict = 'defer', predicted_why = 'no recorded decision on similar work; a person decides', predicted_by = 'dowser-doc-drift@1.0.0:memory' WHERE fp = ?").run(fp);
     }
-    const slice = trustReport(db, { slice: 'technical|doc-drift|-|S' }).slices[0];
-    assert.deepEqual([slice.n, slice.agreement, slice.coverage], [5, 1, 0.417], '5 of 5 real predictions agreed; 5 of 12 decided items carried one');
+    // S1: the trust window counts the judge's predicted accepts (4, all accepted); coverage stays the predicted share
+    const slice = trustReport(db, { slice: 'technical|doc-drift|-|-' }).slices[0];
+    assert.deepEqual([slice.n, slice.precision, slice.coverage], [4, 1, 0.417], '4 of 4 predicted accepts accepted; 5 of 12 decided items carried a prediction');
     const q = /** @type {any} */ (qualityReport(db)).slices[0];
     assert.deepEqual(q.prediction, { n: 5, agreed: 5, rate: 1, coverage: 0.417 });
     assert.equal(q.decided.n, 12);

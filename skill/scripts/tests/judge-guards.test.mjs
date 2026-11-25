@@ -91,7 +91,7 @@ test('category: the opportunity fork\'s technical-labelled cards no longer land 
     const out = /** @type {any} */ (pretriageRun(s.db, s.run));
     assert.deepEqual(out.pretriaged, [], 'nothing skips the person');
     assert.deepEqual(out.for_person.map((/** @type {any} */ x) => [x.fp, x.slice, x.level]).sort(),
-      fps.map((fp) => [fp, 'product|opportunity|-|S', 0]).sort());
+      fps.map((fp) => [fp, 'product|opportunity|-|-', 0]).sort());
   } finally { s.done(); }
 });
 

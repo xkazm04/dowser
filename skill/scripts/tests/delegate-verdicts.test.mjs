@@ -14,16 +14,17 @@ import { show } from '../lib/memory.mjs';
 import { KINDS, candidate, removeDir, tempDir } from './_fixture.mjs';
 
 const DELEGATE = 'delegate:temper';
-const SLICE = 'product|opportunity|-|S';
+const SLICE = 'product|opportunity|-|-';
 
-/** A fresh store with `n` pushed opportunity cards predicted `reject`; `done()` removes it. @param {number} n @param {string} tag */
+/** A fresh store with `n` pushed, ranked opportunity cards the judge predicted `accept`; `done()` removes it. @param {number} n @param {string} tag */
 function pushedStore(n, tag) {
   const dir = tempDir('delegate');
   const db = openStore(join(dir, 'dowser.db'));
   const run = String(runStart(db, { mode: 'full', harness: 'claude', model: 'm' }).id);
   const fps = Array.from({ length: n }, (_, i) => {
-    const r = propose(db, run, candidate({ lens: 'opportunity', kind: 'gap', topic: `${tag} item ${i}`, anchors: [`src/${tag}${i}.js`], predicted_verdict: 'reject' }), { kinds: KINDS });
+    const r = propose(db, run, candidate({ lens: 'opportunity', kind: 'gap', topic: `${tag} item ${i}`, anchors: [`src/${tag}${i}.js`], predicted_verdict: 'accept' }), { kinds: KINDS });
     move(db, String(r.fp), 'verified', { by: 'skill:dowser-verify' });
+    db.prepare("UPDATE proposals SET band = 'ranked' WHERE fp = ?").run(String(r.fp));
     move(db, String(r.fp), 'pushed', { by: 'skill:dowser-sync' });
     return String(r.fp);
   });
@@ -44,7 +45,7 @@ test('ingest-verdicts applies delegate verdicts; trust is unchanged by them, and
   const s = pushedStore(20, 'd');
   try {
     const before = trustReport(s.db, { slice: SLICE }).slices[0];
-    const r = ingestVerdicts(s.db, { verdicts: s.fps.map((fp, i) => verdict(fp, i, DELEGATE)), cursor: '20' });
+    const r = ingestVerdicts(s.db, { verdicts: s.fps.map((fp, i) => verdict(fp, i, DELEGATE, { status: 'accepted', reason: undefined, issue_ref: `SHOP-${i + 1}`, issue_url: `https://j/SHOP-${i + 1}` })), cursor: '20' });
     assert.equal(r.code, 0, JSON.stringify(r.out));
     assert.deepEqual(r.out.summary, { applied: 20 });
     assert.equal(r.out.trust_events, undefined, 'no trust event');
@@ -63,7 +64,7 @@ test('ingest-verdicts applies delegate verdicts; trust is unchanged by them, and
   // the control: the same twenty verdicts by a person in Jira earn the slice L1
   const h = pushedStore(20, 'h');
   try {
-    const r = ingestVerdicts(h.db, { verdicts: h.fps.map((fp, i) => verdict(fp, i, 'forge:jane')), cursor: '20' });
+    const r = ingestVerdicts(h.db, { verdicts: h.fps.map((fp, i) => verdict(fp, i, 'forge:jane', { status: 'accepted', reason: undefined, issue_ref: `SHOP-${i + 1}`, issue_url: `https://j/SHOP-${i + 1}` })), cursor: '20' });
     assert.deepEqual((r.out.trust_events ?? []).map((/** @type {any} */ e) => [e.slice, e.from, e.to]), [[SLICE, 0, 1]]);
   } finally { h.done(); }
 });

@@ -108,8 +108,10 @@ export const RECORD_MAX = 50;
  *   `titles` at most 10; `until` (YYYY-MM-DD) only on a `later` rule
  * @typedef {{project_key: string, rules_json?: string, trust_json?: string}} ReflectInput  rules_json = JSON array of RuleOffer, at most RULES_MAX;
  *   trust_json = a Trust object (the skill store's per-slice trust), stored whole for the Learning tab
- * @typedef {{slice: string, level: number, ceiling: number, start: number, n: number, agreement?: number, changed_at?: string, reason?: string}} TrustSlice
- *   slice = `<category>|<lens>|<risk_class>|<size>` (scan-finding/1); level 0-1 for Dowser (ceiling L1); n and agreement over the current window
+ * @typedef {{slice: string, level: number, ceiling: number, start: number, n: number, agreement?: number, precision?: number, explicit?: number,
+ *   coverage?: number, changed_at?: string, reason?: string}} TrustSlice
+ *   slice = `<category>|<lens>|<risk_class>|<size>` (scan-finding/1; Dowser pools sizes: `-`); level 0-1 for Dowser (ceiling L1); n, precision
+ *   (kept or accepted / predicted accepts) and explicit over the current window; agreement from skills before S1; coverage = predicted share
  * @typedef {{by_name?: string, verb: string, ref?: string, title?: string}} TrustReversal  a reversal's reason, resolved for reading (reflect.data only)
  * @typedef {{slice: string, from: number, to: number, reason: string, agreement?: number, n: number, item_id?: string, at: string, reversal?: TrustReversal}} TrustEvent
  * @typedef {{slices: TrustSlice[], events: TrustEvent[]}} Trust

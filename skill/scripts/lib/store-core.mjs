@@ -11,7 +11,7 @@ import {
   BANDS, CATEGORIES, CONFIDENCES, DowserError, EVIDENCE_TYPES, LENSES, MVP_RULES, REASONS, RUN_MODES, RUN_STATUSES, STATUSES, VERDICTS,
 } from './model.mjs';
 
-export const USER_VERSION = 10;
+export const USER_VERSION = 11;
 /**
  * A rule's states (lib/memory.mjs owns the logic): `offered` until a person decides it, then `accepted` or
  * `declined`; an accepted rule a person retires is `retired` (it binds no more). Not a model.mjs enum (Forge keeps
@@ -149,6 +149,35 @@ CREATE TABLE IF NOT EXISTS rule_events (
 CREATE INDEX IF NOT EXISTS rule_events_rule ON rule_events (rule_id, kind);
 CREATE TRIGGER IF NOT EXISTS rule_events_no_update BEFORE UPDATE ON rule_events BEGIN SELECT RAISE(ABORT, 'rule_events is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS rule_events_no_delete BEFORE DELETE ON rule_events BEGIN SELECT RAISE(ABORT, 'rule_events is append-only'); END;
+`;
+
+/**
+ * v11: every sheet answer, kept (lib/triage.mjs writes, lib/trust.mjs reads). One row per numbered card a person
+ * answered on a run's sheet: keep, reject, snooze or merge, `swept` for a card `rest keep` kept, with the card's slice,
+ * band and prediction frozen as they were (and `judged` = the prediction was the lens judge's own). A keep moves no
+ * status, so this is the only record of it. `seq` = the newest transitions.id when the mark was written: marks and
+ * verdicts order on one axis (trust's window). Append-only; one row per (run, card, mark).
+ */
+const TRIAGE_MARKS_DDL = `
+CREATE TABLE IF NOT EXISTS triage_marks (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id             TEXT NOT NULL,
+  fp                 TEXT NOT NULL REFERENCES proposals (fp),
+  n                  INTEGER,
+  mark               TEXT NOT NULL CHECK (mark IN ('keep','reject','snooze','merge')),
+  swept              INTEGER NOT NULL DEFAULT 0,
+  slice              TEXT NOT NULL,
+  band               TEXT,
+  predicted_verdict  TEXT,
+  judged             INTEGER NOT NULL DEFAULT 0,
+  by                 TEXT NOT NULL,
+  at                 TEXT NOT NULL,
+  seq                INTEGER NOT NULL,
+  UNIQUE (run_id, fp, mark)
+);
+CREATE INDEX IF NOT EXISTS triage_marks_slice ON triage_marks (slice, id);
+CREATE TRIGGER IF NOT EXISTS triage_marks_no_update BEFORE UPDATE ON triage_marks BEGIN SELECT RAISE(ABORT, 'triage_marks is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS triage_marks_no_delete BEFORE DELETE ON triage_marks BEGIN SELECT RAISE(ABORT, 'triage_marks is append-only'); END;
 `;
 
 /**
@@ -316,7 +345,8 @@ CREATE TRIGGER IF NOT EXISTS outcomes_no_delete BEFORE DELETE ON outcomes BEGIN 
 ${TRUST_DDL}
 ${DELIVERIES_DDL}
 ${EDGES_DDL}
-${ruleEventsDDL(e)}`;
+${ruleEventsDDL(e)}
+${TRIAGE_MARKS_DDL}`;
 }
 
 export const DDL = buildDDL();
@@ -410,6 +440,11 @@ ALTER TABLE proposals ADD COLUMN held_by TEXT;
 ALTER TABLE rules ADD COLUMN match_json TEXT;
 ${ruleEventsDDL(e)}
 PRAGMA user_version = 10;
+`,
+  10: `
+-- v11: every sheet answer kept, a keep included (lib/triage.mjs), so trust grades L1 on what it automates.
+${TRIAGE_MARKS_DDL}
+PRAGMA user_version = 11;
 `,
   };
 }

@@ -17,14 +17,14 @@ with no origin gets `local-` plus the first 12 hex of sha256(realpath(repo root)
 Nothing is ever written inside the scanned repo. Paths are compared by real path, and a store path inside
 the repo is refused with exit 3.
 
-The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 10`
+The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 11`
 (`store-core.mjs` `USER_VERSION`; what each version added is under Migration). The DDL runs in one
 `BEGIN IMMEDIATE` transaction that re-reads the version.
 
 **Migration.** A new file is created at the current version. An existing file is upgraded in place, one step
-at a time (1 -> 2 -> ... -> 10), inside the same `BEGIN IMMEDIATE` transaction, after re-reading
+at a time (1 -> 2 -> ... -> 11), inside the same `BEGIN IMMEDIATE` transaction, after re-reading
 the version. Columns and tables are only ever added; no row is rewritten, and every added column starts NULL
-(absent) on existing rows (or takes its declared default). Any version other than 0 (new) through 10 is refused with exit 3 (a file from a newer
+(absent) on existing rows (or takes its declared default). Any version other than 0 (new) through 11 is refused with exit 3 (a file from a newer
 Dowser included). The steps:
 
 - 2 (forge-mcp-2): `proposals.issue_ref` and `proposals.issue_url` (`ALTER TABLE proposals ADD COLUMN ... TEXT`).
@@ -44,6 +44,9 @@ Dowser included). The steps:
   `rules.match_json` (`{lens, tokens}`, the cards a rule holds) and the append-only `rule_events` table (`rule_id`,
   `kind` `overrule` | `retired`, `fp`, `by`, `at`, `note`; UNIQUE (`rule_id`, `fp`, `kind`)). `rules.state` gains
   `retired` through the CHECK widening (`store-core.mjs` `RULE_STATES`), not through the step.
+- 11: the append-only `triage_marks` table: one row per (run, card, mark) a person answered on the sheet (`keep`,
+  `reject`, `snooze`, `merge`; `swept` for `rest keep`), with the card's slice, band, prediction and `judged` frozen
+  and `seq` (the newest transitions.id then), so marks and verdicts order on one axis.
 
 Each step ends by setting `PRAGMA user_version` to its number.
 
@@ -150,8 +153,10 @@ absent when none); `run start` neither closes nor refuses them (only the 24 h ru
   `budget` (4) per lens and 16 per run (`--per-lens`, `--per-run`); run slots still free after that pass go to the
   highest-scored remaining cards of any lens, past the per-lens cap; every other card is `band` `reserve`. Order
   (in every pass): score desc (unscored last), confidence, evidence count, fp. A re-verify re-allocates.
-- **Trust.** `lib/trust.mjs` replays the person's decisions (`human:`/`forge:` moves to accepted, rejected, snoozed
-  on cards with a prediction; never a `delegate:` verdict) per slice: technical slices start at L1 (contract start capped at the ceiling), product at L0; L0 -> L1 at >= 90 % agreement over the last 20 (min 20); a person's reject
+- **Trust.** `lib/trust.mjs` replays the person's signals (`human:`/`forge:` moves to accepted, rejected, snoozed,
+  never a `delegate:` verdict, and `triage_marks` sheet answers) per slice `<category>|<lens>|-|-`: every slice starts
+  at L0; L0 -> L1 when 18 of the last 20 ranked cards the judge predicted `accept` were kept or accepted, at least 5 of
+  them explicit (a verdict outranks a mark per card); a person's reject
   of a card `pretriaged_by: machine:dowser` drops the slice one level and resets its window. Ceiling L1 for every
   slice. Each change is a `trust_events` row. `ingest-verdicts` and `move` sync it and print `trust_events`;
   `trust [--slice]` reports it; `pretriage --run` is the L1 gate (marks ranked cards predicted `accept` in L1 slices,

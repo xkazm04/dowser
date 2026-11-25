@@ -186,12 +186,15 @@ export function checkTrust(raw) {
   const line = (/** @type {unknown} */ v, /** @type {number} */ max) => str(v) && /** @type {string} */ (v).length <= max;
   const slices = t.slices.map((/** @type {any} */ s, /** @type {number} */ i) => {
     const at = `trust_json.slices[${i}]`;
-    if (!isObj(s) || !line(s.slice, 200) || !lvl(s.level) || !lvl(s.ceiling) || !lvl(s.start) || !cnt(s.n) || !share(s.agreement)) {
-      throw new AppError('bad-input', `${at} needs slice, level, ceiling, start (0-3), n (>= 0) and an optional agreement 0-1`);
+    if (!isObj(s) || !line(s.slice, 200) || !lvl(s.level) || !lvl(s.ceiling) || !lvl(s.start) || !cnt(s.n) || !share(s.agreement)
+      || !share(s.precision) || !share(s.coverage) || !(s.explicit === undefined || cnt(s.explicit))) {
+      throw new AppError('bad-input', `${at} needs slice, level, ceiling, start (0-3), n (>= 0) and optional agreement, precision, coverage (0-1) and explicit (>= 0)`);
     }
     if (s.changed_at !== undefined && !isIso(s.changed_at)) throw new AppError('bad-input', `${at}.changed_at must be an ISO 8601 timestamp`);
     if (s.reason !== undefined && !line(s.reason, 500)) throw new AppError('bad-input', `${at}.reason must be 1-500 characters`);
-    return omitAbsent({ slice: s.slice, level: s.level, ceiling: s.ceiling, start: s.start, n: s.n, agreement: s.agreement, changed_at: s.changed_at, reason: s.reason });
+    // precision (accept precision of the window), explicit and coverage: the skill's S1 ladder record, kept as sent
+    return omitAbsent({ slice: s.slice, level: s.level, ceiling: s.ceiling, start: s.start, n: s.n, agreement: s.agreement, precision: s.precision,
+      explicit: s.explicit, coverage: s.coverage, changed_at: s.changed_at, reason: s.reason });
   });
   const events = t.events.map((/** @type {any} */ e, /** @type {number} */ i) => {
     const at = `trust_json.events[${i}]`;

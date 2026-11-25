@@ -369,6 +369,10 @@ Load `references/triage.md` (statuses, moves, reason codes, budget, trust) and
    under `pretriaged`. Tell the runner in one line which cards skipped this dialog and why
    (guided: "Summary wording", pre-sorted by Dowser). They are not shown card by card; the runner
    may still open, reject or snooze any of them. Every other verified card is in `for_person`.
+   At level 0 the store lists under `would_pretriage` the cards level 1 would skip: say in one
+   line that they are shown to the runner because the slice has not earned the skip yet (every
+   slice starts at level 0 and earns level 1 on the runner's own keeps and accepts). Every answer
+   in the dialog, a keep included, is recorded by `triage apply` as the record that earns it.
    Never mark a card yourself, and never claim a level the store did not report.
 1. Run `triage sheet --run <run_id>`. Its `rows` are the ranked items of `for_person`, numbered
    in that order, then `reserve`, then `pretriaged`, numbered after them; use these numbers

@@ -292,7 +292,8 @@ export const COMMANDS = {
 
   pretriage: {
     flags: { run: RUN_FLAG },
-    help: 'the L1 gate: mark verified ranked cards predicted `accept` in slices at trust level 1 pretriaged_by machine:dowser -> {pretriaged, for_person}',
+    help: 'the L1 gate: mark verified ranked cards predicted `accept` in slices at trust level 1 pretriaged_by machine:dowser -> ' +
+      '{pretriaged, for_person, would_pretriage?} (would_pretriage: the same cards in an L0 slice, what L1 would skip)',
     run(a, ctx) { return { out: trustLib.pretriageRun(ctx.open(), req(a, 'run')) }; },
   },
 
@@ -309,7 +310,8 @@ export const COMMANDS = {
         flags: { run: RUN_FLAG, by: { arg: 'human:<name>', required: true }, decisions: { arg: '"<n> keep|reject <code> [note]|snooze [date]|merge <n|fp>; ..."', required: true }, 'dry-run': { arg: '' } },
         help: 'apply a sheet\'s decisions: every line validated first (one bad line -> exit 2, nothing moved), then each move a ' +
           'CAS move from verified in one transaction; a card decided elsewhere meanwhile -> refused with its current status, ' +
-          'the rest applied (exit 1) -> {applied, refused, kept, trust_events?}; --dry-run -> {would_apply, would_refuse, kept}, store unchanged',
+          'the rest applied (exit 1) -> {applied, refused, kept, marks, overruled?, trust_events?} (marks: sheet answers kept in triage_marks, ' +
+          'rest keep included as swept); --dry-run -> {would_apply, would_refuse, kept, would_overrule?}, store unchanged',
         run(a, ctx) {
           const dry = a['dry-run'];
           if (dry !== undefined && dry !== true) throw new DowserError('--dry-run takes no value', 2);
@@ -321,7 +323,8 @@ export const COMMANDS = {
 
   trust: {
     flags: { slice: { arg: '<key>' } },
-    help: 'per-slice trust -> {slices: [{slice, level, ceiling, start, n, agreement?, coverage?, changed_at?, reason?}], events: [...]} ' +
+    help: 'per-slice trust (slice <category>|<lens>|-|-, earned on accept precision) -> {slices: [{slice, level, ceiling, start, n, precision?, ' +
+      'explicit?, coverage?, changed_at?, reason?}], events: [...]} ' +
       '(append-only events); every slice with history or with a card, a new one at its start level',
     run(a, ctx) { return { out: trustLib.trustReport(ctx.open(), { slice: opt(a, 'slice') }) }; },
   },
@@ -337,10 +340,13 @@ export const COMMANDS = {
       const fp = a._[1];
       if (!fp) throw new DowserError('move <fp> --to <status> --by <kind:name>', 2);
       const db = ctx.open();
+      const before = /** @type {import('./lib/store.mjs').Row | undefined} */ (db.prepare('SELECT status FROM proposals WHERE fp = ?').get(fp))?.status;
       const row = store.move(db, fp, req(a, 'to'), {
         from: opt(a, 'from'), by: req(a, 'by'), reason: opt(a, 'reason'),
         note: opt(a, 'note'), into: opt(a, 'into'), runId: opt(a, 'run'), until: opt(a, 'until'),
       });
+      // a person's dialog move of a verified card is a sheet answer too (trust grades L1 on every answer)
+      if (before === 'verified') triageLib.markMove(db, fp, String(row.status), req(a, 'by'));
       const events = trustLib.syncTrust(db);
       return { out: { fp: row.fp, status: row.status, ...store.clean({ reason: row.reason, note: row.note, merged_into: row.merged_into, snooze_until: row.snooze_until }), decided_by: row.decided_by, decided_at: row.decided_at, ...(events.length ? { trust_events: events } : {}) } };
     },
