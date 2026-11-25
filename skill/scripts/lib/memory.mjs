@@ -55,6 +55,15 @@ export const RULE_THRESHOLD = 3;
 export const DIRECTION_REASON = 'not-our-direction';
 /** Snoozed items of one (lens, token) that make a `later` offer. */
 export const LATER_THRESHOLD = 2;
+/**
+ * The days an undated snooze counts as holding, from the day it was made, when it helps form a `later` offer
+ * (operator default, tiger triage-memory follow-up 2026-11-25): a rule must expire on its own, and an undated
+ * snooze has no day of its own to expire on.
+ */
+export const UNDATED_SNOOZE_DAYS = 30;
+
+/** `day` (YYYY-MM-DD) plus `n` calendar days. @param {string} day @param {number} n */
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 /** Accepted items of one (lens, token), decided on at least FOCUS_DAYS distinct days, that make a `focus` offer. */
 export const FOCUS_THRESHOLD = 3;
 export const FOCUS_DAYS = 2;
@@ -688,9 +697,9 @@ export function shadowRecord(db, r) {
  * (local moves, Forge verdicts and a delegate's alike), each item counted by its LATEST decision only:
  *  - exclude: a (lens, reason, topic token) shared by RULE_THRESHOLD rejected items, or by ONE item rejected as
  *    DIRECTION_REASON (`not-our-direction`): "Do not propose <lens> items about <token>";
- *  - later: a (lens, token) shared by LATER_THRESHOLD items still snoozed, at least one with a date; `until` is the
- *    latest of their dates, and the rule stops holding on it (it expires on its own). A cluster whose date has
- *    passed, or whose snoozes carry no date, makes no offer;
+ *  - later: a (lens, token) shared by LATER_THRESHOLD items still snoozed; `until` is the latest of their dates,
+ *    where an undated snooze counts as UNDATED_SNOOZE_DAYS after the day it was made, and the rule stops holding on
+ *    it (it expires on its own). A cluster whose date has passed makes no offer;
  *  - focus: a (lens, token) shared by FOCUS_THRESHOLD accepted items decided on at least FOCUS_DAYS distinct days.
  * Generic tokens (GENERIC_TOKENS) never make a cluster. Clusters of one (lens, key) covering the same items are one
  * offer, named by its longest token; an item already covered by a bigger group of the same (lens, key), or by an
@@ -747,7 +756,7 @@ export function offerRules(db, { today = localDate() } = {}) {
       consider({ kind: 'exclude', lens: g.lens, reason: g.key, tokens: g.tokens, fps: g.items.map((i) => i.fp), titles: g.items.map((i) => i.title) });
     }
     for (const g of groupsOf(latestDecided(db, 'snoozed'), () => 'snoozed', () => LATER_THRESHOLD)) {
-      const until = g.items.map((i) => i.until).filter((u) => u !== undefined).sort().pop();
+      const until = g.items.map((i) => i.until ?? addDays(i.day, UNDATED_SNOOZE_DAYS)).sort().pop();
       if (until === undefined || until <= today) continue;
       consider({ kind: 'later', lens: g.lens, reason: 'snoozed', tokens: g.tokens, fps: g.items.map((i) => i.fp), titles: g.items.map((i) => i.title), until });
     }

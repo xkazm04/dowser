@@ -1,13 +1,14 @@
 // @ts-check
 // C4 (tiger triage-memory 2026-11-25): steering offers from every verdict kind. One not-our-direction reject is an
-// exclude offer; two snoozes on one lens and token a `later` offer that expires on the latest snooze date; three
+// exclude offer; two snoozes on one lens and token a `later` offer that expires on the latest snooze date (an undated snooze counts
+// 30 days after it was made); three
 // accepts on one token over two decision days a `focus` offer. At most two new offers per run; a declined offer
 // never returns; accepted offers reach `context` under `direction.learned` with their rule ids.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { localDate, move, openStore, propose, runStart } from '../lib/store.mjs';
-import { OFFERS_PER_RUN, activeRules, contextPack, decideRule, offerRules } from '../lib/memory.mjs';
+import { OFFERS_PER_RUN, UNDATED_SNOOZE_DAYS, activeRules, contextPack, decideRule, offerRules } from '../lib/memory.mjs';
 import { exportOffers } from '../lib/reflect.mjs';
 import { KINDS, candidate, removeDir, tempDir } from './_fixture.mjs';
 
@@ -67,13 +68,40 @@ test('two snoozes on one lens and token: a later offer until the latest snooze d
   } finally { s.done(); }
 });
 
-test('two snoozes without a date make no later offer (it could never expire)', () => {
+test('two undated snoozes: a later offer that expires UNDATED_SNOOZE_DAYS (30) after the latest snooze; a dated one keeps its date', () => {
+  assert.equal(UNDATED_SNOOZE_DAYS, 30);
+  /** Snooze `fp` as a person on `day` (the snooze's day is the transition's). @param {any} s @param {string} fp @param {string} day @param {string} [until] */
+  const snoozeOn = (s, fp, day, until) => {
+    const at = `${day}T10:00:00.000Z`;
+    s.db.prepare("UPDATE proposals SET status = 'snoozed', snooze_until = ?, decided_by = 'human:ann', decided_at = ? WHERE fp = ? AND status = 'verified'").run(until ?? null, at, fp);
+    s.db.prepare("INSERT INTO transitions (fp, from_status, to_status, by, at) VALUES (?, 'verified', 'snoozed', 'human:ann', ?)").run(fp, at);
+  };
   const s = fresh();
   try {
-    move(s.db, s.verified('dark-mode-toggle'), 'snoozed', { by: 'human:ann' });
-    move(s.db, s.verified('dark-mode-schedule'), 'snoozed', { by: 'human:ann' });
-    assert.deepEqual(offerRules(s.db).offers, []);
+    snoozeOn(s, s.verified('dark-mode-toggle'), '2026-11-10');
+    assert.deepEqual(offerRules(s.db, { today: '2026-11-21' }).offers, [], 'one snooze is not a cluster');
+    snoozeOn(s, s.verified('dark-mode-schedule'), '2026-11-20');
+    const [later] = offerRules(s.db, { today: '2026-11-21' }).offers;
+    assert.deepEqual([later.kind, later.until], ['later', '2026-12-20'], 'day 30 after the latest snooze (2026-11-20)');
+    assert.equal(later.text, 'Hold opportunity items about dark mode until 2026-12-20 (snoozed 2x)');
+    decideRule(s.db, later.id, 'accepted', { by: 'human:ann' });
+    assert.deepEqual(activeRules(s.db, 'opportunity', '2026-12-19').map((r) => r.id), [later.id], 'holds on day 29');
+    assert.deepEqual(activeRules(s.db, 'opportunity', '2026-12-20'), [], 'expires on day 30');
   } finally { s.done(); }
+  // a group whose undated snooze is older than its dated one's date: the dated snooze keeps its own date
+  const m = fresh();
+  try {
+    snoozeOn(m, m.verified('dark-mode-toggle'), '2026-11-10');
+    snoozeOn(m, m.verified('dark-mode-schedule'), '2026-11-12', '2027-03-01');
+    assert.equal(offerRules(m.db, { today: '2026-11-21' }).offers[0].until, '2027-03-01');
+  } finally { m.done(); }
+  // undated snoozes whose 30 days have passed make no offer, like a passed date
+  const old = fresh();
+  try {
+    snoozeOn(old, old.verified('dark-mode-toggle'), '2026-09-01');
+    snoozeOn(old, old.verified('dark-mode-schedule'), '2026-09-02');
+    assert.deepEqual(offerRules(old.db, { today: '2026-11-21' }).offers, []);
+  } finally { old.done(); }
 });
 
 test('three accepts on one token over two days give a focus offer; the same three on one day give none', () => {
