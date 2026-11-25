@@ -9,6 +9,7 @@ import {
 import { evidenceKey, fingerprint, normalizeAnchor, normalizeTopic, squash } from './fingerprint.mjs';
 import { SYSTEM_DECIDER, clean, localDate, now, requireRunning, sql, tx } from './store-core.mjs';
 import { closestPrecedent, predictionOf, scoreOf } from './predict.mjs';
+import { validateChecks } from './checks.mjs';
 
 /** @import { Db, Row, EvidenceSnapshot, ProposeResult } from './store-core.mjs' */
 
@@ -153,6 +154,20 @@ export function sourceQuote(db, runId, type, ref, quote) {
 }
 
 /**
+ * The done checks the fingerprint's newest check set asserted (lib/checks.mjs), in their order; empty when no line
+ * carried any. A propose line with `checks` writes a new set; a line without the key keeps the last one.
+ * @param {Db} db
+ * @param {string} fp
+ * @returns {import('./checks.mjs').DoneCheck[]}
+ */
+export function assertedChecks(db, fp) {
+  const rows = /** @type {Row[]} */ (db.prepare(
+    'SELECT spec_json FROM checks WHERE fp = ? AND line_no = (SELECT MAX(line_no) FROM checks WHERE fp = ?) ORDER BY idx',
+  ).all(fp, fp));
+  return rows.map((r) => JSON.parse(String(r.spec_json)));
+}
+
+/**
  * The done role of each code/doc evidence row the newest propose line asserted, keyed `<type>0000<key>` (rows with
  * no role, and rows an earlier line carried, are absent: today's rule applies to them).
  * @param {Db} db
@@ -214,6 +229,16 @@ export { resurfaces } from './model.mjs';
  */
 export function propose(db, runId, input, { kinds, versions, roles }) {
   const run = requireRunning(db, runId);
+  // done checks are a store-side field (dowser-proposal/2 on the wire is unchanged): split off and validated apart
+  /** @type {import('./checks.mjs').DoneCheck[] | undefined} */
+  let checks;
+  if (input && typeof input === 'object' && !Array.isArray(input) && 'checks' in input) {
+    const { checks: raw, ...rest } = /** @type {Record<string, unknown>} */ (input);
+    const vc = validateChecks(raw);
+    if (!vc.ok) return { result: `invalid:${vc.why}` };
+    checks = vc.value;
+    input = rest;
+  }
   const v = validateCandidate(input);
   if (!v.ok) return { result: `invalid:${v.why}` };
   const c = v.value;
@@ -287,6 +312,13 @@ export function propose(db, runId, input, { kinds, versions, roles }) {
         added++;
       }
       db.prepare('UPDATE proposals SET asserted_json = ? WHERE fp = ?').run(JSON.stringify([...asserted.values()]), fp);
+      // a line repeating the asserted set adds no rows
+      if (checks && JSON.stringify(assertedChecks(db, fp)) !== JSON.stringify(checks)) {
+        const prev = /** @type {Row} */ (db.prepare('SELECT COALESCE(MAX(line_no), 0) AS n FROM checks WHERE fp = ?').get(fp));
+        const line = Number(prev.n) + 1;
+        const insCheck = db.prepare('INSERT INTO checks (fp, run_id, line_no, idx, kind, spec_json, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        checks.forEach((ck, i) => insCheck.run(fp, runId, line, i, ck.kind, JSON.stringify(ck), at));
+      }
       return added;
     };
     const refreshCard = () => db.prepare(`UPDATE proposals SET title = ?, rationale = ?, body = ?, effort_json = ?, confidence = ?,

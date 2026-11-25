@@ -115,7 +115,7 @@ test('an outdated 4-lens file opened with a widened lens list is rebuilt lossles
     assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
     assert.equal(one(db, 'PRAGMA foreign_keys').foreign_keys, 1);
     assert.equal(one(db, 'PRAGMA user_version').user_version, USER_VERSION);
-    assert.equal(USER_VERSION, 9);
+    assert.equal(USER_VERSION, 10);
     assertChecksMatchModel(db, WIDE);
     // the dependents are back
     assert.throws(() => db.prepare("UPDATE evidence SET ref = 'x'").run(), /evidence is append-only/);
@@ -197,7 +197,7 @@ test('a v1 file migrated to v9 and opened with a widened lens list: rebuilt once
   const db = openStore(file, { enums: { lenses: WIDE } });
   const sql1 = tableSql(db, 'proposals');
   try {
-    assert.equal(one(db, 'PRAGMA user_version').user_version, 9);
+    assert.equal(one(db, 'PRAGMA user_version').user_version, 10);
     assertChecksMatchModel(db, WIDE);
     insertTechDebt(db);
     assert.equal(one(db, 'SELECT count(*) AS n FROM evidence').n, 1);

@@ -16,7 +16,8 @@ import { dowserHome, isInside } from './paths.mjs';
 import { outcomeCounts, outcomeNotes, outcomesOf } from './reflect.mjs';
 import { topicTokens } from './predict.mjs';
 import { directionFor } from './direction.mjs';
-import { clean, evidenceOf, getProposal, getRun, now, transitionsOf, tx } from './store.mjs';
+import { assertedChecks, clean, evidenceOf, getProposal, getRun, now, transitionsOf, tx } from './store.mjs';
+import { claimExpiredOf } from './proof.mjs';
 
 /**
  * @typedef {import('./store.mjs').Db} Db
@@ -345,7 +346,11 @@ export function show(db, fp) {
     String(rest.by ?? '').startsWith(`${DELEGATE_KIND}:`) ? { ...rest, delegate: true } : rest));
   const outcomes = outcomesOf(db, fp);
   const links = linksOf(db, fp);
-  return /** @type {Row} */ (clean({ fp, external_ref: card.external_ref, external_url: card.external_url, issue_ref: card.issue_ref, issue_url: card.issue_url, card, evidence, transitions, outcomes: outcomes.length ? outcomes : undefined, links: links.length ? links : undefined }));
+  // the card's done checks (lib/checks.mjs) and, for a pushed card, the commit at which they all read green
+  const checks = assertedChecks(db, fp);
+  const expired = claimExpiredOf(db, fp);
+  return /** @type {Row} */ (clean({ fp, external_ref: card.external_ref, external_url: card.external_url, issue_ref: card.issue_ref, issue_url: card.issue_url, card, evidence, transitions, outcomes: outcomes.length ? outcomes : undefined, links: links.length ? links : undefined,
+    checks: checks.length ? checks : undefined, claim_expired: expired }));
 }
 
 /**

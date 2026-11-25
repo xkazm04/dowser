@@ -44,6 +44,7 @@ const hydrateLib = await import('./lib/hydrate.mjs');
 const deliveryLib = await import('./lib/delivery.mjs');
 const edgesLib = await import('./lib/edges.mjs');
 const qualityLib = await import('./lib/quality.mjs');
+const proofLib = await import('./lib/proof.mjs');
 
 /**
  * @typedef {{_: string[], [flag: string]: string | string[] | true | string[] | undefined}} Args
@@ -461,6 +462,25 @@ export const COMMANDS = {
       'for one shadow week the old all-quotes state prints beside it (legacy_states, disagree) -> {run, checked, states, legacy_states, ' +
       'changes:[{fp, title, issue_ref?, from?, to, found, total, keep_lost?, commits?}], disagree?, keep_only?, note?}',
     run: (a, ctx) => ({ out: deliveryLib.checkDeliveries(ctx.open(), ctx.root, req(a, 'run')) }),
+  },
+  'done-replay': {
+    flags: { fp: { arg: '<fp>' }, checks: { arg: '<json>' }, record: { arg: '' } },
+    help: 'calibrate done checks with no model: for each accepted card with checks (stored, or from --checks {"<fp>": [checks]} ' +
+      'for cards scanned before checks existed) and a commit naming it (inbox ref, Jira key or fp), evaluate its checks at the ' +
+      'parent of the first such commit (should be red) and at the last (should be green) -> {head, replayed, contract_hit: ' +
+      '{<kind>: {n, hits, rate}}, calibrated, by_rating, cards, skipped?}; --record stores the per-kind tally, and delivery ' +
+      'switches a kind to contract states once it clears n >= 10 and rate >= 0.8',
+    run(a, ctx) {
+      const head = headSha(ctx.root);
+      if (!head) throw new DowserError('done-replay needs a git repository with a commit', 3);
+      const file = opt(a, 'checks');
+      /** @type {Record<string, unknown>} */
+      let labels = {};
+      if (file !== undefined) {
+        try { labels = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new DowserError(`--checks ${file} is not readable JSON (${/** @type {Error} */ (e).message})`, 2); }
+      }
+      return { out: proofLib.doneReplay(ctx.open(), ctx.root, { head, fp: opt(a, 'fp'), labels, record: a.record === true }) };
+    },
   },
   quality: {
     help: 'the proposal-quality ledger per lens, lens version and model: decided {n, accepted}, accept_rate, by_band ' +

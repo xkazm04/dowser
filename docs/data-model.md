@@ -3,7 +3,7 @@
 The store is the single source of local memory. `skill/scripts/dowser.mjs` is its only writer, and the
 agent never writes SQL. Code: `skill/scripts/lib/store.mjs` is the facade over `store-core.mjs` (schema,
 migrations, transactions), `proposals.mjs` (propose, moves) and `runs.mjs`; the rest of the model lives in
-`skill/scripts/lib/{model,fingerprint,verify,paths,git,scan-score,predict,budget,trust,memory,triage,reflect,sync,direction,deps,share,hydrate,delivery,edges,quality}.mjs`.
+`skill/scripts/lib/{model,fingerprint,verify,paths,git,scan-score,predict,budget,trust,memory,triage,reflect,sync,direction,deps,share,hydrate,delivery,edges,quality,checks,proof}.mjs`.
 Record schema: `skill/schema/dowser-proposal-2.schema.json` (`dowser-proposal-1.schema.json` is kept: a /1 record is
 a valid /2 record). The scan-finding/1 contract the /2 fields follow is `docs/contracts/scan-finding-1.md`.
 
@@ -17,7 +17,7 @@ with no origin gets `local-` plus the first 12 hex of sha256(realpath(repo root)
 Nothing is ever written inside the scanned repo. Paths are compared by real path, and a store path inside
 the repo is refused with exit 3.
 
-The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 8`
+The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 10`
 (`store-core.mjs` `USER_VERSION`; what each version added is under Migration). The DDL runs in one
 `BEGIN IMMEDIATE` transaction that re-reads the version.
 
@@ -37,6 +37,8 @@ Dowser included). The steps:
   row stays unscored, unallocated and without a prediction (NULL, never 0).
 - 7: the `deliveries` table (below).
 - 8: the `edges` table (below).
+- 9: `deliveries.keep_found` / `keep_total`, the must-stay quote counts of evidence roles (`lib/delivery.mjs`).
+- 10: the `checks` and `claim_expiry` tables (below): done checks (`lib/checks.mjs`, `lib/proof.mjs`).
 
 Each step ends by setting `PRAGMA user_version` to its number.
 
@@ -66,11 +68,13 @@ model no longer lists is refused with exit 3, and nothing is rebuilt. A list tha
 | `outcomes` | **append-only** (v3): how an accepted item turned out once built, as a person rated it in Forge. `fp`, `ref` (the inbox item `DW-n`), `rating` (`right|partly|wrong`), `note`, `issue_ref`, `decided_by` (`forge:<account>`), `recorded_at`. Written only by `reflect ingest`. No foreign key on `fp`: an outcome may name an item this store never saw (it is kept, and not counted in `context`) | UNIQUE (`fp`, `recorded_at`), so a replayed sync adds nothing |
 | `deliveries` | **append-only** (v7): delivery truth from the code. One row each time `delivery --run` finds an accepted card's state CHANGED: `fp`, `run_id`, `head_sha`, `state` (`present` = every quoted code/doc line still at the run's commit, `partly`, `resolved` = none left), `found` / `total` quotes, `commits_json` (`[{sha, at}]`, commits since the decision whose message names its Jira issue or inbox ref; NULL when none), `checked_at`. The newest row per fp is the current state. Written only by `delivery` (`lib/delivery.mjs`) | index (`fp`, `id`) |
 | `edges` | **append-only** (v8): the proposal relationship graph. `from_fp`, `to_fp` (both cards of this store), `kind` (`unblocks` = from is a prerequisite of to; `duplicate-of`, `follow-up-of`, `conflicts-with`, `related`), `by`, `at`, `note`. Written only by `link` (`lib/edges.mjs`); read by `show`, `links` and the allocation, which lifts a reserve card that `unblocks` a ranked card of the run over the weakest plain ranked card (`lifted`) | UNIQUE (`from_fp`, `to_fp`, `kind`); index (`to_fp`, `kind`) |
+| `checks` | **append-only** (v10): a card's literal done checks (`exists`, `count`, `agree`; `references/cards.md` "Done checks"). One row per check of a propose line: `fp`, `run_id`, `line_no` (the fp's check-set number; the newest set is asserted, so a re-propose corrects a check), `idx`, `kind`, `spec_json`, `added_at`. Written only by `propose`; read by `verify` (each must be red at the scan), `delivery` (the contract beside the quote state) and `done-replay` | UNIQUE (`fp`, `line_no`, `idx`) |
+| `claim_expiry` | **append-only** (v10): one row each time a pushed, undecided card's checks all turn green at a run's head (`expired` 1: what it asks for is already done) or stop being so (0); `fp`, `run_id`, `head_sha`, `at`. The newest row per fp is the flag `show` prints as `claim_expired`. Written only by `delivery` | index (`fp`, `id`) |
 | `sources_cache` | what a run fetched: tickets, pages and goals (`ingest-sources`), dependency advisories (`deps`) and the team's lens direction (`ingest-direction`). `verify` checks ticket, page, goal and dep refs against it. Ticket, page and goal text is dropped when the run ends; the direction rows (focus, exclude, notes, spaces) are kept as long as the store exists, until deleted (`SECURITY.md` says how) | PK (`run_id`, `type`, `ref`) |
-| `sync_state` | Forge sync bookkeeping: `verdicts_cursor`; `trust_through` (the last transition id the trust replay read); `push_seq:<fp>` (evidence id at last push); `outbox:last` (ids actually sent); `rechecked:<fp>` (evidence ids `verify` re-checked and found on a verified or pushed card); `verdict:<fp>@<decided_at>` (idempotency). See `docs/contracts/forge-mcp-2.md` | PK `key` |
+| `sync_state` | Forge sync bookkeeping: `verdicts_cursor`; `trust_through` (the last transition id the trust replay read); `push_seq:<fp>` (evidence id at last push); `outbox:last` (ids actually sent); `rechecked:<fp>` (evidence ids `verify` re-checked and found on a verified or pushed card); `verdict:<fp>@<decided_at>` (idempotency); `check_calibration` (the per-kind contract_hit tally `done-replay --record` stored, which delivery reads before it lets a kind's contract decide a state). See `docs/contracts/forge-mcp-2.md` | PK `key` |
 
-Append-only is enforced twice. Triggers abort any UPDATE or DELETE on `evidence`, `transitions`, `outcomes`, `deliveries`, `edges` and
-`trust_events`, and a test greps the sources for such statements on the first two.
+Append-only is enforced twice. Triggers abort any UPDATE or DELETE on `evidence`, `transitions`, `outcomes`, `deliveries`, `edges`, `checks`,
+`claim_expiry` and `trust_events`, and a test greps the sources for such statements on the first two.
 
 ## Reflection (`reflect`)
 

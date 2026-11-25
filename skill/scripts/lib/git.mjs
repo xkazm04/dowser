@@ -214,7 +214,7 @@ export function lastChange(root, rev, path) {
 
 /**
  * The non-merge commits reachable from `rev` and committed at or after `since` whose message names one of
- * `needles` as a whole token (a Jira key `SHOP-12`, an inbox ref `DW-3`): `{sha, at}` newest first. Empty when
+ * `needles` as a whole token (a Jira key `SHOP-12`, an inbox ref `DW-3`, a card fingerprint of 16 hex): `{sha, at}` newest first. Empty when
  * there are none, undefined when git cannot walk the history.
  * @param {string} root
  * @param {string} rev
@@ -223,7 +223,7 @@ export function lastChange(root, rev, path) {
  * @returns {{sha: string, at: string}[] | undefined}
  */
 export function commitsNaming(root, rev, since, needles) {
-  const words = needles.filter((n) => /^[A-Za-z][A-Za-z0-9_]*-[0-9]+$/.test(n));
+  const words = needles.filter((n) => /^[A-Za-z][A-Za-z0-9_]*-[0-9]+$/.test(n) || /^[0-9a-f]{16}$/.test(n));
   if (!words.length) return [];
   const out = git(root, ['log', rev, `--since=${since}`, '--no-merges', '--format=%H%x1f%cI%x1f%B%x1e']);
   if (out === undefined) return undefined;

@@ -22,6 +22,7 @@ did not measure.
 | `rationale` | At most 3 sentences: why this, why now, for whom. No file paths in guided-facing text. |
 | `body` | Markdown with exactly the five `## ` sections below, in order. |
 | `evidence` | 1 or more `{type, ref, quote?, url?, role?}`. The rules per type are below; `role` is under "Done roles". |
+| `checks` | Optional, at most 3 literal done checks the store re-runs ("Done checks" below). Omit the key when no literal check fits. |
 | `effort` | `{size, days_low, days_high, basis}`. See the anchors below. |
 | `confidence` | `low`, `medium` or `high`. |
 | `confidence_why` | One sentence: what makes it this strong, and what would raise it. |
@@ -166,6 +167,32 @@ roles, so a re-propose corrects them. Build mode's `done_when` lists `change` ro
 contains" and `keep` rows as "still contains"; the next scan's `delivery` re-check reads the
 same split. A row with no role, under a pack with no default, keeps the old rule: its line must
 be gone.
+
+### Done checks (`checks`)
+
+A check says, in a form the store evaluates with no model, what is true while the gap exists and
+what becomes true once it is closed. Write one only when the claim reduces to a literal:
+
+- `{"kind": "agree", "doc": {"path", "anchor"}, "code": {"path", "anchor"}}`: the value right after
+  `anchor` in each file must be equal. For a doc that names a value the code sets ("user_version = "
+  in the doc, "USER_VERSION = " in the code). Each anchor must occur exactly once in its file.
+- `{"kind": "count", "text", "pathspecs"?, "before", "after": {"op": "==|<=|>=", "n"}}`: the lines
+  holding the fixed string `text` (summed, limited to `pathspecs`). `before` is the count at the
+  scanned commit, from your own count (`Method: count`); `after` holds once done (`{"op": "==", "n": 0}`
+  for every site removed).
+- `{"kind": "exists", "path", "want"?}`: an absence claim ("no SECURITY.md") is `want: present`, the
+  default; a file that must go is `want: absent`.
+
+`verify` evaluates every check at the scanned commit and each must read red: a `before` that does not
+reproduce, or an anchor that is missing or not unique, drops the card (`probe-mismatch:check<i>`), and
+a check already green drops it (`check-not-red:check<i>`). Never write a check you did not reproduce.
+The newest line's set is asserted, so a re-propose corrects a check. At each scan, `delivery` reads an
+accepted card's contract (met, partly-met when a count is between `before` and its target, not-met)
+beside its quote state, and flags a pushed card whose checks all read green as `claim_expired`.
+`done-replay` (run by the maintainer, never during a scan) evaluates each accepted card's checks
+at the parent of the first commit naming it and at the last one, and reports `contract_hit` per check
+kind with n; with `--record`, delivery switches a kind to contract states once it clears 10 cards and
+a rate of 0.8.
 
 ## Effort
 

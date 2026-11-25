@@ -15,9 +15,16 @@
 // A card whose quotes are all keep has no state (nothing says done yet): it is listed under `keep_only`, never stored.
 // Shadow week: the old rule (every quote must vanish) is computed beside it as `legacy_states`, and each card whose
 // two readings differ is listed under `disagree`.
+//
+// Done checks (2026-11-25, lib/proof.mjs). An accepted card with checks also gets a contract reading at the head
+// (met / partly-met / not-met, `contracts`). It decides the stored state (met -> resolved, partly-met -> partly,
+// not-met -> present; `switched: true`) only when every check kind the card uses is calibrated by done-replay;
+// until then it is printed beside the quote state. Pushed, undecided cards with checks are flagged `claim_expired`
+// at the head when all their checks read green (proof.mjs claimExpiry).
 import { commitsNaming, hasCommit } from './git.mjs';
 import { findQuote } from './verify.mjs';
-import { clean, now, requireRunning, rolesOfCard, sql } from './store.mjs';
+import { assertedChecks, clean, now, requireRunning, rolesOfCard, sql } from './store.mjs';
+import { calibrationOf, claimExpiry, contractAt, contractState } from './proof.mjs';
 
 /** @typedef {import('./store.mjs').Db} Db */
 /** @typedef {Record<string, any>} Row */
@@ -52,7 +59,9 @@ export function readingOf(quotes) {
  * @param {string} root
  * @param {string} runId a running run
  * @returns {{run: string, checked: number, states: Record<string, number>, legacy_states: Record<string, number>, changes: Change[],
- *   disagree?: {fp: string, title: string, state: string, legacy: string}[], keep_only?: {fp: string, title: string, keep_lost?: number}[], note?: string}}
+ *   disagree?: {fp: string, title: string, state: string, legacy: string}[], keep_only?: {fp: string, title: string, keep_lost?: number}[], note?: string,
+ *   contracts?: {fp: string, title: string, contract: string, switched: boolean, quote_state?: string, checks: string[]}[],
+ *   claim_expired?: {fp: string, title: string, sha: string}[], claim_restored?: {fp: string, title: string}[]}}
  */
 export function checkDeliveries(db, root, runId) {
   const run = requireRunning(db, runId);
@@ -74,25 +83,35 @@ export function checkDeliveries(db, root, runId) {
   /** @type {{fp: string, title: string, keep_lost?: number}[]} */
   const keepOnly = [];
   let checked = 0;
+  const cal = calibrationOf(db);
+  /** @type {{fp: string, title: string, contract: string, switched: boolean, quote_state?: string, checks: string[]}[]} */
+  const contracts = [];
   for (const c of cards) {
     const rows = /** @type {Row[]} */ (quoted.all(c.fp));
-    if (!rows.length) continue;
+    const doneChecks = head ? assertedChecks(db, String(c.fp)) : [];
+    const ct = doneChecks.length && head ? contractAt(root, head, doneChecks, cal) : undefined;
+    const byContract = ct ? contractState(ct) : undefined;
+    if (!rows.length && !byContract) {
+      if (ct?.contract) contracts.push({ fp: c.fp, title: c.title, contract: ct.contract, switched: false, checks: ct.results.map((x) => `${x.kind} ${x.state}`) });
+      continue;
+    }
     const roles = rolesOfCard(db, String(c.fp));
     const r = readingOf(rows.map((q) => ({
       role: roles.get(`${q.type}\u0000${q.key}`),
       found: findQuote(root, String(q.ref), String(q.quote), { rev: head }).found !== false,
     })));
-    legacyStates[r.legacy] = (legacyStates[r.legacy] ?? 0) + 1;
+    if (rows.length) legacyStates[r.legacy] = (legacyStates[r.legacy] ?? 0) + 1;
     const keepLost = r.keep_total !== undefined ? r.keep_total - /** @type {number} */ (r.keep_found) : undefined;
-    if (r.state === undefined) {
+    if (ct?.contract) contracts.push(/** @type {any} */ (clean({ fp: c.fp, title: c.title, contract: ct.contract, switched: byContract !== undefined, quote_state: r.state, checks: ct.results.map((x) => `${x.kind} ${x.state}`) })));
+    if (r.state === undefined && !byContract) {
       keepOnly.push(/** @type {any} */ (clean({ fp: c.fp, title: c.title, keep_lost: keepLost || undefined })));
       continue;
     }
     checked++;
-    const state = r.state;
+    const state = byContract ?? /** @type {State} */ (r.state);
     states[state] = (states[state] ?? 0) + 1;
     if (keepLost) states['keep-lost'] = (states['keep-lost'] ?? 0) + 1;
-    if (state !== r.legacy) disagree.push({ fp: c.fp, title: c.title, state, legacy: r.legacy });
+    if (state !== r.legacy && rows.length) disagree.push({ fp: c.fp, title: c.title, state, legacy: r.legacy });
     const needles = [c.issue_ref, c.external_ref].filter((x) => typeof x === 'string');
     const commits = head && typeof c.decided_at === 'string' ? commitsNaming(root, head, c.decided_at, needles) : undefined;
     const commitsJson = commits?.length ? JSON.stringify(commits) : null;
@@ -106,9 +125,12 @@ export function checkDeliveries(db, root, runId) {
       commits: commits?.length ? commits : undefined,
     })));
   }
+  const expiry = head ? claimExpiry(db, root, runId, head) : undefined;
   return /** @type {any} */ (clean({
     run: runId, checked, states, legacy_states: legacyStates, changes,
     disagree: disagree.length ? disagree : undefined, keep_only: keepOnly.length ? keepOnly : undefined,
+    contracts: contracts.length ? contracts : undefined,
+    claim_expired: expiry?.expired.length ? expiry.expired : undefined, claim_restored: expiry?.restored.length ? expiry.restored : undefined,
     note: head ? undefined : 'the run has no head commit git can read: quotes were read from the working tree and no commits were searched',
   }));
 }

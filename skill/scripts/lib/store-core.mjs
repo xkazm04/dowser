@@ -11,7 +11,7 @@ import {
   BANDS, CATEGORIES, CONFIDENCES, DowserError, EVIDENCE_TYPES, LENSES, MVP_RULES, REASONS, RUN_MODES, RUN_STATUSES, STATUSES, VERDICTS,
 } from './model.mjs';
 
-export const USER_VERSION = 9;
+export const USER_VERSION = 10;
 /** The decider the store itself writes for machine moves (creation, resurfacing). */
 export const SYSTEM_DECIDER = 'skill:dowser';
 
@@ -99,6 +99,40 @@ CREATE TRIGGER IF NOT EXISTS deliveries_no_delete BEFORE DELETE ON deliveries BE
 const DELIVERIES_KEEP_DDL = `
 ALTER TABLE deliveries ADD COLUMN keep_found INTEGER;
 ALTER TABLE deliveries ADD COLUMN keep_total INTEGER;
+`;
+
+/**
+ * v10: done checks (lib/checks.mjs, lib/proof.mjs). `checks`: the literal checks a propose line carried, one row each;
+ * `line_no` numbers a fingerprint's check sets (1, 2, ...) and the newest set is the asserted one, so a re-propose
+ * corrects a check without rewriting a row. `claim_expiry`: one row each time a pushed, undecided card's checks all
+ * turn green at a scanned commit (`expired` 1: what the card asks for is already done) or stop being so (0). Both
+ * append-only; the newest claim_expiry row per fp is the card's flag.
+ */
+const CHECKS_DDL = `
+CREATE TABLE IF NOT EXISTS checks (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  fp         TEXT NOT NULL REFERENCES proposals (fp),
+  run_id     TEXT NOT NULL REFERENCES runs (id),
+  line_no    INTEGER NOT NULL,
+  idx        INTEGER NOT NULL,
+  kind       TEXT NOT NULL CHECK (kind IN ('exists','count','agree')),
+  spec_json  TEXT NOT NULL,
+  added_at   TEXT NOT NULL,
+  UNIQUE (fp, line_no, idx)
+);
+CREATE TRIGGER IF NOT EXISTS checks_no_update BEFORE UPDATE ON checks BEGIN SELECT RAISE(ABORT, 'checks is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS checks_no_delete BEFORE DELETE ON checks BEGIN SELECT RAISE(ABORT, 'checks is append-only'); END;
+CREATE TABLE IF NOT EXISTS claim_expiry (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  fp         TEXT NOT NULL REFERENCES proposals (fp),
+  run_id     TEXT NOT NULL REFERENCES runs (id),
+  head_sha   TEXT NOT NULL,
+  expired    INTEGER NOT NULL CHECK (expired IN (0, 1)),
+  at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS claim_expiry_fp ON claim_expiry (fp, id);
+CREATE TRIGGER IF NOT EXISTS claim_expiry_no_update BEFORE UPDATE ON claim_expiry BEGIN SELECT RAISE(ABORT, 'claim_expiry is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS claim_expiry_no_delete BEFORE DELETE ON claim_expiry BEGIN SELECT RAISE(ABORT, 'claim_expiry is append-only'); END;
 `;
 
 /**
@@ -281,7 +315,8 @@ CREATE TRIGGER IF NOT EXISTS outcomes_no_delete BEFORE DELETE ON outcomes BEGIN 
 ${TRUST_DDL}
 ${DELIVERIES_DDL}
 ${DELIVERIES_KEEP_DDL}
-${EDGES_DDL}`;
+${EDGES_DDL}
+${CHECKS_DDL}`;
 }
 
 export const DDL = buildDDL();
@@ -363,6 +398,11 @@ PRAGMA user_version = 8;
 -- v9: evidence roles: a delivery's must-stay quote counts (lib/delivery.mjs).
 ${DELIVERIES_KEEP_DDL}
 PRAGMA user_version = 9;
+`,
+  9: `
+-- v10: done checks and the claim-expired flag (lib/checks.mjs, lib/proof.mjs).
+${CHECKS_DDL}
+PRAGMA user_version = 10;
 `,
   };
 }

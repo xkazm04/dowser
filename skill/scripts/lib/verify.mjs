@@ -8,6 +8,9 @@
 // which. `line` is the line the quote was FOUND on (the occurrence nearest the hint); `claimed_line` is the hint
 // when it differs, and `drift` (the distance) flags a hint more than DRIFT_MAX lines off.
 // All found -> `verified`; any missing -> `dropped` with note `verify-failed:<ref>`.
+// A card's done checks (lib/checks.mjs) must all read red at the same commit (lib/proof.mjs checksAtScan): a count
+// whose `before` does not reproduce, or an agree anchor that is missing or not unique, drops it with
+// `probe-mismatch:check<i>`; a check already green drops it with `check-not-red:check<i>`.
 // A `ticket`, `page`, `goal` or `dep` ref must have been fetched THIS run: it is looked up in the run's
 // sources_cache (same type and ref, written by `ingest-sources` / `deps`); one that is not there drops the card
 // with note `ref-not-ingested:<type>:<ref>` - an unconnected run never ingested any, so such a card was never
@@ -37,6 +40,7 @@ import { allocateRun } from './budget.mjs';
 import { loadLensPack } from './memory.mjs';
 import { commitDate, commitsSince, fileAt, hasCommit } from './git.mjs';
 import { CHURN_DAYS } from './sync.mjs';
+import { checksAtScan } from './proof.mjs';
 
 /** A lens pack's `budget`, or undefined when the pack cannot be read (the allocation then uses its default). */
 const packBudget = (/** @type {string} */ lens) => { try { return loadLensPack(lens).budget; } catch { return undefined; } };
@@ -55,7 +59,9 @@ export const INGESTED_TYPES = /** @type {const} */ (['ticket', 'page', 'goal', '
  *   `quote`: a ticket/page/goal row's quote checked against the text this run fetched (absent for a bare ref).
  * @typedef {{type: string, ref: string, checked: false}} Unchecked
  * @typedef {{value: number, source: 'git-90d' | 'card', claimed?: number}} BusFactor
- * @typedef {{fp: string, result: 'verified' | 'dropped', note?: string, checks: Check[], sources: SourceCheck[], unchecked: Unchecked[], bus_factor?: BusFactor}} FpResult
+ * @typedef {{fp: string, result: 'verified' | 'dropped', note?: string, checks: Check[], sources: SourceCheck[], unchecked: Unchecked[], bus_factor?: BusFactor,
+ *   done_checks?: Record<string, unknown>[], done_checks_skipped?: string}} FpResult
+ *   `done_checks`: the card's done checks evaluated at the scanned commit (lib/proof.mjs checksAtScan); each must read red
  * @typedef {{fp: string, result: 'checked' | 'held', note?: string, checks: Check[], sources: SourceCheck[], unchecked: Unchecked[]}} RecheckResult
  */
 
@@ -253,11 +259,15 @@ export function verifyRun(db, root, runId, budget = {}) {
     const { checks, sources, unchecked } = checked;
     let { note } = checked;
     if (!note && checks.length === 0 && sources.length === 0) note = 'no-checkable-evidence';
+    // done checks must be red at the scan: a count that does not reproduce or a check already green drops the card
+    const done = note ? {} : checksAtScan(db, root, rev, fp);
+    if (done.note) note = done.note;
+    const doneOut = { ...(done.done_checks ? { done_checks: done.done_checks } : {}), ...(done.done_checks_skipped ? { done_checks_skipped: done.done_checks_skipped } : {}) };
     const bus = note ? undefined : measureBusFactor(db, fp, count);
     /** @type {FpResult} */
     const res = note
-      ? { fp, result: 'dropped', note, checks, sources, unchecked }
-      : { fp, result: 'verified', checks, sources, unchecked, ...(bus ? { bus_factor: bus } : {}) };
+      ? { fp, result: 'dropped', note, checks, sources, unchecked, ...doneOut }
+      : { fp, result: 'verified', checks, sources, unchecked, ...(bus ? { bus_factor: bus } : {}), ...doneOut };
     move(db, fp, res.result, { from: 'candidate', by: VERIFY_DECIDER, note: res.note, runId });
     results.push(res);
     const lens = String(/** @type {Record<string, any>} */ (lensOf.get(fp)).lens);
