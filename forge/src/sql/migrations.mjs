@@ -311,4 +311,7 @@ export const MIGRATIONS = Object.freeze([
   // The predicate a rule holds cards with ({lens, tokens} JSON, from the skill's offer), so a store hydrated from the
   // inbox binds the rule too. NULL = none sent (the rule binds through the lens prompt only).
   { name: 'v038_rules_match', statement: 'ALTER TABLE rules ADD COLUMN match_json TEXT' },
+  // A decision made on a runner's local sheet before the card was ever pushed, filed by dowser_reflect_sync as a
+  // decided item (never open, no Jira issue): 1, else NULL.
+  { name: 'v039_proposals_decided_before_push', statement: 'ALTER TABLE proposals ADD COLUMN decided_before_push TINYINT' },
 ]);

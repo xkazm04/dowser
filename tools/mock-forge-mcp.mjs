@@ -135,7 +135,7 @@ export const TOOLS = [
   { name: 'dowser_verdicts_pull', description: 'Verdicts decided in the inbox since the cursor. Returns {verdicts:[...], cursor}.',
     inputSchema: { type: 'object', properties: { project_key: S, cursor: S }, required: ['project_key'], additionalProperties: false } },
   { name: 'dowser_memory_pull', description: 'The inbox as the team memory: decided items (accepted, rejected, snoozed, merged) with their records and decisions, oldest first, 50 per page; the rules decided in Jira on the first page. after = "0" for the first page, then the cursor. Returns {items:[...], cursor, more?, rules?}.',
-    inputSchema: { type: 'object', properties: { project_key: S, after: S }, required: ['project_key', 'after'], additionalProperties: false } },
+    inputSchema: { type: 'object', properties: { project_key: S, after: S, fps: S }, required: ['project_key', 'after'], additionalProperties: false } },
   { name: 'dowser_work_list', description: 'The accepted items, oldest decision first, with their Jira issue and latest work status (queue open | all). Returns {items:[{ref,fp,title,lens,issue_ref,issue_url,work_status?}], more?}.',
     inputSchema: { type: 'object', properties: { project_key: S, queue: S }, required: ['project_key', 'queue'], additionalProperties: false } },
   { name: 'dowser_work_get', description: 'One accepted item brief: {card, issue_ref, issue_url, done_when?}.',
@@ -145,7 +145,7 @@ export const TOOLS = [
   { name: 'dowser_areas_push', description: 'Replace the project\'s area stats (areas_json, a JSON array of at most 200 {path,files,churn_90d,authors_90d?,last_change?}). Returns {stored}.',
     inputSchema: { type: 'object', properties: { project_key: S, run_id: S, areas_json: S }, required: ['project_key', 'run_id', 'areas_json'], additionalProperties: false } },
   { name: 'dowser_reflect_sync', description: 'Offer rules (rules_json, a JSON array of at most 50 {id,lens,kind?,text,titles?,until?,offered_at}; kind exclude|later|focus, until YYYY-MM-DD only on later) and read back every rule a person decided plus the newest 200 outcomes (with outcomes_since, an ISO time: the oldest 200 at or after it, and outcomes_more when more follow). Idempotent. Returns {rules:[{id,lens,kind,state,text,until?,decided_by,decided_at}], outcomes:[{ref,fp,rating,note?,issue_ref,decided_by,recorded_at}], outcomes_more?}.',
-    inputSchema: { type: 'object', properties: { project_key: S, rules_json: S, trust_json: S, outcomes_since: S, deliveries_json: S }, required: ['project_key'], additionalProperties: false } },
+    inputSchema: { type: 'object', properties: { project_key: S, rules_json: S, trust_json: S, outcomes_since: S, deliveries_json: S, decided_json: S }, required: ['project_key'], additionalProperties: false } },
   { name: 'dowser_direction_get', description: 'What the team set in Settings for each lens of this inbox (lens = one lens id, or all). Returns {lenses:{[lens]:{focus?,exclude?,notes?,spaces?}}}.',
     inputSchema: { type: 'object', properties: { project_key: S, lens: S }, required: ['project_key'], additionalProperties: false } },
   { name: 'dowser_verdicts_record', description: 'Record verdicts as the inbox\'s delegate (delegate:temper) while a person has switched on delegated triage in Settings, within its daily caps (verdicts_json, a JSON array of at most 50 {ref, verdict: accept|reject|snooze|merge, reason?, note?, into?, until?}). Returns {results:[{ref,result: recorded|refused,why?,issue_ref?}], more?}.',
@@ -382,9 +382,27 @@ function dowserProposalsPush(b, args) {
   return { results };
 }
 
+/** One decided item as memory: its record and its latest verdict. @param {Project} p @param {Item} it @returns {Obj} */
+function memoryItem(p, it) {
+  const v = [...p.verdicts].reverse().find((x) => x.fp === it.fp);
+  const { status: _pushed, snooze_until: _su, ...rec } = it.record;
+  return omitAbsent({ ...rec, fp: it.fp, external_ref: it.external_ref, status: it.status, reason: v?.reason, note: v?.note,
+    merged_into: v?.merged_into, decided_by: v?.decided_by, decided_at: v?.decided_at, issue_ref: it.issue_ref, issue_url: it.issue_url,
+    snooze_until: it.status === 'snoozed' ? it.snooze_until : undefined });
+}
+
 /** `dowser_memory_pull` (Forge core/memory.mjs). The cursor is the item's position in push order. @param {Backend} b @param {Obj} args @returns {Obj} */
 function dowserMemoryPull(b, args) {
   if (!str(args.project_key)) throw new ToolError('bad-input', 'project_key is required');
+  if (str(args.fps)) {
+    // as Forge (memory.mjs byFps, C2): exactly the named decided items, no rules, the cursor echoed
+    const fps = [...new Set(String(args.fps).split(',').map((s) => s.trim()).filter(Boolean))];
+    if (fps.length > MEMORY_PAGE || !fps.every((f) => /^[0-9a-f]{16}$/.test(f))) throw new ToolError('bad-input', `fps is a comma-separated list of 1-${MEMORY_PAGE} 16-hex fingerprints`);
+    if (!b.projects[args.project_key]) throw new ToolError('unknown-project', `no inbox for project ${args.project_key}; push proposals first`);
+    const pf = project(b, args.project_key);
+    const picked = Object.values(pf.items).filter((it) => fps.includes(it.fp) && ['accepted', 'rejected', 'snoozed', 'merged'].includes(it.status));
+    return { items: picked.map((it) => memoryItem(pf, it)), cursor: str(args.after) ? String(args.after) : '0' };
+  }
   if (typeof args.after !== 'string' || !/^(0|[1-9][0-9]{0,15})$/.test(args.after)) throw new ToolError('bad-cursor', 'after was not issued by this server; send "0" for the first page');
   if (!b.projects[args.project_key]) throw new ToolError('unknown-project', `no inbox for project ${args.project_key}; push proposals first`);
   const p = project(b, args.project_key);
@@ -392,13 +410,7 @@ function dowserMemoryPull(b, args) {
   const decided = Object.values(p.items).map((it, i) => ({ it, pos: i + 1 }))
     .filter(({ it, pos }) => pos > after && ['accepted', 'rejected', 'snoozed', 'merged'].includes(it.status));
   const page = decided.slice(0, MEMORY_PAGE);
-  const items = page.map(({ it }) => {
-    const v = [...p.verdicts].reverse().find((x) => x.fp === it.fp);
-    const { status: _pushed, ...rec } = it.record;
-    return omitAbsent({ ...rec, fp: it.fp, external_ref: it.external_ref, status: it.status, reason: v?.reason, note: v?.note,
-      merged_into: v?.merged_into, decided_by: v?.decided_by, decided_at: v?.decided_at, issue_ref: it.issue_ref, issue_url: it.issue_url,
-      snooze_until: it.status === 'snoozed' ? it.snooze_until : undefined });
-  });
+  const items = page.map(({ it }) => memoryItem(p, it));
   /** @type {Obj} */
   const out = { items, cursor: page.length ? String(page[page.length - 1].pos) : args.after };
   if (decided.length > MEMORY_PAGE) out.more = true;
@@ -532,6 +544,7 @@ function dowserReflectSync(b, args) {
     project(b, args.project_key).deliveries = list;
   }
   if (trust) p.trust = trust; // stored whole, as Forge does; the levels are the skill's
+  const decided = args.decided_json === undefined || args.decided_json === '' ? undefined : fileDecided(b, p, jsonArray(args.decided_json, 'decided_json', 50));
   const rules = /** @type {Record<string, RuleRecord>} */ (p.rules);
   offers.forEach((raw, i) => {
     const at = `rules_json[${i}]`;
@@ -551,18 +564,51 @@ function dowserReflectSync(b, args) {
     if (cur && cur.state !== 'offered') continue; // a decided rule is never reverted
     rules[raw.id] = /** @type {RuleRecord} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text, titles: raw.titles, until: raw.until, match: raw.match, offered_at: raw.offered_at, state: 'offered' }));
   }
-  const decided = Object.values(rules).filter((r) => r.state !== 'offered')
+  const decidedOut = decided;
+  const decidedRules = Object.values(rules).filter((r) => r.state !== 'offered')
     .sort((x, y) => String(x.decided_at).localeCompare(String(y.decided_at)) || x.id.localeCompare(y.id))
     .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until, match: r.match, decided_by: r.decided_by, decided_at: r.decided_at }));
   if (args.outcomes_since === undefined) {
     const outcomes = /** @type {OutcomeRecord[]} */ (p.outcomes).slice(-OUTCOMES_MAX).map((o) => omitAbsent(o));
-    return { rules: decided, outcomes };
+    return decidedOut ? { rules: decidedRules, outcomes, decided: decidedOut } : { rules: decidedRules, outcomes };
   }
   if (!str(args.outcomes_since) || Number.isNaN(Date.parse(String(args.outcomes_since)))) throw new ToolError('bad-input', 'outcomes_since must be an ISO date-time (omit it when absent)');
   const page = /** @type {OutcomeRecord[]} */ (p.outcomes).filter((o) => String(o.recorded_at) >= String(args.outcomes_since))
     .sort((x, y) => String(x.recorded_at).localeCompare(String(y.recorded_at)) || String(x.ref).localeCompare(String(y.ref)));
   const outcomes = page.slice(0, OUTCOMES_MAX).map((o) => omitAbsent(o));
-  return page.length > OUTCOMES_MAX ? { rules: decided, outcomes, outcomes_more: true } : { rules: decided, outcomes };
+  const more = page.length > OUTCOMES_MAX ? { outcomes_more: true } : {};
+  return decidedOut ? { rules: decidedRules, outcomes, ...more, decided: decidedOut } : { rules: decidedRules, outcomes, ...more };
+}
+
+/**
+ * Files the runner's local decisions as decided items, as Forge's reflect.mjs fileDecided does (C2): a new fp is one
+ * decided item (never open) with one verdict; an fp the inbox holds is `present` (same status) or `conflict`.
+ * @param {Backend} b @param {Project} p @param {unknown[]} records @returns {Obj[]}
+ */
+function fileDecided(b, p, records) {
+  return records.map((raw) => {
+    const r = isObj(raw) ? raw : {};
+    const fp = str(r.fp) ? String(r.fp) : '';
+    if (!['rejected', 'snoozed', 'merged'].includes(r.status)) return { fp, result: 'refused', why: 'status must be rejected, snoozed, merged' };
+    if (!str(r.decided_by) || !str(r.decided_at)) return { fp, result: 'refused', why: 'decided_by and decided_at are required' };
+    const { snooze_until: _su, ...card } = r;
+    const cand = Object.fromEntries(Object.entries({ ...card, status: 'verified' }).filter(([k]) => !PUSH_DROP.includes(k)));
+    const v = validateCandidate(cand, { wire: true });
+    if (!v.ok) return { fp, result: 'refused', why: `invalid record: ${v.why}` };
+    const have = p.items[fp];
+    if (have) return have.status === r.status ? { fp, result: 'present', external_ref: have.external_ref, external_url: have.external_url }
+      : { fp, result: 'conflict', external_ref: have.external_ref, current: have.status, why: `${have.external_ref} is ${have.status} in the inbox; the inbox is never overwritten` };
+    const ref = `DW-${b.next_item++}`;
+    /** @type {Item} */
+    const item = /** @type {Item} */ ({ fp, external_ref: ref, external_url: INBOX_URL + ref, record: { ...card, status: 'verified' }, evidence: [], pushes: 0, run_ids: [], status: r.status });
+    uniteEvidence(item, r);
+    if (r.status === 'snoozed' && str(r.snooze_until)) item.snooze_until = String(r.snooze_until);
+    if (r.status === 'rejected') item.decided_snapshot = snapshot(item.evidence);
+    p.items[fp] = item;
+    p.verdicts.push(/** @type {Verdict} */ (omitAbsent({ seq: b.next_seq++, fp, status: r.status, reason: r.reason, note: r.note, merged_into: r.merged_into,
+      decided_by: r.decided_by, decided_at: r.decided_at, external_ref: ref, snooze_until: item.snooze_until })));
+    return { fp, result: 'filed', external_ref: ref, external_url: INBOX_URL + ref };
+  });
 }
 
 /** `dowser_direction_get`. @param {Backend} b @param {Obj} args @returns {Obj} */

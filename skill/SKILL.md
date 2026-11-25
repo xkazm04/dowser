@@ -126,6 +126,10 @@ Memory must reflect Jira before the scan, so a rejection made in Jira suppresses
    so list that too (it does not exit 1 by itself).
    On a fresh store (no proposal yet: a new machine or CI runner) unknown verdicts are expected:
    the output carries `fresh_store: true` and a `note`, exits 0, and needs no listing.
+   On a store that is not fresh, verdicts on cards this machine never held (a teammate pushed and
+   the team decided them) come back as `pull_fps`: call `dowser_memory_pull` with
+   `{project_key, after: "0", fps: <pull_fps>}`, save it, run `hydrate --file` on it, and run
+   `ingest-verdicts` again with the same file: those verdicts then land `in-sync` and leave `pending`.
    An accepted verdict carries the Jira issue the person created (`issue_ref`, `issue_url`). Show
    that issue key and link next to the card in the summary. A verdict whose `decided_by` is
    `delegate:temper` was recorded by a delegate a person switched on for this inbox in Dowser
@@ -145,16 +149,24 @@ each new offer once, in section 7 step 5. So `rules offer` runs there and **not*
 in this section starts at `reflect export`, and the one in section 8 comes after the offers were
 presented.
 
-1. `reflect export`. It prints the tool arguments `{project_key, rules_json, trust_json?, outcomes_since?, more?}`:
+1. `reflect export`. It prints the tool arguments `{project_key, rules_json, trust_json?, outcomes_since?, decided_json?, decided_more?, more?}`:
    the rules still `offered` (oldest first, at most 50, each with up to 10 titles of the items
    behind it), and the per-slice trust with its newest 50 events for the inbox's Learning tab.
    `rules_json` is `"[]"` when nothing is offered (always sent, so a transport with no tool name still routes the call
    to the reflect tool), and `trust_json` is omitted when no slice has history. Call the tool anyway: decisions
    and outcomes come back in the same response. Export is read-only and repeatable.
+   With the runner's preference `share_decisions=on` (off unless they set it: `prefs set share_decisions=on`),
+   `decided_json` carries the cards they rejected, snoozed or merged on this machine before any push, so
+   the team's inbox holds those decisions too (quotes withheld under `quotes=omit`; an offline accept is
+   never sent). Ask once, the first time such cards exist and the preference is unset: "Share the
+   decisions you made here with your team's inbox, so teammates do not see these cards again?"
+   Set it to `on` or `off` by the answer; never set it yourself.
 2. Call `dowser_reflect_sync` with every field except `more`, exactly as printed. Save the
    response verbatim to `<work>/reflect.json`.
 3. `reflect ingest --file <work>/reflect.json`. It prints
-   `{rules_applied, rules_skipped, outcomes_added, outcomes_seen}`. When it also prints
+   `{rules_applied, rules_skipped, outcomes_added, outcomes_seen, decided?, decided_conflicts?}`. `decided`
+   counts the filed decisions (`filed`, `present`); a `conflict` means the inbox holds that card open
+   or decided otherwise and kept its own: name those cards in the summary, the inbox wins. When it also prints
    `outcomes_more: true`, repeat steps 1-3 (at most 5 rounds): more outcomes wait in Jira. A rule that is no longer
    `offered` locally is skipped, never overwritten, so a replay changes nothing. Exit 1 means an
    entry was malformed (listed under `invalid`); the rest is applied.

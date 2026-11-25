@@ -404,6 +404,9 @@ Input: `{project_key, rules_json?, trust_json?, outcomes_since?, deliveries_json
 | `deliveries_json` | string | optional. A JSON array of at most 500 `{fp, state, found, total, checked_at, commits?}`: the skill's newest re-check (`delivery`) of each accepted card, `state` `present` (every quoted code/doc line still at the scanned commit), `partly` or `resolved` (none left), `found` <= `total` >= 1, `commits` the number of commits that named its issue. An fp the inbox does not hold as accepted is skipped. Malformed is `bad-input` and stores nothing. Forge shows it in the Learning tab (`still_in_code` when Jira says Done and the state is `present`). Additive |
 | `outcomes_since` | string | optional ISO timestamp, the newest `recorded_at` the caller holds (`reflect export` sends it). With it, `outcomes` are the OLDEST 200 recorded at or after it, oldest first, and `outcomes_more: true` says more follow: call again with the new newest. The boundary outcome comes back again; the skill counts it as seen. Not an ISO time is `bad-input`. Additive, so still forge-mcp-2 |
 | `trust_json.events[]` | object | `{slice, from, to, reason, agreement?, n, item_id?, at}`: one level change; `item_id` is the fp that caused it (16 hex), `at` an ISO timestamp |
+| `trust_json.slices[].precision`, `explicit`, `coverage` | number | optional, additive (skill S1): the window's accept precision 0-1 (predicted accepts kept or accepted), its explicit signals (>= 0), and the share of decided items that carried a prediction 0-1. Kept as sent |
+| `trust_json.known_work` | object | optional, additive (skill S2): per lens `{emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}`, counts >= 0: the share of the skill's output that was known work. Kept as sent |
+| `decided_json` | string | optional, additive (skill C2, sent only when the runner set `share_decisions=on`). A JSON array of at most 50 records the runner rejected, snoozed or merged on their machine before the card was ever pushed: the dowser-proposal record (quotes withheld as `quote_sha` under `quotes=omit`) with `status` `rejected`, `snoozed` or `merged`, `reason?`, `note?`, `merged_into?` (required with merged), `snooze_until?` (YYYY-MM-DD, snoozed only), `decided_by` (`<kind>:<name>`), `decided_at` (ISO). Never an accept. Each new fp is filed as ONE proposals row already decided (never open, no Jira issue, `decided_before_push = 1`, migration v039; verdict `via: local`) with its evidence and one verdict row, so the verdict pull carries it. An fp the inbox holds is never overwritten |
 
 A single invalid rule refuses the whole call with `bad-input` (the message names its index) and stores nothing.
 
@@ -430,6 +433,7 @@ Output:
 | `outcomes[].rating` | string | `right`, `partly` or `wrong` |
 | `outcomes[].note` | string | optional. Omitted when the person gave none |
 | `outcomes[].ref`, `fp`, `issue_ref` | string | the inbox item, its fingerprint and the Jira issue it created |
+| `decided[]` | object | only when `decided_json` was sent: per record `{fp, result, external_ref?, external_url?, current?, why?}`, `result` `filed` (a new decided item), `present` (the inbox already holds it with that status), `conflict` (it holds the fp otherwise, `current` names its status; nothing changed) or `refused` (malformed, `why`). Additive |
 
 **Idempotency and precedence.** Rules upsert by `(project_key, id)`. A rule that is still offered has its
 `lens`, `kind`, `text`, `titles`, `until` and `offered_at` refreshed by a later push. A rule a person has decided in Forge
@@ -461,6 +465,7 @@ Output:
 | `items[]` | object | at most 50 decided items (`accepted`, `rejected`, `snoozed`, `merged`; never `open`). Each is the dowser-proposal record as it was pushed (its `evidence` as `{type, ref, quote?, url?}`), without the pushed `status`, plus the decision: `fp`, `external_ref`, `status`, `reason?`, `note?`, `merged_into?` (an fp, or a Jira key for a merge into an issue), `decided_by`, `decided_at`, `issue_ref?`, `issue_url?`, `snooze_until?` |
 | `cursor` | string | pass it as `after` for the next page |
 | `more` | boolean | only when another page follows; omitted otherwise |
+| `fps` (input) | string | optional, additive (skill C2): a comma-separated list of 1-50 fingerprints. The answer is exactly those cards that are decided in the inbox (an open or unknown fp is left out), in inbox order, with `cursor` echoing `after` and no `rules`. A returning runner pulls the cards of verdicts it never held this way, then hydrates them |
 | `rules[]` | object | first page only (`after: "0"`): the rules decided in Forge, `{id, lens, kind, state, text, until?, match?, offered_at, decided_by?, decided_at?}`, `state` `accepted`, `declined` or `retired`, `kind` as in `dowser_reflect_sync` (additive) |
 
 The skill checks every item before storing it (the fingerprint must match the record) and leaves an fp it already

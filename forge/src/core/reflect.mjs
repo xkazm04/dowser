@@ -12,7 +12,12 @@ import { findProposal, needInbox, refuseSampleKey, toProposal } from './store.mj
 import { DELEGATE_KIND, INBOX_STATUSES, NOTE_MAX, OUTCOMES_MAX, OUTCOME_RATINGS, RULES_MAX, RULE_KINDS, RULE_TEXT_MAX, RULE_TITLES_MAX, TRUST_EVENTS_MAX, TRUST_SLICES_MAX, VERDICT_STATUSES } from './types.mjs';
 import { AppError, DuplicateKey, errTag, isIso, isObj, needStr, omitAbsent, optStr, sqlv, str } from './util.mjs';
 import { deciderOf } from './verdicts.mjs';
-import { parseJsonArray } from './push.mjs';
+/** At most this many locally decided records per call (`decided_json`, C2). */
+export const DECIDED_MAX = 50;
+import { checkRecord, parseJsonArray } from './push.mjs';
+import { EVIDENCE_COLS, evidenceRows, getByFp, insertMany, nextCounter } from './store.mjs';
+import { appendVerdict } from './verdicts.mjs';
+import { REASONS } from '../shared/model.mjs';
 import { deliveriesOf, storeCodeDeliveries } from './delivery.mjs';
 
 /**
@@ -121,6 +126,8 @@ export async function reflectSync(deps, args, o = {}) {
   await storeCodeDeliveries(deps, projectKey, args.deliveries_json);
   for (const o of offers) await upsertOffer(db, projectKey, o);
   if (trust) await putTrust(db, projectKey, trust, deps.now().toISOString());
+  const decided = args.decided_json === undefined || args.decided_json === null || args.decided_json === ''
+    ? undefined : await fileDecided(deps, projectKey, parseJsonArray(args, 'decided_json', DECIDED_MAX));
 
   const rules = (await db.query("SELECT * FROM rules WHERE project_key = ? AND state IN ('accepted', 'declined', 'retired') ORDER BY decided_at, id", [projectKey]))
     .map((r) => /** @type {RuleDecision} */ (omitAbsent({
@@ -128,14 +135,87 @@ export async function reflectSync(deps, args, o = {}) {
       decided_by: String(r.decided_by ?? ''), decided_at: String(r.decided_at ?? ''),
     })));
   const since = args.outcomes_since;
+  const extra = decided ? { decided } : {};
   if (since === undefined || since === null || since === '') {
     const outcomes = (await db.query(`SELECT * FROM outcomes WHERE project_key = ? ORDER BY recorded_at DESC, ref DESC LIMIT ${OUTCOMES_MAX}`, [projectKey])).map(toOutcome);
-    return { rules, outcomes };
+    return { rules, outcomes, ...extra };
   }
   if (typeof since !== 'string' || Number.isNaN(Date.parse(since))) throw new AppError('bad-input', 'outcomes_since must be an ISO date-time (omit it when absent)');
   const page = await db.query(`SELECT * FROM outcomes WHERE project_key = ? AND recorded_at >= ? ORDER BY recorded_at, ref LIMIT ${OUTCOMES_MAX + 1}`, [projectKey, since]);
   const outcomes = page.slice(0, OUTCOMES_MAX).map(toOutcome);
-  return page.length > OUTCOMES_MAX ? { rules, outcomes, outcomes_more: true } : { rules, outcomes };
+  return page.length > OUTCOMES_MAX ? { rules, outcomes, outcomes_more: true, ...extra } : { rules, outcomes, ...extra };
+}
+
+/** The statuses a locally decided record may carry (an offline accept is never filed: acceptance is the inbox's act). */
+const LOCAL_DECIDED = ['rejected', 'snoozed', 'merged'];
+const DECIDER_RE = /^[a-z][a-z-]*:[A-Za-z0-9._@:-]+$/;
+
+/**
+ * Files the runner's local decisions on cards never pushed (C2, `decided_json`): each valid record becomes ONE new
+ * proposals row already decided (never open, no Jira issue, `decided_before_push = 1`, `via = local`) with its
+ * evidence and one verdict row, so a teammate's hydrate, a reinstall or a CI runner suppresses it and counts it
+ * toward rule offers. An fp the inbox already holds is never overwritten: `present` when it holds the same decision,
+ * else `conflict` with its current status. A malformed record is `refused` with why; the rest are filed.
+ * @param {Deps} deps
+ * @param {string} projectKey
+ * @param {unknown[]} records
+ * @returns {Promise<{fp: string, result: 'filed' | 'present' | 'conflict' | 'refused', external_ref?: string, external_url?: string, current?: string, why?: string}[]>}
+ */
+async function fileDecided(deps, projectKey, records) {
+  const { db, links } = deps;
+  /** @type {{fp: string, result: 'filed' | 'present' | 'conflict' | 'refused', external_ref?: string, external_url?: string, current?: string, why?: string}[]} */
+  const out = [];
+  for (const raw of records) {
+    const r = /** @type {Record<string, any>} */ (isObj(raw) ? raw : {});
+    const fpIn = typeof r.fp === 'string' ? r.fp : '';
+    /** @param {string} why */
+    const refuse = (why) => out.push({ fp: fpIn, result: 'refused', why });
+    if (!LOCAL_DECIDED.includes(r.status)) { refuse(`status must be ${LOCAL_DECIDED.join(', ')}`); continue; }
+    if (typeof r.decided_by !== 'string' || !DECIDER_RE.test(r.decided_by)) { refuse('decided_by is a decider <kind>:<name>'); continue; }
+    if (!isIso(r.decided_at)) { refuse('decided_at must be an ISO 8601 timestamp'); continue; }
+    if (r.reason !== undefined && !isOneOf(REASONS, r.reason)) { refuse(`reason must be one of ${REASONS.join(', ')}`); continue; }
+    if (r.note !== undefined && (typeof r.note !== 'string' || r.note.length > NOTE_MAX)) { refuse(`note is a string of at most ${NOTE_MAX} characters`); continue; }
+    if (r.status === 'merged' && !(typeof r.merged_into === 'string' && r.merged_into)) { refuse('a merged record needs merged_into'); continue; }
+    if (r.snooze_until !== undefined && !(r.status === 'snoozed' && typeof r.snooze_until === 'string' && DATE_RE.test(r.snooze_until))) { refuse('snooze_until is a date YYYY-MM-DD on a snoozed record'); continue; }
+    const { snooze_until: _su, ...card } = r;
+    const c = checkRecord({ ...card, status: 'verified' });
+    if (!c.ok) { refuse(c.why); continue; }
+    const have = await getByFp(db, projectKey, c.fp);
+    if (have) {
+      out.push(have.status === r.status
+        ? { fp: c.fp, result: 'present', external_ref: have.ref, external_url: await links.inboxUrl(have.ref) }
+        : { fp: c.fp, result: 'conflict', external_ref: have.ref, current: have.status, why: `${have.ref} is ${have.status} in the inbox; the inbox is never overwritten` });
+      continue;
+    }
+    const at = deps.now().toISOString();
+    const n = await nextCounter(db, 'ref');
+    const ref = `DW-${n}`;
+    const runId = typeof r.provenance?.run_id === 'string' ? r.provenance.run_id : 'local';
+    const ev = evidenceRows(n, c.record.evidence, new Set(), { runId, headSha: undefined, at });
+    const types = [...new Set(ev.types)].sort().join(',');
+    const { evidence: _e, ...stored } = c.record;
+    try {
+      await db.exec(
+        `INSERT INTO proposals (id, ref, project_key, fp, status, lens, title, confidence, record_json, evidence_count, evidence_types,
+          first_run_id, last_run_id, first_seen, last_push_at, reopened, change_kind, reason, note, merged_into, decided_by, decided_at, via,
+          refs_at_status, types_at_status, snooze_until, decided_before_push)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'new', ?, ?, ?, ?, ?, 'local', ?, ?, ?, 1)`,
+        [n, ref, projectKey, c.fp, r.status, c.record.lens, c.record.title, c.record.confidence, JSON.stringify(stored), ev.rows.length, types,
+          runId, runId, at, at, sqlv(r.reason), sqlv(typeof r.note === 'string' && r.note.trim() ? r.note : undefined), sqlv(r.merged_into), r.decided_by, r.decided_at,
+          ev.rows.length, types, sqlv(r.snooze_until)],
+      );
+    } catch (e) {
+      if (!(e instanceof DuplicateKey)) throw e;
+      const now = await getByFp(db, projectKey, c.fp); // filed concurrently: answer as an existing fp
+      out.push({ fp: c.fp, result: now?.status === r.status ? 'present' : 'conflict', external_ref: now?.ref, current: now?.status });
+      continue;
+    }
+    await insertMany(db, 'evidence', EVIDENCE_COLS, ev.rows);
+    const row = (await db.query('SELECT * FROM proposals WHERE id = ?', [n]))[0];
+    await appendVerdict(db, toProposal(row));
+    out.push({ fp: c.fp, result: 'filed', external_ref: ref, external_url: await links.inboxUrl(ref) });
+  }
+  return out;
 }
 
 /**

@@ -509,7 +509,11 @@ export function ingestVerdicts(db, doc) {
   const note = fresh && summary.unknown
     ? `fresh store: ${summary.unknown} verdict(s) belong to cards this store never proposed (another machine, or a cleared ~/.dowser); they are not applied; pull the team memory first (dowser_memory_pull, then hydrate) and they come back in-sync`
     : undefined;
-  return { code: bad > 0 ? 1 : 0, out: store.clean({ verdicts: items, summary, cursor: typeof d.cursor === 'string' ? d.cursor : undefined, fresh_store: fresh && summary.unknown ? true : undefined, note, retried: retried.length ? retried : undefined, pending: pendingList(db), trust_events: trust.length ? trust : undefined }) ?? {} };
+  // C2: a returning runner's store does not hold the cards a teammate decided in Jira; name them, so the agent pulls
+  // exactly those (dowser_memory_pull with fps) and hydrates, and the next ingest finds them in-sync
+  const unknown = [...new Set(pendingRows(db).filter((r) => r.why === 'no local proposal with this fp').map((r) => r.fp))].sort();
+  return { code: bad > 0 ? 1 : 0, out: store.clean({ verdicts: items, summary, cursor: typeof d.cursor === 'string' ? d.cursor : undefined, fresh_store: fresh && summary.unknown ? true : undefined, note, retried: retried.length ? retried : undefined, pending: pendingList(db),
+    pull_fps: unknown.length ? unknown.slice(0, 50).join(',') : undefined, trust_events: trust.length ? trust : undefined }) ?? {} };
 }
 
 /**

@@ -13,8 +13,9 @@ export const PUSH_RESULTS = /** @type {const} */ (['created', 'updated', 'merged
 /** `forbidden` (additive to forge-mcp-2): signed in, but not allowed to see this inbox or do this in Jira. */
 export const ERROR_CODES = /** @type {const} */ (['bad-input', 'bad-cursor', 'unknown-project', 'unauthorized', 'forbidden', 'unavailable']);
 /** Where a verdict was made; stored on the verdict row, never sent to the skill. `mcp` = a delegate's
- * `dowser_verdicts_record` (core/delegate.mjs). */
-export const VIAS = /** @type {const} */ (['inbox', 'panel', 'rovo', 'mcp']);
+ * `dowser_verdicts_record` (core/delegate.mjs); `local` = a runner's local sheet, filed by `dowser_reflect_sync`
+ * (`decided_json`, core/reflect.mjs fileDecided). */
+export const VIAS = /** @type {const} */ (['inbox', 'panel', 'rovo', 'mcp', 'local']);
 /** Inbox ref format: `DW-<n>`, unique per installation. */
 export const REF_RE = /^DW-[1-9][0-9]*$/;
 /** Rule states as the skill keeps them (`offered` until a person decides). */

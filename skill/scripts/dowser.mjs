@@ -435,14 +435,19 @@ export const COMMANDS = {
   reflect: {
     subs: {
       export: {
-        help: '-> {project_key, rules_json, trust_json?, more?}: the dowser_reflect_sync arguments (rules in state `offered`, oldest ' +
-          'first, at most 50, and the per-slice trust with its newest 50 events; read-only; run `rules offer` first)',
-        run: (_a, ctx) => ({ out: reflectLib.exportOffers(ctx.open(), projectKey(ctx.root)) }),
+        help: '-> {project_key, rules_json, trust_json?, decided_json?, decided_more?, more?}: the dowser_reflect_sync arguments (rules in state `offered`, oldest ' +
+          'first, at most 50, and the per-slice trust with its newest 50 events; decided_json with share_decisions=on: the local rejects, ' +
+          'snoozes and merges of cards never pushed, at most 50, quotes withheld under quotes=omit, never an accept; read-only; run `rules offer` first)',
+        run(_a, ctx) {
+          const prefs = memory.readPrefs(ctx.root);
+          return { out: reflectLib.exportOffers(ctx.open(), projectKey(ctx.root), { shareDecisions: prefs.share_decisions === 'on', quotes: prefs.quotes === 'omit' ? 'omit' : 'send' }) };
+        },
       },
       ingest: {
         flags: { file: FILE_FLAG },
         help: 'apply a dowser_reflect_sync response: each rule Forge decided is a CAS offered -> accepted|declined (others skipped), ' +
-          'each outcome an append-only row -> {rules_applied, rules_skipped, outcomes_added, outcomes_seen}; idempotent',
+          'each outcome an append-only row, each decided answer marks the card filed (and links its inbox ref) -> {rules_applied, rules_skipped, ' +
+          'outcomes_added, outcomes_seen, decided?, decided_conflicts?}; idempotent',
         run: (a, ctx) => reflectLib.ingestReflect(ctx.open(), syncLib.readResponse(req(a, 'file'))),
       },
     },
@@ -450,7 +455,7 @@ export const COMMANDS = {
 
   prefs: {
     subs: {
-      get: { args: '[key ...]', help: '~/.dowser/user.json (mode dev|guided, verbosity short|full, quotes send|omit)', run: (a, ctx) => ({ out: memory.getPrefs(a._.slice(2), ctx.root) }) },
+      get: { args: '[key ...]', help: '~/.dowser/user.json (mode dev|guided, verbosity short|full, quotes send|omit, share_decisions on|off; off when absent)', run: (a, ctx) => ({ out: memory.getPrefs(a._.slice(2), ctx.root) }) },
       set: { args: 'key=value ...', help: 'set preferences in ~/.dowser/user.json', run: (a, ctx) => ({ out: memory.setPrefs(a._.slice(2), ctx.root) }) },
     },
   },
@@ -474,7 +479,7 @@ export const COMMANDS = {
   },
   'ingest-verdicts': {
     flags: { file: FILE_FLAG },
-    help: 'apply a dowser_verdicts_pull response (CAS, idempotent), keep cursor; an accepted verdict records issue_ref/issue_url',
+    help: 'apply a dowser_verdicts_pull response (CAS, idempotent), keep cursor; an accepted verdict records issue_ref/issue_url; pull_fps: the cards of verdicts this store never held (pull them with dowser_memory_pull fps, then hydrate)',
     run: (a, ctx) => syncLib.ingestVerdicts(ctx.open(), syncLib.readResponse(req(a, 'file'))),
   },
   delivery: {

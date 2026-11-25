@@ -72,7 +72,7 @@ const seqName = (projectKey) => `seq:${projectKey}`;
  * @param {ProposalRow} p  the row after the decision CAS (status, stamp, issue fields)
  * @returns {Promise<void>}
  */
-async function appendVerdict(db, p) {
+export async function appendVerdict(db, p) {
   if (!p.decided_at || !p.decided_by || !isOneOf(VERDICT_STATUSES, p.status)) return;
   const have = await db.query('SELECT seq FROM verdicts WHERE project_key = ? AND fp = ? AND decided_at = ?', [p.project_key, p.fp, p.decided_at]);
   if (have.length) return;

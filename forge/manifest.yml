@@ -87,6 +87,7 @@ modules:
       inputs:
         project_key: { title: Project key, type: string, required: true, description: The key Dowser derives from the repo origin. }
         after: { title: After, type: string, required: true, description: Send 0 for the first page, then the cursor the previous page returned. }
+        fps: { title: Fingerprints, type: string, required: false, description: Comma-separated list of at most 50 fingerprints. Returns exactly those decided items and no rules. Omit it to page the whole memory. }
     - key: dowser_work_list
       name: List accepted work
       function: mcp
@@ -139,6 +140,7 @@ modules:
         rules_json: { title: Rules, type: string, required: false, description: JSON array of at most 50 offered rules with id and lens and text and offered_at and optional titles and kind (exclude or later or focus) and until (a YYYY-MM-DD date on a later rule only). Send an empty array to only read. }
         trust_json: { title: Trust, type: string, required: false, description: JSON object with the skill's per-slice trust levels and their newest 50 events, as reflect export prints it. Omit it when absent. }
         deliveries_json: { title: Deliveries, type: string, required: false, description: "JSON array of at most 500 {fp, state: present|partly|resolved, found, total, checked_at, commits?}: the skill's re-check of accepted cards. Omit it when absent." }
+        decided_json: { title: Decided, type: string, required: false, description: "JSON array of at most 50 records the runner rejected, snoozed or merged locally before they were pushed, each with its decision. Filed as decided items; an fp the inbox holds is answered present or conflict and never overwritten. Omit it when absent." }
         outcomes_since: { title: Outcomes since, type: string, required: false, description: ISO time of the newest outcome the skill holds. Returns the oldest 200 outcomes at or after it and outcomes_more when more follow. Omit it for the newest 200. }
     - key: dowser_direction_get
       name: Get lens direction

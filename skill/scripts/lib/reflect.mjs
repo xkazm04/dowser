@@ -13,6 +13,7 @@ import { DECIDER_RE, DowserError, isOneOf } from './model.mjs';
 import { clean, now, tx } from './store.mjs';
 import { trustReport } from './trust.mjs';
 import { knownWorkAll, ruleMatch } from './rulebook.mjs';
+import { proposalRecord, withheldQuotes } from './sync.mjs';
 
 /** @typedef {import('./store.mjs').Db} Db @typedef {import('./store.mjs').Row} Row */
 
@@ -24,6 +25,8 @@ export const RULES_MAX = 50;
 export const TITLES_MAX = 10;
 /** The newest trust events `trust_json` carries (forge/src/core/types.mjs TRUST_EVENTS_MAX). */
 export const TRUST_EVENTS_MAX = 50;
+/** At most this many locally decided records per `dowser_reflect_sync` call (`decided_json`, C2). */
+export const DECIDED_MAX = 50;
 /** The decider kind for a Forge decision whose `decided_by` carries no `<kind>:` of its own. */
 const FORGE_KIND = 'forge';
 
@@ -52,11 +55,17 @@ function decider(v) {
  * every field but `more`. `outcomes_since` is the newest `recorded_at` this store holds (absent before the first
  * outcome): Forge then pages forward from it, so more than one page of outcomes between syncs is never lost.
  * `deliveries_json` is the newest code re-check (`delivery`) of each accepted card the inbox knows, absent when none.
+ * `decided_json` (only with `shareDecisions`, the runner's `share_decisions=on`; C2): the cards a person decided on
+ * this machine (rejected, snoozed, merged by `human:`) that never reached the inbox (no external_ref) and were not
+ * filed yet, as records with their decision, oldest decision first, at most DECIDED_MAX (`decided_more: true` when
+ * more wait). `quotes: 'omit'` withholds their quotes as outbox does. An offline accept is never sent: acceptance
+ * creates a Jira issue, which is the inbox's act.
  * @param {Db} db
  * @param {string} projectKey
+ * @param {{shareDecisions?: boolean, quotes?: 'send' | 'omit'}} [o]
  * @returns {Row}
  */
-export function exportOffers(db, projectKey) {
+export function exportOffers(db, projectKey, { shareDecisions = false, quotes } = {}) {
   const rows = /** @type {Row[]} */ (db.prepare("SELECT * FROM rules WHERE state = 'offered' ORDER BY offered_at, id LIMIT ?").all(RULES_MAX + 1));
   const more = rows.length > RULES_MAX;
   const offers = rows.slice(0, RULES_MAX).map((r) => {
@@ -83,8 +92,25 @@ export function exportOffers(db, projectKey) {
      ORDER BY d.id DESC LIMIT ${DELIVERIES_MAX}`,
   ).all()).map((d) => clean({ fp: d.fp, state: d.state, found: Number(d.found), total: Number(d.total),
     commits: d.commits_json ? JSON.parse(String(d.commits_json)).length : undefined, checked_at: d.checked_at }));
+  /** @type {Row[]} */
+  let decided = [];
+  let decidedMore = false;
+  if (shareDecisions) {
+    const fps = /** @type {Row[]} */ (db.prepare(
+      `SELECT p.fp FROM proposals p WHERE p.status IN ('rejected', 'snoozed', 'merged') AND p.external_ref IS NULL AND p.decided_by LIKE 'human:%'
+         AND NOT EXISTS (SELECT 1 FROM sync_state s WHERE s.key = 'filed:' || p.fp) ORDER BY p.decided_at, p.fp LIMIT ?`,
+    ).all(DECIDED_MAX + 1)).map((r) => String(r.fp));
+    decidedMore = fps.length > DECIDED_MAX;
+    decided = fps.slice(0, DECIDED_MAX).map((fp) => {
+      const rec = proposalRecord(db, fp);
+      const until = /** @type {Row | undefined} */ (db.prepare('SELECT snooze_until FROM proposals WHERE fp = ?').get(fp))?.snooze_until;
+      const out = until ? { ...rec, snooze_until: until } : rec;
+      return quotes === 'omit' ? withheldQuotes(out) : out;
+    });
+  }
   return /** @type {Row} */ (clean({
     project_key: projectKey, rules_json: JSON.stringify(offers),
+    decided_json: decided.length ? JSON.stringify(decided) : undefined, decided_more: decidedMore ? true : undefined,
     trust_json: trust.slices.length || trust.events.length || trust.known_work ? JSON.stringify(trust) : undefined,
     outcomes_since: typeof newest === 'string' && newest ? newest : undefined,
     deliveries_json: deliveries.length ? JSON.stringify(deliveries) : undefined,
@@ -178,12 +204,41 @@ export function ingestReflect(db, doc) {
     if (r.outcome === 'added') outcomesAdded++;
     else if (r.outcome === 'invalid') invalid.push({ kind: 'outcome', index: i, why: r.why });
   }
+  // C2: what the inbox did with the decided records sent (`decided_json`): filed (a new decided item), present (the
+  // inbox already held it so) or conflict (it holds that fp otherwise, e.g. open: the inbox is never overwritten).
+  // Each is marked filed here so it is sent once; filed/present link the card to its inbox ref.
+  /** @type {Record<string, number>} */
+  const decided = {};
+  /** @type {Row[]} */
+  const conflicts = [];
+  for (const [i, raw] of (Array.isArray(doc.decided) ? doc.decided : []).entries()) {
+    if (!isObj(raw) || !str(raw.fp) || !['filed', 'present', 'conflict', 'refused'].includes(String(raw.result))) {
+      invalid.push({ kind: 'decided', index: i, why: 'a decided answer needs fp and result filed|present|conflict|refused' });
+      continue;
+    }
+    const fp = String(raw.fp);
+    const result = String(raw.result);
+    tx(db, () => {
+      if ((result === 'filed' || result === 'present') && str(raw.external_ref)) {
+        db.prepare(`UPDATE proposals SET external_ref = ?, external_url = COALESCE(?, external_url) WHERE fp = ? AND external_ref IS NULL
+          AND NOT EXISTS (SELECT 1 FROM proposals o WHERE o.external_ref = ?)`).run(String(raw.external_ref), str(raw.external_url) ? String(raw.external_url) : null, fp, String(raw.external_ref));
+      }
+      // a refused record is not marked: fixed, it goes again
+      if (result !== 'refused') {
+        db.prepare('INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
+          .run(`filed:${fp}`, JSON.stringify(clean({ result, external_ref: str(raw.external_ref) ? raw.external_ref : undefined, current: raw.current, at: now() })));
+      }
+    });
+    decided[result] = (decided[result] ?? 0) + 1;
+    if (result === 'conflict' || result === 'refused') conflicts.push(/** @type {Row} */ (clean({ fp, result, current: raw.current, why: raw.why })));
+  }
   return {
     code: invalid.length ? 1 : 0,
     out: /** @type {Row} */ (clean({
       rules_applied: rulesApplied, rules_skipped: rulesSkipped, outcomes_added: outcomesAdded, outcomes_seen: doc.outcomes.length,
       invalid: invalid.length ? invalid : undefined,
       outcomes_more: doc.outcomes_more === true ? true : undefined,
+      decided: Object.keys(decided).length ? decided : undefined, decided_conflicts: conflicts.length ? conflicts : undefined,
     })),
   };
 }
