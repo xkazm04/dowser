@@ -92,7 +92,7 @@ modules:
       name: List accepted work
       function: mcp
       actionVerb: GET
-      description: The inbox's accepted items, oldest decision first, with their Jira issue and latest work status. queue open leaves out what Jira reports delivered or abandoned. queue questions lists instead the asks (a reviewer's question about a doubted card, with its falsifier) no report has answered.
+      description: Accepted items, oldest decision first, with their Jira issue and work status. queue open omits what Jira reports delivered or abandoned; queue questions lists unanswered asks (a reviewer's doubt with its falsifier).
       inputs:
         project_key: { title: Project key, type: string, required: true, description: The key Dowser derives from the repo origin. }
         queue: { title: Queue, type: string, required: true, description: open for work not yet delivered, all, or questions for asks to answer. }
