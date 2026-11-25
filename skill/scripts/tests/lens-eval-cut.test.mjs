@@ -118,3 +118,10 @@ test('--rescore reproduces a capture\'s row exactly at $0, and --per-run 2 gives
     assert.notDeepEqual(two.row.reserve_hits, row.reserve_hits);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('fixture v5: every in-scope seeded item carries an expected_impact from its pack\'s Impact table (1-10)', () => {
+  assert.equal(expected.fixture_version, 5);
+  const seeded = expected.items.filter((/** @type {any} */ i) => !i.decoy && !i.excluded_by_direction);
+  for (const i of seeded) assert.ok(Number.isInteger(i.expected_impact) && i.expected_impact >= 1 && i.expected_impact <= 10, i.id);
+  assert.ok(!expected.items.some((/** @type {any} */ i) => (i.decoy || i.excluded_by_direction) && i.expected_impact !== undefined), 'decoys and excluded items carry none');
+});

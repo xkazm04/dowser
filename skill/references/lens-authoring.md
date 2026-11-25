@@ -188,7 +188,7 @@ number and not an impression.
   `fixture_version` 2 lack the budget signals and were measured on an easier fixture; compare
   a pack only with rows of the same `fixture_version`. Version 4 (2026-11-05) writes the gather commands' blind spots into the fixture: a camelCase live key and an
   UPPER_SNAKE test key, template-literal SQL, a dev-only advisory in a nested lockfile, and a stale example in a
-  root `openapi.yaml`.
+  root `openapi.yaml`. Version 5 (2026-11-25) adds `expected_impact` to every in-scope seeded item (the value its pack's Impact table gives the planted evidence), read by `impact_err`.
 - **What the fixture does not prove.** The fixture tests the pack's mechanics on findings its
   author planted. Precision that matters is measured on a real repository: hand-verify a
   sample of 10 cards (or all, if fewer) and count the true ones.
