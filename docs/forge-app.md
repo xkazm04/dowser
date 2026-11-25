@@ -309,7 +309,8 @@ first-run screen (resolver `sample.load`) files a real Dowser scan of Dowser's o
 
   It reads the newest done run (or `--run <id>`) through the skill's own modules, checks every card and area as
   the Forge push would, and writes a deterministic file. `--repo-only` keeps only repository evidence (code, doc,
-  git) and drops a card left with none: the sample is public, and a dogfood world's tickets and pages link to a site
+  git) and drops a card left with none, or whose own text still names a removed ticket or page (its case rests on a
+  source the sample no longer shows): the sample is public, and a dogfood world's tickets and pages link to a site
   nobody else can open. Commit it and deploy.
 
 ### Setup checklist (`setup.status`)
