@@ -724,6 +724,12 @@ export function resurfaces(status, then, now) {
 }
 
 /**
+ * Overrules (distinct cards a person kept although an accepted rule held them) that list the rule for retirement:
+ * the skill's `rules offer` lists it under `retire` and Forge's Learning tab lists it first. A person retires it.
+ */
+export const RETIRE_OVERRULES = 2;
+
+/**
  * The rule that holds a card back at propose (tiger triage-memory C3: a team's no binds in the store, not only in
  * the prompt), or undefined. A predicate holds a card of its lens when EVERY one of its tokens is among the card's
  * topic tokens: an accepted rule `{opportunity, [telemetry]}` holds `telemetry-opt-in-banner`, a direction exclude

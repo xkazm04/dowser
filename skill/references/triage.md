@@ -196,7 +196,8 @@ rule drops out of both on its date.
 - A named `keep` on a held row is an **overrule**: one append-only `rule_events` row, and the card
   goes out with the next outbox. A rule overruled on two different cards is listed under `retire`
   by `rules offer`. Only a person retires it: `rules retire <id> --by human:<name>` (a compare-and-
-  set accepted -> retired); a retirement in Forge reaches the store through `reflect ingest`. A
+  set accepted -> retired); a retirement in Forge reaches the store through `reflect ingest`, and a
+  local one reaches the inbox through `reflect export` (`retired_json`, the same compare-and-set there). A
   retired rule holds nothing and leaves `context`.
 - `run finish` counts what the rules held per lens (`held: {n, by: [{id, n, about}]}`).
 - When the runner asks which rules Dowser follows, run `rules list` (add `--lens <id>` for one

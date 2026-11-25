@@ -11,7 +11,7 @@ import { linksOf } from './edges.mjs';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DECIDER_RE, DELEGATE_KIND, DowserError, EVIDENCE_ROLES, LENSES, QUOTED_TYPES, STATUSES, heldBy, isOneOf } from './model.mjs';
+import { DECIDER_RE, DELEGATE_KIND, DowserError, EVIDENCE_ROLES, LENSES, QUOTED_TYPES, RETIRE_OVERRULES, STATUSES, heldBy, isOneOf } from './model.mjs';
 import { matchAnchors, ruleMatch } from './rulebook.mjs';
 import { dowserHome, isInside } from './paths.mjs';
 import { endOf, outcomeCounts, outcomeNotes, outcomesOf } from './reflect.mjs';
@@ -469,8 +469,8 @@ function ruleOut(r) {
   return /** @type {Row} */ (clean({ ...rest, cluster: cluster_json ? JSON.parse(cluster_json) : undefined, match: match_json ? JSON.parse(match_json) : undefined }));
 }
 
-/** Overrules (distinct cards a person kept although the rule held them) that list an accepted rule for retirement. */
-export const RETIRE_OVERRULES = 2;
+/** Overrules that list an accepted rule for retirement (model.mjs, shared with Forge's Learning tab). */
+export { RETIRE_OVERRULES };
 
 /**
  * The accepted rules people keep overruling: at least RETIRE_OVERRULES distinct cards kept over the rule's hold.

@@ -441,9 +441,10 @@ export const COMMANDS = {
   reflect: {
     subs: {
       export: {
-        help: '-> {project_key, rules_json, trust_json?, decided_json?, decided_more?, more?}: the dowser_reflect_sync arguments (rules in state `offered`, oldest ' +
+        help: '-> {project_key, rules_json, trust_json?, decided_json?, decided_more?, retired_json?, more?}: the dowser_reflect_sync arguments (rules in state `offered`, oldest ' +
           'first, at most 50, and the per-slice trust with its newest 50 events; decided_json with share_decisions=on: the local rejects, ' +
-          'snoozes and merges of cards never pushed, at most 50, quotes withheld under quotes=omit, never an accept; read-only; run `rules offer` first)',
+          'snoozes and merges of cards never pushed, at most 50, quotes withheld under quotes=omit, never an accept; retired_json: the rules a ' +
+          'human retired here that Forge has not answered; read-only; run `rules offer` first)',
         run(_a, ctx) {
           const prefs = memory.readPrefs(ctx.root);
           return { out: reflectLib.exportOffers(ctx.open(), projectKey(ctx.root), { shareDecisions: prefs.share_decisions === 'on', quotes: prefs.quotes === 'omit' ? 'omit' : 'send' }) };
@@ -453,7 +454,7 @@ export const COMMANDS = {
         flags: { file: FILE_FLAG },
         help: 'apply a dowser_reflect_sync response: each rule Forge decided is a CAS offered -> accepted|declined (others skipped), ' +
           'each outcome an append-only row, each decided answer marks the card filed (and links its inbox ref) -> {rules_applied, rules_skipped, ' +
-          'outcomes_added, outcomes_seen, decided?, decided_conflicts?}; idempotent',
+          'outcomes_added, outcomes_seen, decided?, decided_conflicts?, retired?, retired_conflicts?}; each answered retirement is marked sent; idempotent',
         run: (a, ctx) => reflectLib.ingestReflect(ctx.open(), syncLib.readResponse(req(a, 'file'))),
       },
     },
