@@ -3,7 +3,7 @@
 // candidate line into a running run, with the resurfacing rule), move (the compare-and-set status move), and the
 // snooze date helpers (untilProblem, wakeSnoozed, withSnoozeUntil). Imports store-core.mjs, never runs.mjs.
 import {
-  DECIDER_RE, DowserError, MoveRefused, STATUSES,
+  DECIDER_RE, DowserError, MoveRefused, QUOTED_TYPES, STATUSES,
   canMove, deciderAllowed, decisionProblem, heldBy, isOneOf, resurfaces, validateCandidate,
 } from './model.mjs';
 import { nearHeld, predicatesFor, tallyKnown } from './rulebook.mjs';
@@ -216,6 +216,9 @@ export { resurfaces } from './model.mjs';
  *    still taken, with `warning: 'no-predicted-verdict'` on its result; a re-propose without one keeps the judge's
  *    verdict an earlier line of the same fp recorded (only a store-derived `:memory` prediction is recomputed); with
  *    no judge verdict and no precedent the card carries no prediction (absent, never a store-made `defer`).
+ *  - each code/doc row should carry the judge's own `role` (references/cards.md "Done roles"); a row without one takes
+ *    the pack default and is counted as `roles_defaulted: n` on the result. A count, never a refusal, so an older line
+ *    re-proposed without roles still lands.
  *  - a `category` the lens may not set (product -> technical, predict.mjs categoryOf) is stored as the lens default
  *    and reported as `clamped: {category: {asked, stored}}` on the result.
  * Card text is refreshed only while the item is a `candidate` (a verified/pushed card is what a person saw).
@@ -269,9 +272,12 @@ export function propose(db, runId, input, { kinds, versions, roles }) {
   const judged = c.predicted_verdict === undefined
     ? /** @type {Row | undefined} */ (db.prepare("SELECT predicted_verdict, predicted_why, predicted_by FROM proposals WHERE fp = ? AND predicted_verdict IS NOT NULL AND predicted_by NOT LIKE '%:memory'").get(fp))
     : undefined;
+  /** code/doc rows of this line that carried no role of their own (the pack default, or none, applies to them) */
+  let defaulted = 0;
   /** @param {ProposeResult} r @returns {ProposeResult} */
   const flag = (r) => {
-    const w = c.predicted_verdict === undefined ? { ...r, warning: /** @type {const} */ ('no-predicted-verdict') } : r;
+    const w0 = c.predicted_verdict === undefined ? { ...r, warning: /** @type {const} */ ('no-predicted-verdict') } : r;
+    const w = defaulted > 0 && !String(w0.result).startsWith('invalid:') ? { ...w0, roles_defaulted: defaulted } : w0;
     // an asked category the lens may not have is reported on every line that carried it, invalid ones excepted
     return s.clamped && !String(w.result).startsWith('invalid:') ? { ...w, clamped: { category: s.clamped } } : w;
   };
@@ -309,6 +315,7 @@ export function propose(db, runId, input, { kinds, versions, roles }) {
           asserted.set(id, { type: e.type, key: k.key, ref: e.ref.trim(), quote_failed: true });
           continue;
         }
+        if (e.role === undefined && isOneOf(QUOTED_TYPES, e.type)) defaulted++;
         const role = e.role ?? roles?.[c.lens]?.[e.type];
         asserted.set(id, clean({ type: e.type, key: k.key, ref: e.ref.trim(), line: k.line, role, role_by: role === undefined ? undefined : e.role !== undefined ? 'judge' : 'pack' }) ?? {});
         if (known.has(id)) continue;

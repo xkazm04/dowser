@@ -1,0 +1,53 @@
+{
+ "head": "9b6061488a1d4cc69bbf1e263df75a3de945bd3e",
+ "accepted": 29,
+ "rows": {
+  "judge": 127,
+  "pack": 0,
+  "change": 37,
+  "keep": 90
+ },
+ "checked": 22,
+ "states": {
+  "present": 3,
+  "keep-lost": 12,
+  "resolved": 16,
+  "partly": 3
+ },
+ "legacy_states": {
+  "partly": 23,
+  "resolved": 3,
+  "present": 3
+ },
+ "keep_only": 7,
+ "disagree": 15
+}
+b3b6b8b8446b3a41 | opportunity | partly | -> | present | 1/1 | keep_lost 1 | Bring back rule offers the runner left unanswered
+6a711c4ce984ed88 | ux-friction | partly | -> | resolved | 0/1 | keep_lost 2 | Keep Settings usable when Jira cannot list projects, so Acce
+f98309818f156248 | ux-friction | resolved | -> | resolved | 0/1 | keep_lost 1 | Say when the merge candidates failed to load instead of "No 
+59591402efad13b5 | ux-friction | partly | -> | resolved | 0/1 |  | Let people decide a linked proposal even when it is past the
+beafed52707405bc | ux-friction | partly | -> | resolved | 0/2 |  | Let a failed triage history load be retried without reloadin
+c9bfdc8c93e0a203 | ux-friction | resolved | -> | resolved | 0/1 | keep_lost 2 | Stop telling people a Dowser issue "did not come from Dowser
+163f1a7658426de9 | doc-drift | partly | -> | resolved | 0/4 |  | Worked example cards in every lens pack lack the worth the s
+65f71fa9e44c9cb5 | doc-drift | partly | -> | partly | 1/2 |  | Guided summary credits a 9-in-10 track record that pre-sorti
+192fdfec1bc61be0 | doc-drift | partly | -> | resolved | 0/2 | keep_lost 4 | Data model and triage guide miss the second reason a card is
+5186fb02969ff7b2 | doc-drift | partly | -> | resolved | 0/1 |  | Session start page still says the hardening campaign is unde
+1663ff559cd03772 | doc-drift | partly | -> | resolved | 0/1 | keep_lost 1 | Command help leaves out the interrupted-scan notice a new ru
+41d6f6a05acab3f8 | doc-drift | partly | -> | partly | 1/2 |  | Security policy omits that the team's lens direction stays i
+4f5607508f8de3e1 | doc-drift | partly | -> | resolved | 0/3 | keep_lost 1 | Jira assistant ranks proposals by its own rule and ignores t
+404f2b3aed7b0477 | doc-drift | partly | -> | resolved | 0/2 | keep_lost 1 | Exit code reference says only one command can partly succeed
+e84f30ffe051afde | doc-drift | partly | -> | resolved | 0/1 | keep_lost 3 | Lens measuring guide misreads budget recall now that reserve
+6c26c8815a121987 | doc-drift | present | -> | present | 2/2 |  | Getting-started guide says you decide all 16 top proposals, 
+c9c6d5acbc76406d | doc-drift | partly | -> | present | 1/1 | keep_lost 1 | Scan procedure promises known items the context pack never r
+cd4a8d8606b854c5 | doc-drift | partly | -> | resolved | 0/3 |  | Near-duplicate check is documented as matching any shared fi
+def97e5da413d3d0 | doc-drift | partly | -> | resolved | 0/1 |  | Session start page lists two shipped fixes as open follow-up
+04fbbc5881e41adb | ux-friction | partly | -> | partly | 1/2 |  | Stop saying every proposal is decided when only a filtered v
+137ec244cc591c32 | opportunity | resolved | -> | resolved | 0/1 | keep_lost 3 | Measure a lens pack on the cards it actually ranks, not on i
+b8f0af8d0926bb5d | opportunity | partly | -> | resolved | 0/2 | keep_lost 1 | Let the Jira inbox refuse a proposal whose kind its lens doe
+0abc6bdd204b318b | opportunity | keep-only | keep_lost 1 | Knowledge-concentration warning on every proposal, measured 
+3fc3baf82f785c57 | opportunity | keep-only | keep_lost 2 | Open the inbox filtered to an area and lens straight from th
+d18d1a8c83f6c0a0 | security-cra | keep-only | keep_lost 3 | A way for installed copies to receive security fixes
+7f1f964ec079d419 | security-cra | keep-only |  | A bill of materials for each release of the skill and the Ji
+fd6f00f20e453e87 | security-cra | keep-only | keep_lost 1 | Turn on the private vulnerability report channel the securit
+20aa2a696a805192 | security-cra | keep-only | keep_lost 1 | Publish the bill of materials with each release, starting wi
+68092f37f964ef89 | doc-drift | keep-only |  | Triage guide says each rule offer is shown once, but unanswe

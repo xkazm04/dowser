@@ -62,7 +62,10 @@ test('propose asserts the pack default, keeps a judge override, and a re-propose
   const db = openStore(join(home, 'dowser.db'));
   try {
     const run = String(runStart(db, { mode: 'full' }).id);
-    const fp = String(propose(db, run, docDrift(), { kinds: KINDS, roles: ROLES }).fp);
+    const first = propose(db, run, docDrift(), { kinds: KINDS, roles: ROLES });
+    assert.equal(first.roles_defaulted, 2, 'both rows left their role to the pack: counted, not refused');
+    assert.equal(first.result, 'created');
+    const fp = String(first.fp);
     const asserted = JSON.parse(String(/** @type {any} */ (db.prepare('SELECT asserted_json FROM proposals WHERE fp = ?').get(fp)).asserted_json));
     assert.deepEqual(asserted.map((/** @type {any} */ a) => [a.type, a.role, a.role_by]), [['doc', 'change', 'pack'], ['code', 'keep', 'pack']]);
     // the doc is right and the code wrong: the judge flips both rows on a re-propose of the same fp
@@ -72,6 +75,10 @@ test('propose asserts the pack default, keeps a judge override, and a re-propose
     ] });
     const again = propose(db, run, flipped, { kinds: KINDS, roles: ROLES });
     assert.deepEqual([again.fp, again.result], [fp, 'duplicate'], 'same evidence keys: no new row');
+    assert.equal('roles_defaulted' in again, false, 'every row carries a role of its own: nothing defaulted');
+    const half = propose(db, run, docDrift({ evidence: [flipped.evidence[0], { type: 'code', ref: 'src/config.js:1', quote: 'export const MAX_CART = 20;' }] }), { kinds: KINDS, roles: ROLES });
+    assert.equal(half.roles_defaulted, 1, 'only the row without a role counts');
+    propose(db, run, flipped, { kinds: KINDS, roles: ROLES });
     assert.deepEqual([...rolesOfCard(db, fp).values()], ['keep', 'change']);
     assert.equal(/** @type {any} */ (db.prepare('SELECT COUNT(*) AS n FROM evidence WHERE fp = ?').get(fp)).n, 2, 'evidence stays append-only');
     // the pushed record carries the roles on its evidence
