@@ -70,6 +70,7 @@ export function Decide({ card, snoozing, error, actions, sticky = false }) {
           <Button onClick={() => actions.merge(card)} aria-keyshortcuts="m">Merge <Kbd>m</Kbd></Button>
           <Button onClick={() => actions.reject(card)} aria-keyshortcuts="r">Reject <Kbd>r</Kbd></Button>
           <Button onClick={() => actions.snooze(card)} aria-keyshortcuts="s">Snooze <Kbd>s</Kbd></Button>
+          {actions.ask && <Button appearance="subtle" onClick={() => actions.ask(card)} aria-keyshortcuts="q">Ask for proof <Kbd>q</Kbd></Button>}
           <span className="dwr-spacer" />
           <span className="dwr-decide__hint"><Kbd>j</Kbd><Kbd>k</Kbd> move <Kbd>x</Kbd> check</span>
         </div>

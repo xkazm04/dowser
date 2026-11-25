@@ -3,16 +3,16 @@
 import React from 'react';
 import { Button, Dialog } from '../../components/ui.jsx';
 import { CardDialog } from '../../components/CardDialog.jsx';
-import { AcceptDialog, MergeDialog, RejectDialog } from './dialogs.jsx';
+import { AcceptDialog, AskDialog, MergeDialog, RejectDialog } from './dialogs.jsx';
 import { safeHref } from '../../safeHref.js';
 import { REASONS } from '../../components/labels.js';
 
 /**
  * @param {{dialog: {kind: string, refs: string[]} | null, dialogCards: any[], flat: any[], decided: Set<string>, closeDialog: () => void,
  *   fail: (refs: string[], message: string) => void, leave: (cards: any[], to: string) => void,
- *   deferReject: (cards: any[], decision: any) => void, cw: any}} props
+ *   deferReject: (cards: any[], decision: any) => void, deferAsk: (card: any, question: string) => void, cw: any}} props
  */
-export function InboxDialogs({ dialog, dialogCards, flat, decided, closeDialog, fail, leave, deferReject, cw }) {
+export function InboxDialogs({ dialog, dialogCards, flat, decided, closeDialog, fail, leave, deferReject, deferAsk, cw }) {
   // The call's answer holds the card's new status; the counts need the one it left, which is the listed card's.
   const left = (c) => ({ ...c, status: dialogCards[0].status });
   return (
@@ -39,6 +39,9 @@ export function InboxDialogs({ dialog, dialogCards, flat, decided, closeDialog, 
           }}
         />
       )}
+      {dialog?.kind === 'ask' && dialogCards[0] && (
+        <AskDialog card={dialogCards[0]} onClose={closeDialog} onSubmit={(question) => { closeDialog(); deferAsk(dialogCards[0], question); }} />
+      )}
       {dialog?.kind === 'reject' && dialogCards.length > 0 && (
         <RejectDialog
           cards={dialogCards} onClose={closeDialog}
@@ -55,7 +58,8 @@ const KEYS = [
   ['a', 'Accept; then Ctrl+Enter creates the issue'],
   ['r', `Reject (all checked, when some are checked); 1 to ${REASONS.length} picks the reason, Ctrl+Enter confirms`],
   ['s', 'Snooze, with an optional note and Until date; Enter or Ctrl+Enter confirms (all checked, when some are checked: one date, no note)'],
-  ['m', 'Merge'],
+  ['m', 'Merge; in the Merge dialog 1 to 3 merge into a look-alike Jira issue'],
+  ['q', 'Ask for proof: snooze it as a question a connected coding agent answers; Ctrl+Enter sends'],
   ['u', 'Undo the last snooze or reject while its notice is showing'],
   ['?', 'Show this help'],
 ];

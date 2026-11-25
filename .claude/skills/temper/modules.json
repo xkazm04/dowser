@@ -41,7 +41,7 @@
       "coverage": [
         "^route:(inbox|dowser-evidence|dowser-doc-impact|dowser-doc-banner)$",
         "^(resolver|fail):(inbox|proposal|verdict|panel|byline|sample|setup)\\.",
-        "^fixture:(area|calls|delay|empty|fail|failonce|lens|merged|mode|nocomment|nomcp|page|project|ref|revised|sample|slow)$"
+        "^fixture:(answered|area|calls|delay|empty|fail|failonce|lens|merged|mode|nocomment|nomcp|page|project|ref|revised|sample|slow)$"
       ]
     },
     "insights-ui": {

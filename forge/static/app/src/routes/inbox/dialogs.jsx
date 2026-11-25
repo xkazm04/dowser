@@ -7,7 +7,7 @@ import { call } from '../../api.js';
 import { allPages } from './triage.js';
 import { COMMIT_MS } from '../../components/useCommitWindow.js';
 import { Button, Dialog, SectionMessage, Spinner } from '../../components/ui.jsx';
-import { DW_REF_RE, JIRA_KEY_RE, REASONS, issuePreview, plural } from '../../components/labels.js';
+import { DW_REF_RE, JIRA_KEY_RE, REASONS, evaluationLines, issuePreview, plural } from '../../components/labels.js';
 import { Markdown } from '../../components/Markdown.jsx';
 import { Artifact } from '../../components/Artifact.jsx';
 import { safeHref } from '../../safeHref.js';
@@ -343,6 +343,37 @@ export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed
       </div>
       {busy && <FocusedLine role="status"><Spinner label="Working" /> Merging {card.ref} into {into}. It cannot be cancelled now.</FocusedLine>}
       {error && <FocusedLine role="alert"><SectionMessage appearance="error"><p>{error}</p></SectionMessage></FocusedLine>}
+    </Dialog>
+  );
+}
+
+/**
+ * Ask for proof (L1): snooze one card as a question a coding agent connected over MCP answers in the repository. The
+ * question starts from the card's own "Falsified if" line, so the check is the one that would change the verdict. The
+ * inbox sends it after the undo window, like a snooze.
+ * @param {{card: any, onClose: () => void, onSubmit: (question: string) => void}} props
+ */
+export function AskDialog({ card, onClose, onSubmit }) {
+  const falsifier = evaluationLines(card.body).falsified;
+  const [question, setQuestion] = useState(falsifier ? `Check whether ${falsifier.replace(/[.\s]+$/, '')}.` : '');
+  const q = question.trim();
+  return (
+    <Dialog
+      title={`Ask for proof on ${card.ref}`}
+      onClose={onClose}
+      footer={<>
+        <Button appearance="subtle" onClick={onClose}>Cancel</Button>
+        <Button appearance="primary" onClick={() => onSubmit(q)} disabled={!q}>Ask and snooze</Button>
+      </>}
+    >
+      <div className="dw-field">
+        <label htmlFor="dw-ask-q">What should a coding agent check?</label>
+        <textarea id="dw-ask-q" className="dw-textarea" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} autoFocus aria-describedby="dw-ask-help" />
+        <span id="dw-ask-help" className="dw-subtlest">
+          {falsifier ? 'Filled in from what the scan said would change this verdict. ' : ''}
+          The card is snoozed until an agent answers with dowser_work_report; the answer reopens it here, marked as the agent&rsquo;s word unless it pushed evidence.
+        </span>
+      </div>
     </Dialog>
   );
 }

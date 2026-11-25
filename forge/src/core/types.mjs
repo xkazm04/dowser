@@ -86,7 +86,7 @@ export const RECORD_MAX = 50;
  * @typedef {{results: PushResultRow[]}} PushOutput
  * @typedef {{project_key: string, cursor?: string}} PullInput
  * @typedef {{fp: string, status: VerdictStatus, reason?: string, note?: string, merged_into?: string, decided_by: string,
- *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string}} Verdict
+ *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string, ask?: string}} Verdict
  *   `snooze_until` (YYYY-MM-DD) only on a snoozed verdict decided with a date: the day it comes back.
  * @typedef {Verdict & {decided_by_name?: string}} HistoryRow  a Verdict as the Custom UI reads it (never sent to the skill)
  * @typedef {{verdicts: Verdict[], cursor: string}} PullOutput
@@ -138,13 +138,15 @@ export const RECORD_MAX = 50;
  * The card the Custom UI renders: the proposal record plus inbox state.
  * @typedef {{type: string, ref: string, url?: string, quote?: string, link?: string, new?: true}} CardEvidence
  *   `new` marks an item the card's `delta` counts (added since the decision, or by the push that grew it); omitted otherwise.
- * @typedef {{status: 'rejected' | 'snoozed', reason?: string, note?: string, decided_by: string, decided_at: string, snooze_until?: string}} CardDecision
+ * @typedef {{status: 'rejected' | 'snoozed', reason?: string, note?: string, decided_by: string, decided_at: string, snooze_until?: string, ask?: string}} CardDecision
  *   the decision a reopened card had, as its row still holds it (a reason means rejected, else snoozed)
- * @typedef {{since: 'decision' | 'previous-push', new_evidence: number, decision?: CardDecision}} CardDelta
+ * @typedef {{status: 'done' | 'blocked', note: string, at: string, url?: string}} CardAnswer  a coding agent's answer to an ask
+ *   (`done` = checked, `blocked` = cannot be checked locally): the agent's word; evidence it pushed counts in new_evidence
+ * @typedef {{since: 'decision' | 'previous-push', new_evidence: number, decision?: CardDecision, answer?: CardAnswer}} CardDelta
  *   why an open card is back: `since: 'decision'` on a reopened card (`new_evidence` may be 0: a dated snooze back on its
  *   day), `since: 'previous-push'` on a card whose evidence grew (no `decision`). Absent on a new or decided card.
  * @typedef {ProposalRecord & {ref: string, status: InboxStatus, project_key: string, evidence: CardEvidence[],
- *   reopened?: boolean, change?: 'new' | 'grew' | 'reopened', delta?: CardDelta, issue_ref?: string, issue_url?: string, snooze_until?: string, first_seen: string, last_push_at: string,
+ *   reopened?: boolean, change?: 'new' | 'grew' | 'reopened', delta?: CardDelta, ask?: string, issue_ref?: string, issue_url?: string, snooze_until?: string, first_seen: string, last_push_at: string,
  *   sample?: true, revision: string}} Card
  *   `change` is set on open cards inside an InboxGroup: what that push did to the item. `delta` is set on every read of
  *   an open card that was reopened or grew (inbox.list, proposal.get, the Rovo explain). `sample` is set by the server
@@ -218,7 +220,7 @@ export const RECORD_MAX = 50;
  *   'proposal.get': [{ref: string}, {card: Card, history: HistoryRow[]}],
  *   'verdict.accept': [{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string}, {card: Card}],
  *   'verdict.reject': [{refs: string[], reason: string, note?: string}, {cards: Card[]}],
- *   'verdict.snooze': [{refs: string[], note?: string, until?: string}, {cards: Card[]}],
+ *   'verdict.snooze': [{refs: string[], note?: string, until?: string, ask?: boolean}, {cards: Card[]}],
  *   'verdict.merge': [{ref: string, into: string, target?: 'jira' | 'item'}, {card: Card}],
  *   'jira.related': [{ref: string}, {issues: {key: string, title: string, url: string, status?: string, shared: string[]}[], cited: {key: string, url?: string}[]}],
  *   'settings.get': [{}, {inboxes: InboxSummary[]}],

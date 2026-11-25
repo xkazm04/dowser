@@ -73,6 +73,18 @@ export function useVerdicts({ cw, dispatch, order }) {
     });
   }
 
+  /** Ask for proof: one card snoozed as an ask, its question the note (forge core/work.mjs answers it over MCP). */
+  function deferAsk(card, question) {
+    const refs = [card.ref];
+    leave([card], 'snoozed');
+    cw.schedule({
+      message: `Asked for proof on ${card.ref}. A coding agent connected to Dowser can answer it`,
+      run: () => call('verdict.snooze', { refs, note: question, ask: true }),
+      onUndo: () => restore(refs),
+      onError: (e) => failDeferred(refs, 'ask about', e),
+    });
+  }
+
   function deferReject(cards, { reason, note }) {
     const refs = cards.map((c) => c.ref);
     leave(cards, 'rejected');
@@ -84,5 +96,5 @@ export function useVerdicts({ cw, dispatch, order }) {
     });
   }
 
-  return { reset, leave, fail, deferSnooze, deferReject };
+  return { reset, leave, fail, deferSnooze, deferReject, deferAsk };
 }

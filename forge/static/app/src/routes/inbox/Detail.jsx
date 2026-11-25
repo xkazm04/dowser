@@ -92,6 +92,7 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
         </span>
         <h2 className="dwr-detail__title" id={titleId}>{card.title}</h2>
         {card.status === 'snoozed' && card.snooze_until && <p className="dwr-muted">{comesBack(card.snooze_until)}.</p>}
+        {card.status === 'snoozed' && card.ask && <p className="dwr-muted">Asked for proof: {card.ask} A coding agent connected to Dowser answers it; the answer reopens the card.</p>}
         {delta && <p className="dwr-delta"><strong>{/[.!?]$/.test(delta) ? delta : `${delta}.`}</strong></p>}
       </header>
 

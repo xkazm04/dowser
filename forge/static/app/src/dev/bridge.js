@@ -6,6 +6,7 @@
 //   #inbox (default) | #settings | #map | #panel (accepted issue SHOP-101) | #panel-none (not from Dowser)
 //   &merged               #panel: one more finding merged into SHOP-101, with evidence added after the merge
 //   &revised              the first verdict.accept of a card is refused: a push renamed it while the preview was open
+//   &answered             the reopened DW-6 was an ask (Ask for proof) a coding agent answered: blocked, no evidence pushed
 //   &ref=DW-n             deep link: the inbox focuses that card (or opens it when it is not on the page)
 //   #byline (Confluence page 90211, two proposals)   &page=<id> another page (48213: one; 1: none)
 //   &project=&lens=&area=  deep link: the inbox opens filtered (the map's heat cells link this way)
@@ -43,6 +44,16 @@ const surface = () => (location.hash.slice(1).match(/^[a-z-]+/) ?? ['inbox'])[0]
 let nextIssue = 102;
 
 let cards = structuredClone(CARDS);
+// &answered: DW-6 was snoozed as an ask, and a coding agent answered it blocked with no evidence of its own
+if (params().has('answered')) {
+  const c6 = cards.find((c) => c.ref === 'DW-6');
+  if (c6) {
+    c6.ask = 'Check whether the decoder overflow is reachable from product image uploads.';
+    c6.delta = { since: 'decision', new_evidence: 0,
+      decision: { ...c6.delta.decision, ask: c6.ask },
+      answer: { status: 'blocked', note: 'The sharp build here has no overflow probe; it needs the production image set.', at: '2026-10-20T08:00:00.000Z' } };
+  }
+}
 /** A finding a person merged into SHOP-101, whose evidence grew by one item after the merge (`#panel&merged`). */
 const MERGED_INTO_101 = (() => {
   const base = structuredClone(CARDS.find((c) => c.ref === 'DW-2') ?? CARDS[1]);
@@ -223,7 +234,10 @@ const handlers = {
     if (reason === 'other' && !note) throw err('bad-input', 'A note is required when the reason is other.');
     return { cards: refs.map((r) => decide(r, 'rejected', note ? { reason, note } : { reason })) };
   },
-  'verdict.snooze'({ refs, note, until }) { return { cards: refs.map((r) => decide(r, 'snoozed', { ...(note ? { note } : {}), ...(until ? { snooze_until: until } : {}) })) }; },
+  'verdict.snooze'({ refs, note, until, ask }) {
+    if (ask === true && (!note || refs.length !== 1)) throw err('bad-input', 'an ask needs its question as the note, for one ref');
+    return { cards: refs.map((r) => decide(r, 'snoozed', { ...(note ? { note } : {}), ...(until ? { snooze_until: until } : {}), ...(ask === true ? { ask: note } : {}) })) };
+  },
   'verdict.merge'({ ref, into, target }) {
     if (into === 'NOPE-1') throw err('bad-input', 'NOPE-1 does not exist or you cannot see it.');
     // a look-alike from jira.related is merged into with an explicit Jira target, never inferred

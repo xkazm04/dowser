@@ -311,4 +311,8 @@ export const MIGRATIONS = Object.freeze([
   { name: 'v037_verdicts_predicted_why', statement: 'ALTER TABLE verdicts ADD COLUMN predicted_why TEXT' },
   // The issue panel (core/cards.mjs panelForIssue) reads the findings merged into a Jira key by `merged_into` on every view.
   { name: 'v038_proposals_merged_ix', statement: 'CREATE INDEX ix_proposals_merged ON proposals (merged_into)' },
+  // "Ask for proof" (core/work.mjs): the question a reviewer asked when snoozing a card as an ask. On the proposal while
+  // the ask stands (cleared by the next decision; kept through a reopen, so the card shows the answer), and on the verdict.
+  { name: 'v039_proposals_ask', statement: 'ALTER TABLE proposals ADD COLUMN ask TEXT' },
+  { name: 'v040_verdicts_ask', statement: 'ALTER TABLE verdicts ADD COLUMN ask TEXT' },
 ]);

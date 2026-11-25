@@ -483,6 +483,22 @@ account id), then appended to `work_reports` (v028); when Jira refuses the comme
 nothing is recorded. Output `{report: {ref, issue_ref, status, note?, url?, by, at}}`. A report never changes the
 item's status: delivery is what Jira and the code say.
 
+**Asks (additive, "Ask for proof").** A reviewer who doubts a card snoozes it in the inbox as an *ask*: one item, the
+snooze note is the question (pre-filled from the card's "Falsified if" line), and it is required. The question is
+stored on the item until its next decision and on the verdict (`dowser_verdicts_pull` verdicts gain an optional
+`ask`). Asks are not work; they have their own queue:
+
+- `dowser_work_list {project_key, queue: 'questions'}`: the asks no report has answered, oldest first, each `{ref, fp,
+  title, lens, status, question, falsified_if?, asked_at}`. `status` is `snoozed`, or `open` when a push reopened the
+  item before any answer (new evidence is not the answer, so it stays listed).
+- `dowser_work_get {ref}` on an ask: `{card, question, falsified_if?, asked_at, answered?: {status, note, at}}`.
+- `dowser_work_report {ref, status, note, url?}` on an ask: `status` is `done` (checked; the note says what was found)
+  or `blocked` (cannot be checked locally; the note says why), and `note` is required; anything else is `bad-input`.
+  The answer is appended to `work_reports` (no Jira issue exists yet, so no comment), then a snoozed item reopens by
+  compare-and-set on `status = 'snoozed'` with `change_kind` `reopened`. Output `{report, reopened}`. The same answer
+  sent again changes nothing (`reopened: false`, no second row). The reopened card's `delta` carries `decision.ask` and
+  `answer {status, note, at, url?}`; the inbox shows the answer as the agent's word unless evidence was pushed with it.
+
 Routing by shape (a transport that gives no tool name): `queue` -> work_list; `ref` with `status` -> work_report;
 `ref` alone -> work_get.
 

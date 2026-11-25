@@ -121,6 +121,7 @@ export default function Inbox({ context }) {
     merge: (c) => open('merge', [c.ref]),
     reject: (c) => open('reject', [c.ref]),
     snooze: (c) => dispatch({ type: 'openSnooze', ref: c.ref }),
+    ask: (c) => open('ask', [c.ref]),
     snoozeSubmit: (c, note, until) => verdicts.deferSnooze([c], note, until),
     snoozeCancel: cancelSnooze,
   };
@@ -171,7 +172,7 @@ export default function Inbox({ context }) {
 
       <InboxDialogs
         dialog={dialog} dialogCards={dialogCards} flat={flat} decided={new Set(tri.decided.keys())} closeDialog={closeDialog} fail={verdicts.fail} leave={verdicts.leave}
-        deferReject={verdicts.deferReject} cw={cw}
+        deferReject={verdicts.deferReject} deferAsk={verdicts.deferAsk} cw={cw}
       />
       <ToastRegion cw={cw} />
     </main>

@@ -1,4 +1,4 @@
-// The inbox keyboard: j/k/x/a/m/r/s/u/? on the list (no dialog open, no text field focused), and inside a dialog
+// The inbox keyboard: j/k/x/a/m/r/s/q/u/? on the list (no dialog open, no text field focused), and inside a dialog
 // Ctrl/Cmd+Enter confirms and 1-6 pick the Reject reason. The help dialog lists the same keys.
 import { useEffect } from 'react';
 import { checkable, checkedVisible } from './triage.js';
@@ -45,6 +45,7 @@ export function useInboxKeys({ tri, dispatch, flat, focusIndex, byRef, moveFocus
           if (many.length > 0) dispatch({ type: 'openSnooze', bulk: true });
           else if (actionable) dispatch({ type: 'openSnooze', ref: focused.ref }); else return;
           break;
+        case 'q': if (actionable && many.length === 0) open('ask', [focused.ref]); else return; break;
         case 'u': if (!cw.undoLatest()) return; break;
         case '?': open('help', []); break;
         default: return;

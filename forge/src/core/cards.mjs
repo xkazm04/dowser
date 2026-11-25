@@ -4,7 +4,7 @@
 import { evidenceKey, parseRef } from '../shared/fingerprint.mjs';
 import { areasOfProposal } from './areas.mjs';
 import { withNames } from './names.mjs';
-import { evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, inboxRowsByKey, isSampleKey, itemScope, listInboxRows, toProposal } from './store.mjs';
+import { askAnswersOf, evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, inboxRowsByKey, isSampleKey, itemScope, listInboxRows, toProposal } from './store.mjs';
 import { AppError, omitAbsent, sha256 } from './util.mjs';
 import { INBOX_STATUSES, PAGE_SIZE } from './types.mjs';
 import { LENSES, isOneOf } from '../shared/model.mjs';
@@ -18,6 +18,7 @@ import { LENSES, isOneOf } from '../shared/model.mjs';
  * @typedef {import('./types.mjs').CardEvidence} CardEvidence
  * @typedef {import('./types.mjs').CardDelta} CardDelta
  * @typedef {import('./types.mjs').CardDecision} CardDecision
+ * @typedef {import('./types.mjs').CardAnswer} CardAnswer
  * @typedef {import('./types.mjs').Verdict} Verdict
  * @typedef {import('./types.mjs').InboxGroup} InboxGroup
  * @typedef {import('./types.mjs').InboxSummary} InboxSummary
@@ -63,11 +64,13 @@ export function cardEvidence(e, repoUrl) {
  * the row says `open` now, so the prior status is derived from the stamp (a reason means rejected, else snoozed: only
  * those two reopen). Grew: the rows of the push that grew it (`added_run_id = last_run_id`, a run after the first).
  * A card first seen in its push, and every decided card, has no delta.
+ * An ask's answer (`answer`, the newest done/blocked work report since the asking decision) rides on a reopened card's delta.
  * @param {ProposalRow} p
  * @param {EvidenceRow[]} evidence
+ * @param {Record<string, any>} [answer]
  * @returns {{delta?: CardDelta, isNew: (e: EvidenceRow) => boolean}}
  */
-export function deltaOf(p, evidence) {
+export function deltaOf(p, evidence, answer) {
   const none = { isNew: () => false };
   if (p.status !== 'open') return none;
   if (p.change_kind === 'reopened' && p.decided_at) {
@@ -75,9 +78,11 @@ export function deltaOf(p, evidence) {
     const isNew = (/** @type {EvidenceRow} */ e) => e.added_at > since;
     const decision = /** @type {CardDecision} */ (omitAbsent({
       status: p.reason ? 'rejected' : 'snoozed', reason: p.reason, note: p.note, decided_by: p.decided_by, decided_at: p.decided_at,
-      snooze_until: p.reason ? undefined : p.snooze_until,
+      snooze_until: p.reason ? undefined : p.snooze_until, ask: p.reason ? undefined : p.ask,
     }));
-    return { delta: { since: 'decision', new_evidence: evidence.filter(isNew).length, decision }, isNew };
+    // an ask's answer (core/work.mjs): the agent's word; new evidence beside it is counted in new_evidence
+    const ans = answer && p.ask ? /** @type {CardAnswer} */ (omitAbsent({ status: answer.status, note: String(answer.note ?? ''), at: String(answer.at), url: answer.url })) : undefined;
+    return { delta: /** @type {CardDelta} */ (omitAbsent({ since: 'decision', new_evidence: evidence.filter(isNew).length, decision, answer: ans })), isNew };
   }
   if (p.change_kind === 'grew' && p.last_run_id !== p.first_run_id) {
     const isNew = (/** @type {EvidenceRow} */ e) => e.added_run_id === p.last_run_id;
@@ -126,10 +131,11 @@ export function revisionChange(p, seen, now) {
  * @param {ProposalRow} p
  * @param {EvidenceRow[]} evidence
  * @param {string | undefined} repoUrl
+ * @param {Record<string, any>} [answer]  the answer to the card's ask (store.mjs askAnswersOf), when it has one
  * @returns {Card}
  */
-export function toCard(p, evidence, repoUrl) {
-  const { delta, isNew } = deltaOf(p, evidence);
+export function toCard(p, evidence, repoUrl, answer) {
+  const { delta, isNew } = deltaOf(p, evidence, answer);
   return /** @type {Card} */ (omitAbsent({
     ...p.record,
     fp: p.fp, ref: p.ref, status: p.status, project_key: p.project_key,
@@ -139,6 +145,8 @@ export function toCard(p, evidence, repoUrl) {
     issue_ref: p.issue_ref, issue_url: p.issue_url,
     reason: p.reason, note: p.note, merged_into: p.merged_into, decided_by: p.decided_by, decided_at: p.decided_at,
     snooze_until: p.status === 'snoozed' ? p.snooze_until : undefined,
+    // the open question of an ask (L1): on the snoozed card, and on the reopened one until the next decision clears it
+    ask: p.ask,
     first_seen: p.first_seen, last_push_at: p.last_push_at,
     // The source owns the sample predicate: every card of the sample inbox says so, from the server.
     sample: isSampleKey(p.project_key) || undefined,
@@ -154,14 +162,15 @@ export function toCard(p, evidence, repoUrl) {
  */
 export async function cardOf(db, p) {
   const inbox = await getInbox(db, p.project_key);
-  return toCard(p, await evidenceOf(db, p.id), inbox?.repo_url);
+  const answer = p.ask ? (await askAnswersOf(db, [p])).get(p.id) : undefined;
+  return toCard(p, await evidenceOf(db, p.id), inbox?.repo_url, answer);
 }
 
 /** @param {Row} r @returns {Verdict} */
 export const toVerdict = (r) => /** @type {Verdict} */ (omitAbsent({
   fp: String(r.fp), status: r.status, reason: r.reason, note: r.note, merged_into: r.merged_into,
   decided_by: String(r.decided_by), decided_at: String(r.decided_at), external_ref: String(r.external_ref),
-  issue_ref: r.issue_ref, issue_url: r.issue_url, snooze_until: r.snooze_until,
+  issue_ref: r.issue_ref, issue_url: r.issue_url, snooze_until: r.snooze_until, ask: r.ask,
 }));
 
 /**
@@ -310,6 +319,7 @@ export async function listInbox(db, q) {
   const repos = new Map((await allInboxes()).map((i) => [i.project_key, i.repo_url]));
   // One read each for the page: the evidence of its cards, and the head of the push behind each of its groups.
   const evidence = await evidenceOfMany(db, page);
+  const answers = await askAnswersOf(db, page.filter((p) => p.status === 'open' && p.change_kind === 'reopened'));
   /** @type {ProposalRow[]} */
   const starts = page.filter((p, k) => k === 0 || page[k - 1].last_run_id !== p.last_run_id);
   const heads = await pushHeads(db, starts);
@@ -322,7 +332,7 @@ export async function listInbox(db, q) {
 ${p.last_run_id}`), items: [] }));
       groups.push(g);
     }
-    const card = toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key));
+    const card = toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key), answers.get(p.id));
     if (p.status === 'open') card.change = p.change_kind;
     g.items.push(card);
   }

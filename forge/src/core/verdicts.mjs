@@ -94,11 +94,11 @@ async function appendVerdict(db, p) {
   try {
     await db.exec(
       `INSERT INTO verdicts (seq, project_key, fp, status, reason, note, merged_into, decided_by, decided_at, external_ref, issue_ref, issue_url, via, snooze_until,
-        predicted_verdict, predicted_why)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        predicted_verdict, predicted_why, ask)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [seq, p.project_key, p.fp, p.status, sqlv(p.reason), sqlv(p.note), sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref,
         p.status === 'accepted' ? sqlv(p.issue_ref) : null, p.status === 'accepted' ? sqlv(p.issue_url) : null, p.via ?? 'inbox',
-        p.status === 'snoozed' ? sqlv(p.snooze_until) : null, ...predictionOf(p)],
+        p.status === 'snoozed' ? sqlv(p.snooze_until) : null, ...predictionOf(p), p.status === 'snoozed' ? sqlv(p.ask) : null],
     );
   } catch (e) {
     if (!(e instanceof DuplicateKey)) throw e; // logged concurrently; this seq stays a gap the pull steps over
@@ -131,7 +131,7 @@ export async function repairVerdicts(db, projectKey, now) {
  * is no longer open (someone else decided first).
  * @param {Deps} deps
  * @param {ProposalRow} p
- * @param {{to: VerdictStatus, reason?: string, note?: string, merged_into?: string, issue_ref?: string, issue_url?: string, claim?: string, snooze_until?: string}} d
+ * @param {{to: VerdictStatus, reason?: string, note?: string, merged_into?: string, issue_ref?: string, issue_url?: string, claim?: string, snooze_until?: string, ask?: string}} d
  * @param {Decider} who
  * @returns {Promise<ProposalRow>}
  */
@@ -142,10 +142,10 @@ async function decide(deps, p, d, who) {
   return db.tx(async () => {
     const r = await db.exec(
       `UPDATE proposals SET status = ?, reason = ?, note = ?, merged_into = ?, decided_by = ?, decided_at = ?, via = ?,
-        issue_ref = ?, issue_url = ?, reopened = 0, refs_at_status = ?, types_at_status = ?, accept_claim = NULL, snooze_until = ?
+        issue_ref = ?, issue_url = ?, reopened = 0, refs_at_status = ?, types_at_status = ?, accept_claim = NULL, snooze_until = ?, ask = ?
         WHERE id = ? AND status = 'open'${d.claim ? ' AND accept_claim = ?' : ''}`,
       [d.to, sqlv(d.reason), sqlv(d.note), sqlv(d.merged_into), who.by, at, who.via,
-        sqlv(d.issue_ref ?? p.issue_ref), sqlv(d.issue_url ?? p.issue_url), p.evidence_count, p.evidence_types.join(','), sqlv(d.snooze_until),
+        sqlv(d.issue_ref ?? p.issue_ref), sqlv(d.issue_url ?? p.issue_url), p.evidence_count, p.evidence_types.join(','), sqlv(d.snooze_until), sqlv(d.ask),
         p.id, ...(d.claim ? [d.claim] : [])],
     );
     if (r.affectedRows !== 1) {
@@ -289,7 +289,7 @@ async function openItems(db, refs) {
 
 /** The verdicts table's columns, in the order `appendVerdicts` writes them. */
 const VERDICT_COLS = ['seq', 'project_key', 'fp', 'status', 'reason', 'note', 'merged_into', 'decided_by', 'decided_at', 'external_ref',
-  'issue_ref', 'issue_url', 'via', 'snooze_until', 'predicted_verdict', 'predicted_why'];
+  'issue_ref', 'issue_url', 'via', 'snooze_until', 'predicted_verdict', 'predicted_why', 'ask'];
 
 /**
  * Appends the verdict rows of decisions just stamped on `after` (one decision, so one `decided_at`): per inbox, one
@@ -312,7 +312,7 @@ async function appendVerdicts(db, after) {
       const first = await nextCounterBlock(db, seqName(projectKey), todo.length);
       await insertMany(db, 'verdicts', VERDICT_COLS, todo.map((p, i) => [first + i, p.project_key, p.fp, p.status, sqlv(p.reason), sqlv(p.note),
         sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref, null, null, p.via ?? 'inbox', p.status === 'snoozed' ? sqlv(p.snooze_until) : null,
-        ...predictionOf(p)]));
+        ...predictionOf(p), p.status === 'snoozed' ? sqlv(p.ask) : null]));
     } catch (e) {
       console.warn(`dowser: ${ps.length} verdicts of one inbox not logged yet (${errTag(e)}); the next pull repairs them`);
     }
@@ -327,7 +327,7 @@ async function appendVerdicts(db, after) {
  * (a clock tie) is decided on its own, so `decided_at` stays unique per fp.
  * @param {Deps} deps
  * @param {ProposalRow[]} items
- * @param {{to: 'rejected' | 'snoozed', reason?: string, note?: string, snooze_until?: string}} d
+ * @param {{to: 'rejected' | 'snoozed', reason?: string, note?: string, snooze_until?: string, ask?: string}} d
  * @param {Decider} who
  * @returns {Promise<{cards: Card[]}>}
  */
@@ -345,9 +345,9 @@ async function decideAll(deps, items, d, who) {
     const marks = ids.map(() => '?').join(', ');
     await db.exec(
       `UPDATE proposals SET status = ?, reason = ?, note = ?, merged_into = NULL, decided_by = ?, decided_at = ?, via = ?,
-        reopened = 0, refs_at_status = evidence_count, types_at_status = evidence_types, accept_claim = NULL, snooze_until = ?
+        reopened = 0, refs_at_status = evidence_count, types_at_status = evidence_types, accept_claim = NULL, snooze_until = ?, ask = ?
         WHERE id IN (${marks}) AND status = 'open'`,
-      [d.to, sqlv(d.reason), sqlv(d.note), who.by, at, who.via, sqlv(d.snooze_until), ...ids],
+      [d.to, sqlv(d.reason), sqlv(d.note), who.by, at, who.via, sqlv(d.snooze_until), sqlv(d.ask), ...ids],
     );
     const now = new Map((await db.query(`SELECT * FROM proposals WHERE id IN (${marks})`, ids)).map((r) => [Number(r.id), toProposal(r)]));
     /** @type {ProposalRow[]} */
@@ -417,15 +417,22 @@ export function untilOf(v, now) {
 /**
  * Snooze one or more items; any new evidence key reopens them (F3). `until` (optional) is the day it comes back:
  * stored with the decision and sent to the skill as the verdict's `snooze_until`, which wakes it on that day.
+ * `ask: true` (L1, "Ask for proof") snoozes ONE item as an ask: the note is the question, and it is required. The
+ * question is stored on the item and its verdict; a coding agent finds it in `dowser_work_list {queue: 'questions'}` and
+ * its `dowser_work_report` answer reopens the item (core/work.mjs).
  * @param {Deps} deps
- * @param {{refs: unknown, note?: unknown, until?: unknown}} args
+ * @param {{refs: unknown, note?: unknown, until?: unknown, ask?: unknown}} args
  * @param {Decider} who
  * @returns {Promise<{cards: Card[]}>}
  */
 export async function snooze(deps, args, who) {
   const note = noteOf(args.note);
   const snoozeUntil = untilOf(args.until, deps.now());
-  return decideAll(deps, await openItems(deps.db, args.refs), { to: 'snoozed', note, snooze_until: snoozeUntil }, who);
+  if (args.ask !== undefined && args.ask !== null && typeof args.ask !== 'boolean') throw new AppError('bad-input', 'ask must be true or false');
+  const ask = args.ask === true;
+  if (ask && !note) throw new AppError('bad-input', 'an ask needs its question as the note: what should a coding agent check?');
+  if (ask && (!Array.isArray(args.refs) || args.refs.length !== 1)) throw new AppError('bad-input', 'an ask is one question about one item: pass one ref');
+  return decideAll(deps, await openItems(deps.db, args.refs), { to: 'snoozed', note, snooze_until: snoozeUntil, ...(ask ? { ask: note } : {}) }, who);
 }
 
 /**

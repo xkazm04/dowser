@@ -9,9 +9,13 @@
 //  - dowser_work_report {ref, status, note?, url?}: started | pr_open | done | blocked, appended to `work_reports`
 //    (v028) and left as a comment on the Jira issue.
 // Only accepted items are work: an open item has not had its human decision, so it is refused.
+// One more queue (L1, "Ask for proof"; additive): a reviewer who doubts a card snoozes it as an ASK, a question
+// pre-filled from the card's falsifier. `dowser_work_list {queue: 'questions'}` lists the asks no report has answered,
+// `dowser_work_get` serves one with its question, and `dowser_work_report {status: done | blocked, note}` answers it:
+// the report is appended and the snoozed card reopens (compare-and-set on `status = 'snoozed'`), showing the answer.
 import { cardOf } from './cards.mjs';
 import { deliveriesOf } from './delivery.mjs';
-import { findProposal, needInbox, nextCounter, toProposal } from './store.mjs';
+import { askAnswersOf, findProposal, needInbox, nextCounter, toProposal } from './store.mjs';
 import { AppError, errTag, needStr, omitAbsent, optStr } from './util.mjs';
 import { namesOf } from './names.mjs';
 
@@ -19,6 +23,8 @@ import { namesOf } from './names.mjs';
 /** @typedef {import('./ports.mjs').AdfDoc} AdfDoc */
 
 export const WORK_STATUSES = /** @type {const} */ (['started', 'pr_open', 'done', 'blocked']);
+/** The statuses that answer an ask: `done` = checked, `blocked` = cannot be checked locally. */
+export const ANSWER_STATUSES = /** @type {const} */ (['done', 'blocked']);
 export const WORK_PAGE = 50;
 const NOTE_MAX = 2000;
 
@@ -41,8 +47,9 @@ async function latestReports(deps, ids) {
 export async function workList(deps, args) {
   const projectKey = needStr(args, 'project_key');
   const queue = args.queue;
-  if (queue !== 'open' && queue !== 'all') throw new AppError('bad-input', 'queue is open (not yet delivered) or all');
+  if (queue !== 'open' && queue !== 'all' && queue !== 'questions') throw new AppError('bad-input', 'queue is open (not yet delivered), all, or questions (asks to answer)');
   await needInbox(deps.db, projectKey);
+  if (queue === 'questions') return questionList(deps, projectKey);
   const rows = (await deps.db.query(
     "SELECT * FROM proposals WHERE project_key = ? AND status = 'accepted' ORDER BY decided_at, id", [projectKey])).map(toProposal);
   const ids = rows.map((p) => p.id);
@@ -64,6 +71,47 @@ export async function workList(deps, args) {
 }
 
 /**
+ * The "Falsified if:" line of a card body's Evaluation section, as the producer wrote it, or undefined.
+ * @param {unknown} body
+ */
+export function falsifierOf(body) {
+  const text = String(body ?? '');
+  const at = text.search(/^##[ \t]+Evaluation[ \t]*$/im);
+  if (at < 0) return undefined;
+  const section = text.slice(at).split(/^##[ \t]+/m)[1] ?? '';
+  const m = /^\s*(?:[-*]\s+)?(?:\*\*)?falsified if(?:\*\*)?\s*:(?:\*\*)?\s*(.+?)\s*$/im.exec(section);
+  return m ? m[1] : undefined;
+}
+
+/** @param {Deps} deps @param {import('./store.mjs').ProposalRow[]} ps */
+const answersOf = (deps, ps) => askAnswersOf(deps.db, ps);
+
+/**
+ * `queue: 'questions'`: the asks no report has answered yet, oldest first - snoozed as an ask, or reopened by unrelated
+ * growth before an answer came (new evidence is not the answer to the question).
+ * @param {Deps} deps @param {string} projectKey
+ */
+async function questionList(deps, projectKey) {
+  const rows = (await deps.db.query(
+    "SELECT * FROM proposals WHERE project_key = ? AND ask IS NOT NULL AND status IN ('snoozed', 'open') ORDER BY decided_at, id", [projectKey])).map(toProposal);
+  const answered = await answersOf(deps, rows);
+  const items = rows.filter((p) => !answered.has(p.id)).map((p) => omitAbsent({
+    ref: p.ref, fp: p.fp, title: p.title, lens: p.lens, status: p.status, question: p.ask, falsified_if: falsifierOf(p.record?.body),
+    asked_at: p.decided_at,
+  }));
+  return items.length > WORK_PAGE ? { items: items.slice(0, WORK_PAGE), more: true } : { items };
+}
+
+/**
+ * The item `ref` when it carries an ask (snoozed as one, or reopened since), else undefined.
+ * @param {Deps} deps @param {string} ref
+ */
+async function askedItem(deps, ref) {
+  const p = await findProposal(deps.db, ref);
+  return p.ask && (p.status === 'snoozed' || p.status === 'open') ? p : undefined;
+}
+
+/**
  * The accepted item `ref`, or bad-input.
  * @param {Deps} deps
  * @param {string} ref
@@ -79,6 +127,13 @@ async function acceptedItem(deps, ref) {
  * @param {Record<string, unknown>} args
  */
 export async function workGet(deps, args) {
+  const asked = await askedItem(deps, needStr(args, 'ref'));
+  if (asked) {
+    const card = await cardOf(deps.db, asked);
+    const answer = (await answersOf(deps, [asked])).get(asked.id);
+    return omitAbsent({ card, question: asked.ask, falsified_if: falsifierOf(asked.record?.body), asked_at: asked.decided_at,
+      answered: answer ? omitAbsent({ status: answer.status, note: answer.note, at: answer.at }) : undefined });
+  }
   const p = await acceptedItem(deps, needStr(args, 'ref'));
   const card = await cardOf(deps.db, p);
   const done = (card.evidence ?? [])
@@ -111,6 +166,8 @@ function reportComment(ref, by, status, note, url, name) {
  * @param {string} by  the caller as a decider (`forge:<account>`)
  */
 export async function workReport(deps, args, by) {
+  const asked = await askedItem(deps, needStr(args, 'ref'));
+  if (asked) return answerAsk(deps, asked, args, by);
   const p = await acceptedItem(deps, needStr(args, 'ref'));
   const status = args.status;
   if (!(/** @type {readonly unknown[]} */ (WORK_STATUSES)).includes(status)) throw new AppError('bad-input', `status is one of ${WORK_STATUSES.join('|')}`);
@@ -129,4 +186,32 @@ export async function workReport(deps, args, by) {
   await deps.db.exec('INSERT INTO work_reports (id, proposal_id, project_key, status, note, url, by_who, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     [await nextCounter(deps.db, 'work_reports'), p.id, p.project_key, status, note ?? null, url ?? null, by, at]);
   return { report: omitAbsent({ ref: p.ref, issue_ref: p.issue_ref, status, note, url, by, at }) };
+}
+
+/**
+ * The answer to an ask: `done` (checked; the note says what was found) or `blocked` (cannot be checked locally; the note
+ * says why), note required. Appended to `work_reports`; there is no Jira issue yet, so no comment. A snoozed ask then
+ * reopens by compare-and-set on `status = 'snoozed'`; an ask already reopened by a push stays open and now shows the
+ * answer. The same answer sent again changes nothing (no second row).
+ * @param {Deps} deps @param {import('./store.mjs').ProposalRow} p @param {Record<string, unknown>} args @param {string} by
+ */
+async function answerAsk(deps, p, args, by) {
+  const status = args.status;
+  if (!(/** @type {readonly unknown[]} */ (ANSWER_STATUSES)).includes(status)) {
+    throw new AppError('bad-input', `${p.ref} is an ask: answer it with status done (checked) or blocked (cannot check locally), and a note`);
+  }
+  const note = optStr(args, 'note');
+  if (!note) throw new AppError('bad-input', `an answer to ${p.ref}'s question needs a note: what the check found, or why it cannot run`);
+  if (note.length > NOTE_MAX) throw new AppError('bad-input', `note is at most ${NOTE_MAX} characters`);
+  const url = optStr(args, 'url');
+  if (url && !/^https:\/\/[^\s]+$/.test(url)) throw new AppError('bad-input', 'url must be an https link (a pull request, a build)');
+  const prior = (await answersOf(deps, [p])).get(p.id);
+  if (prior && prior.status === status && prior.note === note) {
+    return { report: omitAbsent({ ref: p.ref, status, note, url: prior.url ?? undefined, by: String(prior.by_who), at: String(prior.at) }), reopened: false };
+  }
+  const at = deps.now().toISOString();
+  await deps.db.exec('INSERT INTO work_reports (id, proposal_id, project_key, status, note, url, by_who, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [await nextCounter(deps.db, 'work_reports'), p.id, p.project_key, status, note, url ?? null, by, at]);
+  const r = await deps.db.exec("UPDATE proposals SET status = 'open', reopened = 1, change_kind = 'reopened' WHERE id = ? AND status = 'snoozed'", [p.id]);
+  return { report: omitAbsent({ ref: p.ref, status, note, url, by, at }), reopened: r.affectedRows === 1 };
 }

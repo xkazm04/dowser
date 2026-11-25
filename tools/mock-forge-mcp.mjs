@@ -62,9 +62,10 @@ import { LENSES, STORE_OWNED, resurfaces, validateCandidate } from '../skill/scr
  * @typedef {{refs: number, types: string[]}} Snapshot
  * @typedef {{fp: string, external_ref: string, external_url: string, record: Obj, evidence: EvidenceId[], pushes: number,
  *   run_ids: string[], status: string, reopened?: boolean, decided_snapshot?: Snapshot, issue_ref?: string, issue_url?: string,
- *   repo_url?: string, head_sha?: string, snooze_until?: string, work?: Obj[], labels?: string[]}} Item  `labels` = its Jira issue's
+ *   repo_url?: string, head_sha?: string, snooze_until?: string, work?: Obj[], labels?: string[], ask?: string, asked_at?: string,
+ *   answer?: Obj}} Item  `ask` = the open question of an ask (Ask for proof), `answer` = the work report that answered it; `labels` = its Jira issue's
  * @typedef {{seq: number, fp: string, status: string, reason?: string, note?: string, merged_into?: string, decided_by: string,
- *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string}} Verdict
+ *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string, ask?: string}} Verdict
  * @typedef {{path: string, files: number, churn_90d: number, authors_90d?: number, last_change?: string}} Area
  * @typedef {{id: string, lens: string, text: string, titles?: string[], offered_at: string, state: 'offered' | 'accepted' | 'declined',
  * decided_by?: string, decided_at?: string}} RuleRecord
@@ -133,11 +134,11 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { project_key: S, cursor: S }, required: ['project_key'], additionalProperties: false } },
   { name: 'dowser_memory_pull', description: 'The inbox as the team memory: decided items (accepted, rejected, snoozed, merged) with their records and decisions, oldest first, 50 per page; the rules decided in Jira on the first page. after = "0" for the first page, then the cursor. Returns {items:[...], cursor, more?, rules?}.',
     inputSchema: { type: 'object', properties: { project_key: S, after: S }, required: ['project_key', 'after'], additionalProperties: false } },
-  { name: 'dowser_work_list', description: 'The accepted items, oldest decision first, with their Jira issue and latest work status (queue open | all). Returns {items:[{ref,fp,title,lens,issue_ref,issue_url,work_status?}], more?}.',
+  { name: 'dowser_work_list', description: 'The accepted items, oldest decision first, with their Jira issue and latest work status (queue open | all); queue questions = the asks (Ask for proof) no report has answered, each {ref,fp,title,lens,status,question,falsified_if?,asked_at}. Returns {items:[{ref,fp,title,lens,issue_ref,issue_url,work_status?}], more?}.',
     inputSchema: { type: 'object', properties: { project_key: S, queue: S }, required: ['project_key', 'queue'], additionalProperties: false } },
-  { name: 'dowser_work_get', description: 'One accepted item brief: {card, issue_ref, issue_url, done_when?}.',
+  { name: 'dowser_work_get', description: 'One accepted item brief: {card, issue_ref, issue_url, done_when?}; for an ask, {card, question, falsified_if?, asked_at, answered?}.',
     inputSchema: { type: 'object', properties: { ref: S }, required: ['ref'], additionalProperties: false } },
-  { name: 'dowser_work_report', description: 'Record progress on an accepted item (status started|pr_open|done|blocked, note?, url? https) and comment it on the Jira issue. Returns {report}.',
+  { name: 'dowser_work_report', description: 'Record progress on an accepted item (status started|pr_open|done|blocked, note?, url? https) and comment it on the Jira issue; on an ask, answer it (status done = checked | blocked = cannot check locally, note required), which reopens the snoozed item. Returns {report, reopened?}.',
     inputSchema: { type: 'object', properties: { ref: S, status: S, note: S, url: S }, required: ['ref', 'status'], additionalProperties: false } },
   { name: 'dowser_areas_push', description: 'Replace the project\'s area stats (areas_json, a JSON array of at most 200 {path,files,churn_90d,authors_90d?,last_change?}). Returns {stored}.',
     inputSchema: { type: 'object', properties: { project_key: S, run_id: S, areas_json: S }, required: ['project_key', 'run_id', 'areas_json'], additionalProperties: false } },
@@ -149,8 +150,8 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { project_key: S, verdicts_json: S }, required: ['project_key', 'verdicts_json'], additionalProperties: false } },
   { name: 'mock_delegate', description: 'TEST ONLY: a person switching delegated triage on in Forge Settings (until YYYY-MM-DD, accepts_per_day, rejects_per_day), or off (until ""). No real tool can do this.',
     inputSchema: { type: 'object', properties: { project_key: S, until: S, accepts_per_day: { type: 'integer', minimum: 0 }, rejects_per_day: { type: 'integer', minimum: 0 } }, required: ['project_key', 'until'], additionalProperties: false } },
-  { name: 'mock_decide', description: 'TEST ONLY: simulate a person\'s verdict in the inbox on a pushed fp (status accepted|rejected|merged|snoozed; snooze_until = YYYY-MM-DD with snoozed, a past date allowed so tests reach the skill\'s wake path).',
-    inputSchema: { type: 'object', properties: { fp: S, status: S, reason: S, note: S, merged_into: S, decided_by: S, project_key: S, snooze_until: S }, required: ['fp', 'status'], additionalProperties: false } },
+  { name: 'mock_decide', description: 'TEST ONLY: simulate a person\'s verdict in the inbox on a pushed fp (status accepted|rejected|merged|snoozed; snooze_until = YYYY-MM-DD with snoozed, a past date allowed so tests reach the skill\'s wake path; ask = "true" with snoozed and a note makes it an ask, the note its question).',
+    inputSchema: { type: 'object', properties: { fp: S, status: S, reason: S, note: S, merged_into: S, decided_by: S, project_key: S, snooze_until: S, ask: S }, required: ['fp', 'status'], additionalProperties: false } },
   { name: 'mock_decide_rule', description: 'TEST ONLY: simulate a person accepting or declining an offered rule in Forge (state accepted|declined, text = the edited wording).',
     inputSchema: { type: 'object', properties: { project_key: S, id: S, state: S, text: S, decided_by: S }, required: ['project_key', 'id', 'state'], additionalProperties: false } },
   { name: 'mock_outcome', description: 'TEST ONLY: simulate a person rating the built result of an accepted item (ref = its inbox ref DW-n; rating right|partly|wrong).',
@@ -407,6 +408,29 @@ function dowserMemoryPull(b, args) {
   return out;
 }
 
+/** The item `ref` names when it carries an ask (snoozed as one, or reopened since), else undefined. @param {Backend} b @param {unknown} ref */
+function askedWork(b, ref) {
+  if (!str(ref)) return undefined;
+  for (const p of Object.values(b.projects)) {
+    const it = Object.values(p.items ?? {}).find((x) => x.external_ref === ref || x.fp === ref);
+    if (it) return it.ask && (it.status === 'snoozed' || it.status === 'open') ? it : undefined;
+  }
+  return undefined;
+}
+
+/** The "Falsified if:" line of a card body's Evaluation section, or undefined (Forge core/work.mjs falsifierOf). @param {unknown} body */
+function falsifierOf(body) {
+  const lines = String(body ?? '').split(/\r?\n/);
+  const at = lines.findIndex((l) => /^##\s+Evaluation\s*$/i.test(l));
+  if (at < 0) return undefined;
+  for (const l of lines.slice(at + 1)) {
+    if (/^##\s/.test(l)) break;
+    const m = /^\s*(?:[-*]\s+)?(?:\*\*)?falsified if(?:\*\*)?\s*:(?:\*\*)?\s*(.+?)\s*$/i.exec(l);
+    if (m) return m[1];
+  }
+  return undefined;
+}
+
 /** The accepted item `ref` (DW ref or fp) in any inbox, or bad-input. @param {Backend} b @param {unknown} ref */
 function acceptedWork(b, ref) {
   if (!str(ref)) throw new ToolError('bad-input', 'ref is required');
@@ -422,8 +446,16 @@ function acceptedWork(b, ref) {
 /** `dowser_work_list` (Forge core/work.mjs; the mock has no delivery events, so open = all). @param {Backend} b @param {Obj} args @returns {Obj} */
 function dowserWorkList(b, args) {
   if (!str(args.project_key)) throw new ToolError('bad-input', 'project_key is required');
-  if (args.queue !== 'open' && args.queue !== 'all') throw new ToolError('bad-input', 'queue is open or all');
+  if (args.queue !== 'open' && args.queue !== 'all' && args.queue !== 'questions') throw new ToolError('bad-input', 'queue is open, all or questions');
   if (!b.projects[args.project_key]) throw new ToolError('unknown-project', `no inbox for project ${args.project_key}; push proposals first`);
+  if (args.queue === 'questions') {
+    // the asks no report has answered: snoozed as one, or reopened by unrelated growth before an answer (Forge core/work.mjs)
+    const asks = Object.values(project(b, args.project_key).items).filter((it) => it.ask && !it.answer && (it.status === 'snoozed' || it.status === 'open'))
+      .sort((x, y) => String(x.asked_at).localeCompare(String(y.asked_at)))
+      .map((it) => omitAbsent({ ref: it.external_ref, fp: it.fp, title: it.record.title, lens: it.record.lens, status: it.status, question: it.ask,
+        falsified_if: falsifierOf(it.record.body), asked_at: it.asked_at }));
+    return { items: asks };
+  }
   const items = Object.values(project(b, args.project_key).items).filter((it) => it.status === 'accepted')
     .map((it) => omitAbsent({ ref: it.external_ref, fp: it.fp, title: it.record.title, lens: it.record.lens, issue_ref: it.issue_ref, issue_url: it.issue_url,
       work_status: (it.work ?? []).at(-1)?.status }));
@@ -432,6 +464,11 @@ function dowserWorkList(b, args) {
 
 /** `dowser_work_get`. @param {Backend} b @param {Obj} args @returns {Obj} */
 function dowserWorkGet(b, args) {
+  const asked = askedWork(b, args.ref);
+  if (asked) {
+    return omitAbsent({ card: { ...asked.record, ref: asked.external_ref, status: asked.status }, question: asked.ask, falsified_if: falsifierOf(asked.record.body),
+      asked_at: asked.asked_at, answered: asked.answer ? omitAbsent({ status: asked.answer.status, note: asked.answer.note, at: asked.answer.at }) : undefined });
+  }
   const it = acceptedWork(b, args.ref);
   const done = (/** @type {Obj[]} */ (it.record.evidence ?? [])).filter((e) => (e.type === 'code' || e.type === 'doc') && str(e.quote)).map((e) => `${e.ref} no longer contains: ${e.quote}`);
   return omitAbsent({ card: { ...it.record, ref: it.external_ref, status: it.status }, issue_ref: it.issue_ref, issue_url: it.issue_url, done_when: done.length ? done : undefined });
@@ -439,6 +476,19 @@ function dowserWorkGet(b, args) {
 
 /** `dowser_work_report`. @param {Backend} b @param {Obj} args @returns {Obj} */
 function dowserWorkReport(b, args) {
+  const asked = askedWork(b, args.ref);
+  if (asked) {
+    // an answer to an ask: done | blocked with a note; the same answer again changes nothing; a snoozed ask reopens
+    if (args.status !== 'done' && args.status !== 'blocked') throw new ToolError('bad-input', `${asked.external_ref} is an ask: answer it with status done or blocked, and a note`);
+    if (!str(args.note)) throw new ToolError('bad-input', `an answer to ${asked.external_ref}'s question needs a note`);
+    if (asked.answer && asked.answer.status === args.status && asked.answer.note === args.note) return { report: asked.answer, reopened: false };
+    const report = omitAbsent({ ref: asked.external_ref, status: args.status, note: args.note, url: args.url, by: 'forge:mock-user', at: new Date().toISOString() });
+    asked.answer = report;
+    (asked.work ??= []).push(report);
+    const reopened = asked.status === 'snoozed';
+    if (reopened) { asked.status = 'open'; asked.reopened = true; }
+    return { report, reopened };
+  }
   const it = acceptedWork(b, args.ref);
   if (!['started', 'pr_open', 'done', 'blocked'].includes(args.status)) throw new ToolError('bad-input', 'status is one of started|pr_open|done|blocked');
   if (args.url !== undefined && !/^https:\/\/\S+$/.test(String(args.url))) throw new ToolError('bad-input', 'url must be an https link');
@@ -608,12 +658,16 @@ function mockDecide(b, args) {
   if (args.snooze_until !== undefined && (args.status !== 'snoozed' || !/^\d{4}-\d{2}-\d{2}$/.test(String(args.snooze_until)))) {
     throw new ToolError('bad-input', 'snooze_until is YYYY-MM-DD and goes only with status snoozed');
   }
+  const ask = args.ask === true || args.ask === 'true';
+  if (args.ask !== undefined && (!ask || args.status !== 'snoozed' || !str(args.note))) {
+    throw new ToolError('bad-input', 'ask is "true", goes only with status snoozed, and needs the question as the note');
+  }
   const keys = str(args.project_key) ? [String(args.project_key)] : Object.keys(b.projects);
   const key = keys.find((k) => b.projects[k]?.items?.[args.fp]);
   if (!key) throw new ToolError('bad-input', `no inbox item for fp ${args.fp}`);
   const p = b.projects[key];
   const v = applyVerdict(b, p, p.items[args.fp], { status: args.status, reason: args.reason, note: args.note, merged_into: args.merged_into,
-    snooze_until: args.snooze_until, decided_by: str(args.decided_by) ? args.decided_by : 'forge:mock-user' });
+    snooze_until: args.snooze_until, decided_by: str(args.decided_by) ? args.decided_by : 'forge:mock-user', ask: ask ? args.note : undefined });
   const { seq, ...out } = v;
   return { verdict: out };
 }
@@ -622,7 +676,7 @@ function mockDecide(b, args) {
  * Decides `item` and appends its verdict: the one decision step `mock_decide` and `dowser_verdicts_record` share. An
  * accept fabricates the Jira issue first (with `labels`, kept on the item); the verdict carries it.
  * @param {Backend} b @param {Project} p @param {Item} item
- * @param {{status: string, reason?: string, note?: string, merged_into?: string, snooze_until?: string, decided_by: string, labels?: string[]}} d
+ * @param {{status: string, reason?: string, note?: string, merged_into?: string, snooze_until?: string, decided_by: string, labels?: string[], ask?: string}} d
  * @returns {Verdict}
  */
 function applyVerdict(b, p, item, d) {
@@ -637,12 +691,16 @@ function applyVerdict(b, p, item, d) {
     if (d.labels?.length) item.labels = d.labels;
   }
   const decidedAt = new Date(Date.now() + p.verdicts.length).toISOString();
+  // an ask stands until the next decision; its answer belongs to it
+  delete item.answer;
+  if (d.status === 'snoozed' && str(d.ask)) { item.ask = d.ask; item.asked_at = decidedAt; } else { delete item.ask; delete item.asked_at; }
   /** @type {Verdict} */
   const v = /** @type {Verdict} */ (omitAbsent({
     seq: b.next_seq++, fp: item.fp, status: d.status, reason: d.reason, note: d.note, merged_into: d.merged_into,
     decided_by: d.decided_by, decided_at: decidedAt, external_ref: item.external_ref,
     issue_ref: d.status === 'accepted' ? item.issue_ref : undefined, issue_url: d.status === 'accepted' ? item.issue_url : undefined,
     snooze_until: d.status === 'snoozed' ? d.snooze_until : undefined,
+    ask: d.status === 'snoozed' ? d.ask : undefined,
   }));
   p.verdicts.push(v);
   return v;

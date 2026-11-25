@@ -280,7 +280,7 @@ export const RESOLVERS = {
     return accept(d, { ref, jira_project_key: optStr(p, 'jira_project_key'), issue_type_id: optStr(p, 'issue_type_id'), note: p.note, revision: p.revision }, who(id, via));
   },
   'verdict.reject': async (d, p, id, via, acc) => reject(d, { refs: await openRefs(acc, p.refs), reason: p.reason, note: p.note }, who(id, via)),
-  'verdict.snooze': async (d, p, id, via, acc) => snooze(d, { refs: await openRefs(acc, p.refs), note: p.note, until: p.until }, who(id, via)),
+  'verdict.snooze': async (d, p, id, via, acc) => snooze(d, { refs: await openRefs(acc, p.refs), note: p.note, until: p.until, ask: p.ask }, who(id, via)),
   'verdict.merge': async (d, p, id, via, acc) => merge(d, await openMerge(acc, p.ref, p.into, p.target), who(id, via)),
   // "Possibly already in Jira" (core/sources.mjs): read-only; the search runs as the caller, in the inbox's Jira project
   'jira.related': async (d, p, _, __, acc) => {
