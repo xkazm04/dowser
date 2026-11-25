@@ -159,7 +159,20 @@ number and not an impression.
   files the extras in `reserve`, so a seeded item found only in reserve does not count here; it
   is listed under `reserve_hits` and still counts in `recall`. Rows without `budget_scope`
   (written before 2026-10-31) counted every survivor, reserve included: do not compare them with ranked-band
-  rows. Read the number with
+  rows. **The cut (`budget_scope: cut`, from 2026-11-25).** A one-lens scan gets every free run
+  slot, so the store ranks every survivor and a `ranked` row cannot fall below found / budget
+  (every ranked row from 2026-10-30 to 2026-11-24 reads 1.0). lens-eval now applies the budget
+  in the scorer: the survivors in the store's order (score, confidence, evidence count, fp) are
+  ranked up to the budget, the rest are reserve. On that order the row adds `ndcg_at_budget`
+  (gains priority 1 = 3, 2 = 2, 3 = 1, anything else 0, a repeat card on one item 0),
+  `p1_worst_rank` (the worst position of a priority-1 item's best card; absent when one was
+  missed) and `impact_err` (mean gap between a found item's card `impact` and the item's
+  `expected_impact` in `_expected.json`). Never compare `cut` rows with `ranked` or `all` rows.
+  Each scored run saves its `show` outputs beside the evals file
+  (`lens-eval-captures/<ts>-<lens>.json`, named in the row's `capture`):
+  `node tools/lens-eval.mjs --rescore <capture> [--per-run n]` re-scores it at $0, so a scorer,
+  budget or fixture-label change is measured on every captured run without a new scan.
+  Read the number with
   `priority1_found` of `priority1_total` (a lens that fills its budget with minor findings
   scores well on recall and badly here) and `focus_found` of `focus_total` (whether the team's
   focus moved the choice). `recall` is seeded items found over all seeded items; with more
