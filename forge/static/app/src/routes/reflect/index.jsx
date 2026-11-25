@@ -6,11 +6,11 @@ import { call } from '../../api.js';
 import { Button, ErrorState, Lozenge, SectionMessage, useAsync } from '../../components/ui.jsx';
 import { EmptyArt } from '../../components/Brand.jsx';
 import {
-  LENS_LABELS, RATINGS, RATING_APPEARANCE, RATING_LABELS, REASON_LABELS, STATUS_APPEARANCE, STATUS_LABELS,
+  LENS_LABELS, RATINGS, RATING_APPEARANCE, RATING_LABELS, REASON_LABELS, STATUS_APPEARANCE, STATUS_LABELS, VERDICT_LABELS,
   deciderName, formatDate, formatDay, plural,
 } from '../../components/labels.js';
 import { BarTrend, HBars, StackedBar } from './charts.jsx';
-import { readDupRate, readyToRate, trustChangeReason, withOutcome, withRule } from './readouts.js';
+import { predictionLine, readDupRate, readyToRate, trustChangeReason, withOutcome, withRule } from './readouts.js';
 import './reflect.css';
 import './learn.css';
 import { LensDot } from '../inbox/parts.jsx';
@@ -49,6 +49,11 @@ export default function Reflect({ context }) {
   }, [inboxes.status, inboxes.data, projectKey]);
   const cw = useCommitWindow();
   const sample = inboxes.status === 'ready' ? sampleShown(inboxes.data, projectKey) : undefined;
+  // the selected inbox's "Did Dowser call it?" figure, as Body read it: the sample strip says it in one line
+  const [prediction, setPrediction] = useState(/** @type {any} */ (undefined));
+  // bumped after the sample's next scan replays, so the whole tab reads again
+  const [nonce, setNonce] = useState(0);
+  useEffect(() => { setPrediction(undefined); }, [projectKey]);
 
   return (
     <main className="dwr-page">
@@ -64,7 +69,7 @@ export default function Reflect({ context }) {
           </label>
         )}
       </header>
-      {sample && <SampleStrip inbox={sample} context={context} notify={cw.notify} onRemoved={() => { setProjectKey(''); inboxes.reload(); }} />}
+      {sample && <SampleStrip inbox={sample} context={context} notify={cw.notify} prediction={prediction} onRemoved={() => { setProjectKey(''); inboxes.reload(); }} onNext={() => { inboxes.reload(); setNonce((n) => n + 1); }} />}
       {inboxes.status === 'loading' && <div className="dw-skel dw-skel-card" role="status" aria-label="Loading the inboxes" />}
       {inboxes.status === 'error' && <ErrorState what="The inbox list" error={inboxes.error} onRetry={inboxes.reload} />}
       {inboxes.status === 'ready' && inboxes.data.length === 0 && (
@@ -74,7 +79,7 @@ export default function Reflect({ context }) {
           <p>An inbox appears when a scan first pushes proposals. Run <code>/dowser</code> in Claude Code or Codex, in the repository.</p>
         </section>
       )}
-      {projectKey && <Body key={projectKey} projectKey={projectKey} />}
+      {projectKey && <Body key={`${projectKey}:${nonce}`} projectKey={projectKey} onPrediction={setPrediction} />}
       <ToastRegion cw={cw} />
     </main>
   );
@@ -125,9 +130,10 @@ export function digestLines(d) {
   return lines;
 }
 
-function Body({ projectKey }) {
+function Body({ projectKey, onPrediction }) {
   const r = useReflect(projectKey);
   const d = r.data;
+  useEffect(() => { if (r.status === 'ready') onPrediction?.(d?.prediction); }, [r.status, d, onPrediction]);
   // one call feeds the whole page, so one failure reads as one failure, in place of everything it feeds
   if (r.status === 'error') return <ErrorState what="The Learning data" error={r.error} onRetry={r.reload} />;
   return (
@@ -158,6 +164,9 @@ function Body({ projectKey }) {
         </Section>
         <Section id="decided" wide title="Decided rules and recorded outcomes" hint="What you already answered." r={r} empty={!d || ((d.rules ?? []).filter((x) => x.state !== 'offered').length === 0 && (d.outcomes ?? []).length === 0)} emptyText="No rule has been decided and no outcome recorded yet.">
           {d && <Decided rules={(d.rules ?? []).filter((x) => x.state !== 'offered')} outcomes={d.outcomes ?? []} />}
+        </Section>
+        <Section id="calls" wide title="Did Dowser call it?" hint="Each accept, reject and snooze a person made, scored against the verdict the scan predicted for that card at that moment. Merges and a delegate's verdicts are left out, and the prediction is never part of the decision bar." r={r} empty={!d || !d.prediction} emptyText="Nothing scored yet. A figure appears after you decide a card that carries the scan's predicted verdict.">
+          {d?.prediction && <Calls prediction={d.prediction} />}
         </Section>
         <Section id="trust" wide title="Trust" hint="How often the scan's predicted verdict matched yours, per kind of proposal. A technical slice starts at level 1 and a product slice at level 0. At level 1 a slice's top proposals skip the pre-triage in the scan and arrive marked machine pre-triaged; accepting one stays your click. A reject or snooze of a pre-triaged proposal drops the slice a level." r={r} empty={!d || !d.trust || (d.trust.slices.length === 0 && d.trust.events.length === 0)} emptyText="No trust yet. It grows from your accept, reject and snooze decisions once the scan sends it.">
           {d?.trust && <Trust trust={d.trust} />}
@@ -508,6 +517,65 @@ function WhyNo({ rejects, notes }) {
           </ul>
         )}
     </>
+  );
+}
+
+/** How the person decided, in the misses list: "Rejected as False positive". */
+const decidedAs = (m) => `${STATUS_LABELS[m.status] ?? m.status}${m.status === 'rejected' && m.reason ? ` as ${REASON_LABELS[m.reason] ?? m.reason}` : ''}`;
+
+/** One axis of the score: "2 of 3 called", with the rate from 5 decisions; "none yet" when absent. */
+const axisText = (a) => (a ? `${a.agreed} of ${a.n} called${a.rate !== undefined ? ` (${Math.round(a.rate * 100)}%)` : ''}` : 'none yet');
+
+/** "Did Dowser call it?": the headline, the per-lens table (a rate only from 5 decisions) and the newest misses. */
+function Calls({ prediction: p }) {
+  return (
+    <div className="dwr-decided">
+      <div>
+        <p className="dwr-reading">{predictionLine(p)}</p>
+        <table className="dw-table dwr-trust">
+          <thead><tr><th scope="col">Lens</th><th scope="col">Decisions</th><th scope="col">Called</th><th scope="col">Rated higher</th><th scope="col">Rated lower</th><th scope="col">Rate</th></tr></thead>
+          <tbody>
+            {p.lenses.map((l) => (
+              <tr key={l.lens}>
+                <th scope="row"><span className="dwr-trust__slice"><LensDot lens={l.lens} />{LENS_LABELS[l.lens] ?? l.lens}</span></th>
+                <td>{l.n}</td><td>{l.agreed}</td><td>{l.overrated}</td><td>{l.underrated}</td>
+                <td>{l.rate !== undefined ? `${Math.round(l.rate * 100)}%` : <span className="dwr-muted">from 5 decisions</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {(p.blind || p.seen) && (
+          <p className="dwr-reading">
+            Decided with the prediction sealed: {axisText(p.blind)}. Decided with it shown: {axisText(p.seen)}.
+            <span className="dwr-muted"> Blind verdicts (Settings) separate calibration from following Dowser&rsquo;s call.</span>
+          </p>
+        )}
+        {(p.methods ?? []).length > 0 && (
+          <p className="dwr-muted">By how the scan checked: {p.methods.map((m) => `${m.method} ${axisText(m)}`).join('; ')}.</p>
+        )}
+      </div>
+      <div>
+        <h4 className="dwr-h4 dwr-h4--first">Newest misses</h4>
+        {p.misses.length === 0
+          ? <p className="dwr-muted">No miss yet: every scored decision matched the prediction.</p>
+          : (
+            <ul className="dwr-notes">
+              {p.misses.map((m) => (
+                <li key={`${m.ref}:${m.decided_at}`}>
+                  <div className="dwr-notes__head">
+                    <span className="dwr-ref">{m.ref}</span>
+                    <Lozenge appearance={STATUS_APPEARANCE[m.status] ?? 'default'}>{decidedAs(m)}</Lozenge>
+                    <strong>{m.title}</strong>
+                  </div>
+                  <p className="dwr-notes__text"><strong>Dowser said {VERDICT_LABELS[m.predicted] ?? m.predicted}</strong>{m.predicted_why ? `: ${m.predicted_why}` : ''}</p>
+                  {m.note && <div className="dw-note">{m.note}</div>}
+                  <div className="dwr-need__when"><LensDot lens={m.lens} /> {LENS_LABELS[m.lens] ?? m.lens} · {formatDate(m.decided_at)}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+      </div>
+    </div>
   );
 }
 

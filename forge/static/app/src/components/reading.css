@@ -180,6 +180,8 @@
 :root .dwr-facts dt { font-size: 12px; line-height: 20px; font-weight: 653; color: var(--ds-text-subtle, #505258); }
 :root .dwr-facts dd { margin: 0; line-height: 20px; min-width: 0; }
 :root .dwr-why { font-size: 13px; line-height: 18px; color: var(--ds-text-subtle, #505258); margin-top: 2px; max-width: 60ch; }
+/* What the scan checked / what would change this verdict: the producer's own words, at the reading width of the rows around */
+:root .dwr-facts dd.dwr-eval { max-width: 68ch; }
 :root .dwr-section { margin-top: 24px; }
 :root .dwr-h3 { font-size: 14px; line-height: 20px; font-weight: 653; margin: 0 0 8px; }
 :root .dwr-count {
@@ -380,6 +382,8 @@
 :root .dw-sample__text code { font-size: 12px; }
 :root .dw-sample__act { display: inline-flex; align-items: center; gap: 12px; flex: none; }
 :root .dw-sample__link { font-weight: 500; }
+/* "Did Dowser call it?" after the sample is decided: its own full-width line, under the text and actions */
+:root .dw-sample__calls { margin: 0; flex: 1 1 100%; order: 3; font-weight: 500; }
 :root .dw-sample .dw-sample__remove { background: var(--ds-background-neutral, #0515240F); }
 :root .dw-sample .dw-sample__remove:hover { background: var(--ds-background-neutral-hovered, #0B120E24); }
 
@@ -426,3 +430,7 @@
 :root .dw-setup__status--ok .dw-setup__icon { background: var(--ds-icon-success, #6A9A23); color: var(--ds-text-inverse, #FFFFFF); }
 :root .dw-setup__icon--wait { border: 2px solid var(--ds-border-bold, #7D818A); box-sizing: border-box; }
 :root .dw-setup__loading { display: flex; gap: 8px; align-items: center; color: var(--ds-text-subtle, #505258); margin: 8px 0 0; }
+
+/* "Possibly already in Jira" above the card in the reading pane: numbered so `m` then `1`-`3` reads off the screen */
+:root .dwr-related { margin: 0 0 12px; }
+:root .dwr-related__list { margin: 4px 0; padding-left: 22px; line-height: 20px; }

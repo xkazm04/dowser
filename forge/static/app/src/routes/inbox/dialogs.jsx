@@ -7,10 +7,11 @@ import { call } from '../../api.js';
 import { allPages } from './triage.js';
 import { COMMIT_MS } from '../../components/useCommitWindow.js';
 import { Button, Dialog, SectionMessage, Spinner } from '../../components/ui.jsx';
-import { DW_REF_RE, JIRA_KEY_RE, REASONS, issuePreview, plural } from '../../components/labels.js';
+import { DW_REF_RE, JIRA_KEY_RE, REASONS, evaluationLines, issuePreview, plural } from '../../components/labels.js';
 import { Markdown } from '../../components/Markdown.jsx';
 import { Artifact } from '../../components/Artifact.jsx';
 import { safeHref } from '../../safeHref.js';
+import { relatedCache } from './useRelated.js';
 
 /** Escape while a call runs: the call cannot be taken back, so the dialog stays until it answers. */
 const ignoreClose = () => {};
@@ -26,11 +27,19 @@ function FocusedLine({ role, children }) {
   return <div ref={ref} role={role} tabIndex={-1} style={{ outline: 'none', marginTop: 8 }}>{children}</div>;
 }
 
+/** The server's answer when a push revised the card after the preview opened (forge/src/core/verdicts.mjs accept). */
+const REVISED = 'changed since you opened the preview';
+
 /**
- * Accept: target Jira project + issue type, pre-filled with the inbox default; preview of the issue.
- * @param {{card: any, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void}} props
+ * Accept: target Jira project + issue type, pre-filled with the inbox default; preview of the issue. The accept sends the
+ * revision the preview was built from: when a push revised the card meanwhile, the server refuses it and names the
+ * change, and the dialog reloads the card, shows what changed above the new preview and asks again, keeping the
+ * project, issue type and note. An identical re-push keeps the revision, so it needs no second confirmation.
+ * @param {{card: any, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void, blind?: boolean}} props
  */
-export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }) {
+export function AcceptDialog({ card: listed, onClose, onDone, onFailed, onBeforeSubmit, blind }) {
+  const [card, setCard] = useState(listed);
+  const [changed, setChanged] = useState('');
   const [meta, setMeta] = useState(/** @type {{inbox?: any, projects?: any[], error?: string, settingsFailed?: boolean} | null} */ (null));
   const [project, setProject] = useState('');
   const [issueType, setIssueType] = useState('');
@@ -68,8 +77,10 @@ export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }
   async function submit() {
     setBusy(true); setError('');
     onBeforeSubmit?.();
-    /** @type {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string}} */
+    /** @type {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string, blind?: boolean}} */
     const payload = { ref: card.ref };
+    if (card.revision) payload.revision = card.revision;
+    if (blind !== undefined) payload.blind = blind;
     if (note.trim()) payload.note = note.trim();
     if (meta?.projects && project && issueType) { payload.jira_project_key = project; payload.issue_type_id = issueType; }
     try {
@@ -77,6 +88,14 @@ export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }
       onDone(res.card);
     } catch (e) {
       const msg = String(e?.message ?? 'The accept failed.');
+      if (msg.includes(REVISED)) {
+        // not a failure: the card moved under the preview. Show the new content and ask again; nothing was filed.
+        try {
+          const fresh = await call('proposal.get', { ref: card.ref });
+          setCard(fresh.card); setChanged(msg); setBusy(false);
+          return;
+        } catch { /* the reload failed: report the refusal as it is */ }
+      }
       setError(msg); onFailed(card.ref, msg); setBusy(false);
     }
   }
@@ -87,9 +106,17 @@ export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }
       onClose={busy ? ignoreClose : onClose}
       footer={<>
         <Button appearance="subtle" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button appearance="primary" onClick={submit} disabled={!canSubmit} busy={busy}>Create issue</Button>
+        <Button appearance="primary" onClick={submit} disabled={!canSubmit} busy={busy}>{changed ? 'Create issue as shown now' : 'Create issue'}</Button>
       </>}
     >
+      {changed && (
+        <FocusedLine role="alert">
+          <SectionMessage appearance="warning" title="This proposal changed while the preview was open">
+            <p>{changed.replace(/ Nothing was created in Jira; check the new preview and confirm again$/, '')}</p>
+            <p>Nothing was created in Jira. The preview below is the proposal as it is now; confirm again to create that issue.</p>
+          </SectionMessage>
+        </FocusedLine>
+      )}
       {!meta && <p><Spinner label="Loading Jira projects" /> Loading Jira projects…</p>}
       {meta?.error && (
         <SectionMessage appearance="warning">
@@ -189,9 +216,12 @@ export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }
  * Merge into another open/accepted item (by ref or title) or into a Jira issue key. Both lists follow every page of the
  * card's inbox, unfiltered; `openCards` (the rows on the page) stay listed while they load or when they fail, and `hidden`
  * holds what this page already decided, which the server may still list in its undo window.
- * @param {{card: any, openCards: any[], hidden: Set<string>, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void}} props
+ * @param {{card: any, openCards: any[], hidden: Set<string>, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void, blind?: boolean}} props
  */
-export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed, onBeforeSubmit }) {
+export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed, onBeforeSubmit, blind }) {
+  // "Possibly already in Jira" (useRelated, already fetched for the selected card): numbered, `1`-`3` merges into one
+  const lookAlikes = relatedCache.get(card.ref)?.issues ?? [];
+  const [jiraPick, setJiraPick] = useState('');
   // null while loading; `failed` when a list could not load (then the list says it may be short)
   const [loaded, setLoaded] = useState(/** @type {{items: any[], failed: boolean} | null} */ (null));
   const [cutShort, setCutShort] = useState(false);
@@ -227,14 +257,16 @@ export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed
   const key = jiraKey.trim().toUpperCase();
   // a pick the search has hidden is not on screen, so it is not what the person confirms: it counts again when it shows
   const pickHidden = Boolean(picked) && !candidates.some((c) => c.ref === picked);
-  const into = key || (pickHidden ? '' : picked);
+  const into = key || jiraPick || (pickHidden ? '' : picked);
   const keyInvalid = Boolean(key) && !JIRA_KEY_RE.test(key) && !DW_REF_RE.test(key);
 
-  async function submit() {
+  /** @param {string} [jiraKeyOverride]  a look-alike's key (the `1`-`3` keys): an explicit Jira target */
+  async function submit(jiraKeyOverride) {
     setBusy(true); setError('');
     onBeforeSubmit?.();
+    const target = jiraKeyOverride ?? (!key && jiraPick ? jiraPick : undefined);
     try {
-      const res = await call('verdict.merge', { ref: card.ref, into });
+      const res = await call('verdict.merge', { ...(target ? { ref: card.ref, into: target, target: 'jira' } : { ref: card.ref, into }), ...(blind !== undefined ? { blind } : {}) });
       onDone(res.card);
     } catch (e) {
       const msg = String(e?.message ?? 'The merge failed.');
@@ -242,16 +274,43 @@ export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed
     }
   }
 
+  // `1`-`3` merge into that look-alike (not while typing in a field: a DW number or Jira key can hold digits)
+  useEffect(() => {
+    if (!lookAlikes.length) return undefined;
+    function onKey(e) {
+      const t = e.target;
+      if (busy || e.ctrlKey || e.metaKey || e.altKey || (t instanceof HTMLInputElement && t.type === 'text') || t instanceof HTMLTextAreaElement) return;
+      const n = Number(e.key);
+      if (!/^[1-9]$/.test(e.key) || n > lookAlikes.length) return;
+      e.preventDefault();
+      setJiraPick(lookAlikes[n - 1].key);
+      submit(lookAlikes[n - 1].key);
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+
   return (
     <Dialog
       title={`Merge ${card.ref}`}
       onClose={busy ? ignoreClose : onClose}
       footer={<>
         <Button appearance="subtle" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button appearance="primary" onClick={submit} disabled={!into || keyInvalid || busy} busy={busy}>Merge</Button>
+        <Button appearance="primary" onClick={() => submit()} disabled={!into || keyInvalid || busy} busy={busy}>Merge</Button>
       </>}
     >
       <p className="dw-subtle" style={{ marginTop: 0 }}>Merge only the same work: the same capability or defect in the same place.</p>
+      {lookAlikes.length > 0 && (
+        <fieldset className="dw-radio-list" aria-label="Possibly already in Jira" disabled={Boolean(key) || busy}>
+          <span className="dw-label">Possibly already in Jira <span className="dw-subtlest">(press 1-{lookAlikes.length} to merge into one)</span></span>
+          {lookAlikes.map((i, n) => (
+            <label key={i.key} className="dw-radio">
+              <input type="radio" name="dw-merge-jira" value={i.key} checked={jiraPick === i.key} onChange={() => { setJiraPick(i.key); setPicked(''); }} />
+              <span><span className="dw-subtlest">{n + 1} · Jira issue {i.key}</span> {i.title}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <div className="dw-field">
         <label htmlFor="dw-merge-q">Find an open or accepted proposal</label>
         <input id="dw-merge-q" className="dw-input" value={query} disabled={busy} onChange={(e) => setQuery(e.target.value)} placeholder="DW-12 or words from the title" autoComplete="off" />
@@ -273,7 +332,7 @@ export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed
         )}
         {candidates.map((c) => (
           <label key={c.ref} className="dw-radio">
-            <input type="radio" name="dw-merge-into" value={c.ref} checked={picked === c.ref} onChange={() => setPicked(c.ref)} />
+            <input type="radio" name="dw-merge-into" value={c.ref} checked={picked === c.ref} onChange={() => { setPicked(c.ref); setJiraPick(''); }} />
             <span><span className="dw-subtlest">{c.ref} · {c.status}</span> {c.title}</span>
           </label>
         ))}
@@ -285,6 +344,37 @@ export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed
       </div>
       {busy && <FocusedLine role="status"><Spinner label="Working" /> Merging {card.ref} into {into}. It cannot be cancelled now.</FocusedLine>}
       {error && <FocusedLine role="alert"><SectionMessage appearance="error"><p>{error}</p></SectionMessage></FocusedLine>}
+    </Dialog>
+  );
+}
+
+/**
+ * Ask for proof (L1): snooze one card as a question a coding agent connected over MCP answers in the repository. The
+ * question starts from the card's own "Falsified if" line, so the check is the one that would change the verdict. The
+ * inbox sends it after the undo window, like a snooze.
+ * @param {{card: any, onClose: () => void, onSubmit: (question: string) => void}} props
+ */
+export function AskDialog({ card, onClose, onSubmit }) {
+  const falsifier = evaluationLines(card.body).falsified;
+  const [question, setQuestion] = useState(falsifier ? `Check whether ${falsifier.replace(/[.\s]+$/, '')}.` : '');
+  const q = question.trim();
+  return (
+    <Dialog
+      title={`Ask for proof on ${card.ref}`}
+      onClose={onClose}
+      footer={<>
+        <Button appearance="subtle" onClick={onClose}>Cancel</Button>
+        <Button appearance="primary" onClick={() => onSubmit(q)} disabled={!q}>Ask and snooze</Button>
+      </>}
+    >
+      <div className="dw-field">
+        <label htmlFor="dw-ask-q">What should a coding agent check?</label>
+        <textarea id="dw-ask-q" className="dw-textarea" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} autoFocus aria-describedby="dw-ask-help" />
+        <span id="dw-ask-help" className="dw-subtlest">
+          {falsifier ? 'Filled in from what the scan said would change this verdict. ' : ''}
+          The card is snoozed until an agent answers with dowser_work_report; the answer reopens it here, marked as the agent&rsquo;s word unless it pushed evidence.
+        </span>
+      </div>
     </Dialog>
   );
 }

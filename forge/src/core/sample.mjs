@@ -26,11 +26,17 @@ export { SAMPLE_KEY, isSampleKey };
  * @typedef {import('./types.mjs').SampleRemoveOutput} SampleRemoveOutput
  * @typedef {import('./types.mjs').SetupStatus} SetupStatus
  * @typedef {{repo_url: string, head_sha: string, scanned_at: string, run_id: string, harness?: string, model?: string}} SampleFileSource
- * @typedef {{schema: 'dowser-sample/1', source: SampleFileSource, lens_kinds_json: string, proposals: Record<string, any>[],
- *   areas: Record<string, any>[], trust_json?: string, placeholder?: boolean}} SampleFile
+ * @typedef {{source: SampleFileSource, lens_kinds_json: string, proposals: Record<string, any>[], areas?: Record<string, any>[],
+ *   deliveries_json: string}} SampleRun  a later real scan of the same repository (dowser-sample/2), replayed by `sample.next`:
+ *   its cards, and the skill's quote re-check of every card of the runs before it at this run's head (`deliveries_json`)
+ * @typedef {{schema: 'dowser-sample/1' | 'dowser-sample/2', source: SampleFileSource, lens_kinds_json: string, proposals: Record<string, any>[],
+ *   areas: Record<string, any>[], trust_json?: string, placeholder?: boolean, runs?: SampleRun[]}} SampleFile
+ *   `runs` (dowser-sample/2 only): the later scans, oldest first; run 1 stays at the top level, so `sample.load` is unchanged
  */
 
-export const SAMPLE_SCHEMA = 'dowser-sample/1';
+export const SAMPLE_SCHEMA = 'dowser-sample/2';
+/** The bundle schemas `checkSample` reads: /1 is one run, /2 adds the ordered later `runs`. */
+export const SAMPLE_SCHEMAS = /** @type {const} */ (['dowser-sample/1', 'dowser-sample/2']);
 /**
  * Cards per push of the sample load: a whole push (PUSH_MAX). A push files its cards as sets (push.mjs `fileAll`),
  * about a dozen statements however many cards it carries, so a chunk is well under a second on Forge SQL.
@@ -70,7 +76,7 @@ const REMOVE = /** @type {const} */ ([
  */
 export function checkSample(raw) {
   const bad = (/** @type {string} */ why) => new AppError('unavailable', `the bundled sample is not usable (${why}); report it`);
-  if (!isObj(raw) || raw.schema !== SAMPLE_SCHEMA) throw bad(`schema is not ${SAMPLE_SCHEMA}`);
+  if (!isObj(raw) || !(/** @type {readonly unknown[]} */ (SAMPLE_SCHEMAS)).includes(raw.schema)) throw bad(`schema is not one of ${SAMPLE_SCHEMAS.join(', ')}`);
   const s = raw.source;
   if (!isObj(s) || !str(s.repo_url) || !str(s.head_sha) || !str(s.scanned_at) || !str(s.run_id)) throw bad('source needs repo_url, head_sha, scanned_at and run_id');
   if (!Array.isArray(raw.proposals) || raw.proposals.length === 0) throw bad('it holds no proposals');
@@ -87,6 +93,30 @@ export function checkSample(raw) {
   for (const [i, a] of raw.areas.entries()) {
     const why = areaProblem(a);
     if (why) throw bad(`areas[${i}]: ${why}`);
+  }
+  if (raw.runs !== undefined) {
+    if (raw.schema !== 'dowser-sample/2' || !Array.isArray(raw.runs)) throw bad('runs goes only in dowser-sample/2, as a list');
+    const ids = new Set([String(s.run_id)]);
+    for (const [r, run] of raw.runs.entries()) {
+      const at = `runs[${r}]`;
+      const rs = isObj(run) ? run.source : undefined;
+      if (!isObj(run) || !isObj(rs) || !str(rs.repo_url) || !str(rs.head_sha) || !str(rs.scanned_at) || !str(rs.run_id)) throw bad(`${at}.source needs repo_url, head_sha, scanned_at and run_id`);
+      if (ids.has(String(rs.run_id))) throw bad(`${at}.source.run_id repeats an earlier run`);
+      ids.add(String(rs.run_id));
+      if (!Array.isArray(run.proposals) || typeof run.deliveries_json !== 'string') throw bad(`${at} needs proposals and deliveries_json`);
+      /** @type {Record<string, string[]> | undefined} */
+      let rk;
+      try { rk = parseLensKinds({ lens_kinds_json: run.lens_kinds_json }); } catch (e) { throw bad(`${at}: ${/** @type {Error} */ (e).message}`); }
+      if (!rk) throw bad(`${at}.lens_kinds_json is missing`);
+      for (const [i, p] of run.proposals.entries()) {
+        const c = checkRecord(p, rk);
+        if (!c.ok) throw bad(`${at}.proposals[${i}]: ${c.why}`);
+      }
+      for (const [i, a] of (Array.isArray(run.areas) ? run.areas : []).entries()) {
+        const why = areaProblem(a);
+        if (why) throw bad(`${at}.areas[${i}]: ${why}`);
+      }
+    }
   }
   return /** @type {SampleFile} */ (raw);
 }
@@ -144,6 +174,75 @@ export async function loadSample(deps, accountId, sample = SELF_SCAN, { budgetMs
     await reflectSync(deps, { project_key: SAMPLE_KEY, trust_json: s.trust_json }, opt);
   }
   return { project_key: SAMPLE_KEY, created };
+}
+
+/**
+ * `sample.next` (the sample's second act): replays the next bundled later scan (`runs`, oldest first) whose run is not
+ * yet among the sample's pushes - its cards through the same push code a scan uses (so a rejection holds, a snoozed
+ * card whose evidence grew reopens with its delta, new cards arrive as new), then the skill's quote re-check of the
+ * earlier runs' cards at that scan's head (`reflectSync` deliveries_json: code state on every card, C3). The answer is
+ * built from what the push did. Budgeted and resumable like `sample.load` (`more: true`: call again; the run's push
+ * rows say what is filed). With every bundled run replayed it answers `already: true` and writes nothing.
+ * @param {Deps} deps
+ * @param {string} accountId
+ * @param {unknown} [sample]  the sample file (default: the bundled one; tests pass their own)
+ * @param {{budgetMs?: number}} [o]
+ * @returns {Promise<import('./types.mjs').SampleNextOutput>}
+ */
+export async function nextSample(deps, accountId, sample = SELF_SCAN, { budgetMs = SAMPLE_BUDGET_MS } = {}) {
+  const start = deps.now().getTime();
+  let steps = 0;
+  const mayStart = () => steps++ === 0 || deps.now().getTime() - start < budgetMs;
+  const s = checkSample(sample);
+  const { db } = deps;
+  if (!(await getInbox(db, SAMPLE_KEY))) throw new AppError('bad-input', 'load the sample first: there is no sample inbox to run the next scan on');
+  await accessFor(deps, accountId).inbox(SAMPLE_KEY);
+  const pushed = new Set((await db.query('SELECT DISTINCT run_id FROM pushes WHERE project_key = ?', [SAMPLE_KEY])).map((r) => String(r.run_id)));
+  // a run whose push started but whose re-check is not stored yet resumes; one fully replayed (pushed, and its re-check
+  // stored at its head) is skipped
+  /** @type {SampleRun | undefined} */
+  let run;
+  for (const r of s.runs ?? []) {
+    if (!pushed.has(r.source.run_id)) { run = r; break; }
+    const wanted = JSON.parse(r.deliveries_json).length;
+    const stored = wanted ? Number((await db.query('SELECT COUNT(*) AS n FROM deliveries WHERE project_key = ? AND code_sha = ?', [SAMPLE_KEY, r.source.head_sha]))[0]?.n ?? 0) : 0;
+    if (wanted && stored === 0) { run = r; break; }
+  }
+  if (!run) return { project_key: SAMPLE_KEY, created: 0, already: true };
+  const opt = { sample: true, scannedAt: run.source.scanned_at };
+  const have = new Set((await db.query('SELECT fp FROM proposals WHERE project_key = ? AND last_run_id = ?', [SAMPLE_KEY, run.source.run_id])).map((r) => String(r.fp)));
+  const todo = run.proposals.filter((p) => !have.has(String(p.fp)));
+  const tally = { created: 0, updated: 0 };
+  const result = () => ({ project_key: SAMPLE_KEY, run_id: run.source.run_id, head_sha: run.source.head_sha, scanned_at: run.source.scanned_at, ...tally });
+  for (let i = 0; i < todo.length; i += SAMPLE_CHUNK) {
+    if (!mayStart()) return { ...result(), more: /** @type {const} */ (true) };
+    const out = await pushProposals(deps, {
+      project_key: SAMPLE_KEY, run_id: run.source.run_id, repo_url: run.source.repo_url, head_sha: run.source.head_sha,
+      proposals_json: JSON.stringify(todo.slice(i, i + SAMPLE_CHUNK)), lens_kinds_json: run.lens_kinds_json,
+    }, accountId, opt);
+    for (const r of out.results) if (r.result === 'created') tally.created++; else if (r.result === 'updated' || r.result === 'merged-existing') tally.updated++;
+  }
+  if (!pushed.has(run.source.run_id) && todo.length === 0) {
+    // a run that re-found nothing still lands as a push of its own, so the retro shows it
+    await pushProposals(deps, { project_key: SAMPLE_KEY, run_id: run.source.run_id, repo_url: run.source.repo_url, head_sha: run.source.head_sha,
+      proposals_json: '[]', lens_kinds_json: run.lens_kinds_json }, accountId, opt);
+  }
+  if (!mayStart()) return { ...result(), more: /** @type {const} */ (true) };
+  if (Array.isArray(run.areas) && run.areas.length) {
+    await pushAreas(deps, { project_key: SAMPLE_KEY, run_id: run.source.run_id, areas_json: JSON.stringify(run.areas) }, accountId, opt);
+  }
+  await reflectSync(deps, { project_key: SAMPLE_KEY, deliveries_json: run.deliveries_json }, opt);
+  // what the judge sees next: reopened cards and held rejections among this run's cards, and the cards re-checked
+  const fps = run.proposals.map((p) => String(p.fp));
+  const marks = fps.map(() => '?').join(', ');
+  const rows = fps.length ? await db.query(`SELECT status, change_kind, last_run_id FROM proposals WHERE project_key = ? AND fp IN (${marks})`, [SAMPLE_KEY, ...fps]) : [];
+  const rechecked = JSON.parse(run.deliveries_json).length;
+  return {
+    ...result(),
+    reopened: rows.filter((r) => r.status === 'open' && r.change_kind === 'reopened' && String(r.last_run_id) === run.source.run_id).length,
+    held: rows.filter((r) => r.status === 'rejected').length,
+    rechecked,
+  };
 }
 
 /**

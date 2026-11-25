@@ -110,6 +110,28 @@ export function bodyParts(body) {
   return out;
 }
 
+/**
+ * What the scan checked and what would change its verdict, in the producer's words: the `Method:` and `Falsified if:`
+ * lines of the body's "Evaluation" section (scan-finding/1 evaluation lines), each as written after its label. A body
+ * without an Evaluation section, or a section without those lines, answers `{}`; a line that is empty after its label
+ * is left out.
+ * @param {unknown} body
+ * @returns {{method?: string, falsified?: string}}
+ */
+export function evaluationLines(body) {
+  const section = bodyParts(body).find((s) => /^evaluation$/i.test(s.heading));
+  if (!section) return {};
+  /** @type {{method?: string, falsified?: string}} */
+  const out = {};
+  for (const line of section.text.split(/\r?\n/)) {
+    const m = /^\s*(?:[-*]\s+)?(?:\*\*)?(method|falsified if)(?:\*\*)?\s*:(?:\*\*)?\s*(.*?)\s*$/i.exec(line);
+    if (!m || !m[2]) continue;
+    const key = m[1].toLowerCase() === 'method' ? 'method' : 'falsified';
+    if (out[key] === undefined) out[key] = m[2];
+  }
+  return out;
+}
+
 const BENEFIT_RE = /^expected (impact|benefit)$/i;
 const FLOW_RE = /^(flow|steps|how to reproduce|reproduce)$/i;
 
@@ -273,7 +295,8 @@ export const comesBack = (until) => `Comes back at the first scan on or after ${
  * is new and since what; for a reopened card the decision it had, with its reason label and note only when the row
  * holds them. Undefined when the card has no delta (new, or decided).
  * @param {{delta?: {since: 'decision' | 'previous-push', new_evidence: number,
- *   decision?: {status: string, reason?: string, note?: string, decided_by?: string, decided_at?: string, snooze_until?: string}}}} card
+ *   decision?: {status: string, reason?: string, note?: string, decided_by?: string, decided_at?: string, snooze_until?: string, ask?: string},
+ *   answer?: {status: string, note: string, at?: string}}}} card
  * @returns {string | undefined}
  */
 export function deltaLine(card) {
@@ -287,6 +310,16 @@ export function deltaLine(card) {
     ? `rejected${dec.reason ? ` as ${REASON_LABELS[dec.reason] ?? dec.reason}` : ''}${on}`
     : `snoozed${on}`;
   const note = dec.note ? `: ${dec.note}` : '';
+  // an ask (Ask for proof): the coding agent's answer, labelled as its word unless it pushed evidence; growth alone is
+  // not the answer, so the question is still shown as open
+  if (dec.status === 'snoozed' && dec.ask) {
+    const a = d.answer;
+    if (!a) return `${count} since you asked for proof; your check is still unanswered: ${dec.ask}`;
+    const backing = d.new_evidence > 0 ? `, with ${count}` : ` (the agent's word: no evidence was pushed)`;
+    return a.status === 'blocked'
+      ? `Your check could not be run: ${a.note.replace(/[.\s]+$/, '')}${backing}. You asked: ${dec.ask}`
+      : `Answer to your check: ${a.note.replace(/[.\s]+$/, '')}${backing}. You asked: ${dec.ask}`;
+  }
   if (d.new_evidence === 0 && dec.snooze_until) {
     return `Back on its snooze date, ${formatDay(`${dec.snooze_until}T00:00`)}, with no new evidence since it was ${how}${note}`;
   }

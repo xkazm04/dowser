@@ -308,4 +308,20 @@ export const MIGRATIONS = Object.freeze([
   // re-check no longer found (a JSON array), and the commit it read. NULL = not reported.
   { name: 'v036_deliveries_code_gone', statement: 'ALTER TABLE deliveries ADD COLUMN code_gone TEXT' },
   { name: 'v037_deliveries_code_sha', statement: 'ALTER TABLE deliveries ADD COLUMN code_sha VARCHAR(64)' },
+  // "Did Dowser call it?" (core/reflect.mjs predictionOf): the card's predicted verdict (accept | reject | defer) and its
+  // why, stamped on the verdict at decision time, so a later re-push that changes the card's prediction cannot change
+  // what was scored. NULL = the card carried no prediction then (or a verdict from before v038 the backfill could not read).
+  { name: 'v038_verdicts_predicted_verdict', statement: 'ALTER TABLE verdicts ADD COLUMN predicted_verdict VARCHAR(8)' },
+  { name: 'v039_verdicts_predicted_why', statement: 'ALTER TABLE verdicts ADD COLUMN predicted_why TEXT' },
+  // The issue panel (core/cards.mjs panelForIssue) reads the findings merged into a Jira key by `merged_into` on every view.
+  { name: 'v040_proposals_merged_ix', statement: 'CREATE INDEX ix_proposals_merged ON proposals (merged_into)' },
+  // "Ask for proof" (core/work.mjs): the question a reviewer asked when snoozing a card as an ask. On the proposal while
+  // the ask stands (cleared by the next decision; kept through a reopen, so the card shows the answer), and on the verdict.
+  { name: 'v041_proposals_ask', statement: 'ALTER TABLE proposals ADD COLUMN ask TEXT' },
+  { name: 'v042_verdicts_ask', statement: 'ALTER TABLE verdicts ADD COLUMN ask TEXT' },
+  // Blind verdicts (core/reflect.mjs predictionOf): a per-inbox setting (1 = the inbox seals Dowser's predicted verdict
+  // until the person shows it or decides; NULL = off), and on each verdict whether it was made with the prediction sealed
+  // (1) or seen (0). NULL on a verdict = not known (Rovo, a delegate, older verdicts): in neither axis.
+  { name: 'v043_inboxes_blind_verdicts', statement: 'ALTER TABLE inboxes ADD COLUMN blind_verdicts TINYINT' },
+  { name: 'v044_verdicts_blind', statement: 'ALTER TABLE verdicts ADD COLUMN blind TINYINT' },
 ]);

@@ -4,6 +4,10 @@
 //
 // URL hash picks the surface and test conditions:
 //   #inbox (default) | #settings | #map | #panel (accepted issue SHOP-101) | #panel-none (not from Dowser)
+//   &merged               #panel: one more finding merged into SHOP-101, with evidence added after the merge
+//   &revised              the first verdict.accept of a card is refused: a push renamed it while the preview was open
+//   &blind                the shop inbox seals Dowser's predicted verdict (Settings, Blind verdicts) until p shows it
+//   &answered             the reopened DW-6 was an ask (Ask for proof) a coding agent answered: blocked, no evidence pushed
 //   &ref=DW-n             deep link: the inbox focuses that card (or opens it when it is not on the page)
 //   #byline (Confluence page 90211, two proposals)   &page=<id> another page (48213: one; 1: none)
 //   &project=&lens=&area=  deep link: the inbox opens filtered (the map's heat cells link this way)
@@ -41,6 +45,46 @@ const surface = () => (location.hash.slice(1).match(/^[a-z-]+/) ?? ['inbox'])[0]
 let nextIssue = 102;
 
 let cards = structuredClone(CARDS);
+if (params().has('blind')) { const shop = INBOXES.find((x) => x.project_key === 'github.com/acme/shop'); if (shop) shop.blind_verdicts = true; }
+// &answered: DW-6 was snoozed as an ask, and a coding agent answered it blocked with no evidence of its own
+if (params().has('answered')) {
+  const c6 = cards.find((c) => c.ref === 'DW-6');
+  if (c6) {
+    c6.ask = 'Check whether the decoder overflow is reachable from product image uploads.';
+    c6.delta = { since: 'decision', new_evidence: 0,
+      decision: { ...c6.delta.decision, ask: c6.ask },
+      answer: { status: 'blocked', note: 'The sharp build here has no overflow probe; it needs the production image set.', at: '2026-10-20T08:00:00.000Z' } };
+  }
+}
+/** A finding a person merged into SHOP-101, whose evidence grew by one item after the merge (`#panel&merged`). */
+const MERGED_INTO_101 = (() => {
+  const base = structuredClone(CARDS.find((c) => c.ref === 'DW-2') ?? CARDS[1]);
+  return {
+    ...base, ref: 'DW-40', fp: '4040404040404040', status: 'merged', merged_into: 'SHOP-101', title: 'Show the shipping cost on the cart page',
+    decided_at: '2026-10-20T09:00:00.000Z',
+    evidence: [...(base.evidence ?? []).slice(0, 1), { type: 'ticket', ref: 'SHOP-120', url: 'https://acme.atlassian.net/browse/SHOP-120', quote: 'Why is shipping only shown at payment?', new: true }],
+  };
+})();
+
+/** As the server's reflect.mjs predictionOf: the sample cards decided here, scored against their predicted verdict. */
+function samplePrediction() {
+  const RANK = { accept: 2, defer: 1, reject: 0, accepted: 2, snoozed: 1, rejected: 0 };
+  const scored = cards.filter((c) => c.sample && c.predicted_verdict && ['accepted', 'rejected', 'snoozed'].includes(c.status));
+  if (!scored.length) return {};
+  const count = (list) => {
+    const n = list.length;
+    const agreed = list.filter((c) => RANK[c.predicted_verdict] === RANK[c.status]).length;
+    const over = list.filter((c) => RANK[c.predicted_verdict] > RANK[c.status]).length;
+    return { n, agreed, overrated: over, underrated: n - agreed - over, ...(n >= 5 ? { rate: Math.round((agreed / n) * 100) / 100 } : {}) };
+  };
+  const lenses = [...new Set(scored.map((c) => c.lens))].map((lens) => ({ lens, ...count(scored.filter((c) => c.lens === lens)) }));
+  const misses = scored.filter((c) => RANK[c.predicted_verdict] !== RANK[c.status]).reverse().slice(0, 5).map((c) => ({
+    ref: c.ref, title: c.title, lens: c.lens, predicted: c.predicted_verdict, ...(c.predicted_why ? { predicted_why: c.predicted_why } : {}), status: c.status,
+    ...(c.reason ? { reason: c.reason } : {}), ...(c.note ? { note: c.note } : {}), decided_at: c.decided_at ?? new Date().toISOString(),
+  }));
+  return { prediction: { ...count(scored), lenses, misses } };
+}
+
 // The sample inbox: absent until sample.load (or &sample), as on a fresh site. &empty hides the acme inboxes only.
 const sampleInbox = structuredClone(SAMPLE_INBOX);
 let sampleLoaded = false;
@@ -154,6 +198,19 @@ const handlers = {
     if (size < ordered.length) out.next = `k${page[page.length - 1][1].ref}`;
     return out;
   },
+  // "Possibly already in Jira" (forge/src/core/sources.mjs relatedIssues): DW-14 has two look-alikes in SHOP; every
+  // card lists its own ticket evidence as `cited`
+  'jira.related'({ ref }) {
+    const c = cards.find((x) => x.ref === ref);
+    if (!c) throw err('bad-input', `No proposal ${ref}.`);
+    const cited = (c.evidence ?? []).filter((e) => e.type === 'ticket' && /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(e.ref))
+      .map((e) => ({ key: e.ref, ...(e.url ? { url: e.url } : {}) }));
+    const issues = ref === 'DW-14' ? [
+      { key: 'SHOP-77', title: 'Retry declined card payments automatically', url: 'https://acme.atlassian.net/browse/SHOP-77', shared: ['declined', 'card', 'payment'] },
+      { key: 'SHOP-64', title: 'Explain why a card payment was declined', url: 'https://acme.atlassian.net/browse/SHOP-64', shared: ['card', 'declined'] },
+    ] : [];
+    return { issues, cited };
+  },
   'proposal.get'({ ref }) {
     const card = cards.find((c) => c.ref === ref);
     if (!card) throw err('bad-input', `No proposal ${ref}.`);
@@ -165,6 +222,13 @@ const handlers = {
     const project = jira_project_key ?? inbox?.jira_project_key;
     if (!project || !(issue_type_id ?? inbox?.issue_type_id)) throw err('bad-input', 'This inbox has no Jira target. Set one in Settings.');
     if (project === 'BILL') throw err('unavailable', 'Jira refused to create the issue: the Billing project is archived.');
+    // &revised: a push renamed the card while its preview was open; the first accept is refused as the server does
+    if (params().has('revised') && c && !c.revisedOnce) {
+      c.revisedOnce = true;
+      c.title = `${c.title} (revised by the latest push)`;
+      c.revision = 'fixture-revision-2';
+      throw err('bad-input', `${ref} changed since you opened the preview: the title is now "${c.title}". Nothing was created in Jira; check the new preview and confirm again`);
+    }
     const key = `${project}-${nextIssue++}`;
     return { card: decide(ref, 'accepted', { issue_ref: key, issue_url: `https://acme.atlassian.net/browse/${key}`, ...(note ? { note } : {}) }) };
   },
@@ -172,9 +236,14 @@ const handlers = {
     if (reason === 'other' && !note) throw err('bad-input', 'A note is required when the reason is other.');
     return { cards: refs.map((r) => decide(r, 'rejected', note ? { reason, note } : { reason })) };
   },
-  'verdict.snooze'({ refs, note, until }) { return { cards: refs.map((r) => decide(r, 'snoozed', { ...(note ? { note } : {}), ...(until ? { snooze_until: until } : {}) })) }; },
-  'verdict.merge'({ ref, into }) {
+  'verdict.snooze'({ refs, note, until, ask }) {
+    if (ask === true && (!note || refs.length !== 1)) throw err('bad-input', 'an ask needs its question as the note, for one ref');
+    return { cards: refs.map((r) => decide(r, 'snoozed', { ...(note ? { note } : {}), ...(until ? { snooze_until: until } : {}), ...(ask === true ? { ask: note } : {}) })) };
+  },
+  'verdict.merge'({ ref, into, target }) {
     if (into === 'NOPE-1') throw err('bad-input', 'NOPE-1 does not exist or you cannot see it.');
+    // a look-alike from jira.related is merged into with an explicit Jira target, never inferred
+    if (/^SHOP-(77|64)$/.test(into) && target !== 'jira') throw err('bad-input', `${into} was sent without target: jira.`);
     return { card: decide(ref, 'merged', { merged_into: into }) };
   },
   'settings.get'() {
@@ -186,6 +255,12 @@ const handlers = {
     if (!i) throw err('unknown-project', `No inbox ${project_key}.`);
     const target = jira_project_key !== undefined || issue_type_id !== undefined;
     const delegate = ['delegate_until', 'delegate_accepts_per_day', 'delegate_rejects_per_day'].some((k) => p[k] !== undefined);
+    // blind verdicts (forge core/app.mjs setSettings): the inbox seals Dowser's prediction until shown
+    if (p.blind_verdicts !== undefined) {
+      if (typeof p.blind_verdicts !== 'boolean') throw err('bad-input', 'blind_verdicts must be true or false');
+      if (p.blind_verdicts) i.blind_verdicts = true; else delete i.blind_verdicts;
+      if (!target && !delegate) return { inbox: summary(i) };
+    }
     if (!target && !delegate) throw err('bad-input', 'settings.set takes jira_project_key and issue_type_id, the delegate_* fields, or both');
     // the delegation, as forge/src/core/delegate.mjs delegationInput checks it
     if (delegate) {
@@ -231,7 +306,11 @@ const handlers = {
   },
   'panel.forIssue'({ issue_key }) {
     const card = cards.find((c) => c.issue_ref === issue_key);
-    return card ? { card, history: history[card.ref] ?? [] } : { history: [] };
+    // findings merged into the issue (in this session, or one seeded by &merged): evidence after the merge is New
+    const merged = cards.filter((c) => c.status === 'merged' && c.merged_into === issue_key);
+    if (params().has('merged') && issue_key === 'SHOP-101') merged.push(MERGED_INTO_101);
+    const out = card ? { card, history: history[card.ref] ?? [] } : { history: [] };
+    return merged.length ? { ...out, merged } : out;
   },
   'map.data'({ project_key }) {
     if (!project_key) throw err('bad-input', 'project_key is required.');
@@ -261,7 +340,7 @@ const handlers = {
   'reflect.data'({ project_key }) {
     if (!project_key) throw err('bad-input', 'project_key is required.');
     if (!known(project_key)) throw err('unknown-project', `No inbox ${project_key}.`);
-    if (project_key === SAMPLE_KEY) return SAMPLE_REFLECT;
+    if (project_key === SAMPLE_KEY) return { ...SAMPLE_REFLECT, ...samplePrediction() };
     if (empty()) return EMPTY_REFLECT;
     let out = reflect[project_key] ?? EMPTY_REFLECT;
     const latest = params().get('latest');
@@ -280,12 +359,28 @@ const handlers = {
     const created = loadSample();
     return created ? { project_key: SAMPLE_KEY, created: SAMPLE_CARDS.length } : { project_key: SAMPLE_KEY, created: 0, already: true };
   },
+  // the sample's second act (forge core/sample.mjs nextSample): the bundled later scan lands once, then `already`
+  'sample.next'() {
+    if (!sampleLoaded) throw err('bad-input', 'load the sample first: there is no sample inbox to run the next scan on');
+    const next = sampleInbox.source.next;
+    if (!next) return { project_key: SAMPLE_KEY, created: 0, already: true };
+    delete /** @type {any} */ (sampleInbox.source).next;
+    const run = '2026-11-25T14-52-18Z-s2';
+    PUSHES.push({ run_id: run, at: new Date().toISOString(), head_sha: next.head_sha, project_key: SAMPLE_KEY });
+    const fresh = structuredClone(SAMPLE_CARDS[0]);
+    Object.assign(fresh, { ref: 'DW-36', fp: '1f2e3d4c5b6a7980', title: 'Say on the first-run screen what the sample is a scan of', change: 'new', last_push_at: new Date().toISOString() });
+    cards.push(fresh);
+    GROUP_OF[fresh.ref] = run;
+    sampleInbox.source = { ...sampleInbox.source, head_sha: next.head_sha, scanned_at: next.scanned_at };
+    return { project_key: SAMPLE_KEY, run_id: run, head_sha: next.head_sha, scanned_at: next.scanned_at, created: 1, updated: 2, reopened: 0, held: 1, rechecked: SAMPLE_CARDS.length };
+  },
   'sample.remove'() {
     if (!sampleLoaded) return { removed: true, issues_kept: 0 };
     const kept = cards.filter((c) => c.sample && c.issue_ref).length;
     cards = cards.filter((c) => !c.sample);
     for (const c of SAMPLE_CARDS) delete history[c.ref];
     delete sampleInbox.jira_project_key; delete sampleInbox.issue_type_id;
+    sampleInbox.source = structuredClone(SAMPLE_INBOX.source); // a reload offers the next scan again
     sampleLoaded = false;
     return { removed: true, issues_kept: kept };
   },
@@ -356,6 +451,8 @@ export async function invoke(key, payload = {}) {
   if (fails(key, payload)) return err('unavailable', `The ${key} resolver is unavailable (fixture).`);
   const h = handlers[key];
   if (!h) return err('bad-input', `Unknown resolver ${key}.`);
+  // the decisions this page sent, for specs that check a payload key the UI does not echo (blind verdicts)
+  if (key.startsWith('verdict.')) (/** @type {any} */ (globalThis).__dowserVerdicts ??= []).push({ key, payload: structuredClone(payload) });
   try {
     return structuredClone(h(payload));
   } catch (e) {

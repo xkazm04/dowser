@@ -86,7 +86,7 @@ export const RECORD_MAX = 50;
  * @typedef {{results: PushResultRow[]}} PushOutput
  * @typedef {{project_key: string, cursor?: string}} PullInput
  * @typedef {{fp: string, status: VerdictStatus, reason?: string, note?: string, merged_into?: string, decided_by: string,
- *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string}} Verdict
+ *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string, ask?: string, blind?: boolean}} Verdict
  *   `snooze_until` (YYYY-MM-DD) only on a snoozed verdict decided with a date: the day it comes back.
  * @typedef {Verdict & {decided_by_name?: string}} HistoryRow  a Verdict as the Custom UI reads it (never sent to the skill)
  * @typedef {{verdicts: Verdict[], cursor: string}} PullOutput
@@ -140,25 +140,29 @@ export const RECORD_MAX = 50;
  *   `gone` marks a quoted code/doc line the skill's newest re-check no longer found (inbox C3); never on a `keep` line.
  *   `new` marks an item the card's `delta` counts (added since the decision, or by the push that grew it); omitted otherwise.
  *   `role` is the item's done role (evidence roles): `change` must be gone when the work is done, `keep` must still be there.
- * @typedef {{status: 'rejected' | 'snoozed', reason?: string, note?: string, decided_by: string, decided_at: string, snooze_until?: string}} CardDecision
+ * @typedef {{status: 'rejected' | 'snoozed', reason?: string, note?: string, decided_by: string, decided_at: string, snooze_until?: string, ask?: string}} CardDecision
  *   the decision a reopened card had, as its row still holds it (a reason means rejected, else snoozed)
- * @typedef {{since: 'decision' | 'previous-push', new_evidence: number, decision?: CardDecision}} CardDelta
+ * @typedef {{status: 'done' | 'blocked', note: string, at: string, url?: string}} CardAnswer  a coding agent's answer to an ask
+ *   (`done` = checked, `blocked` = cannot be checked locally): the agent's word; evidence it pushed counts in new_evidence
+ * @typedef {{since: 'decision' | 'previous-push', new_evidence: number, decision?: CardDecision, answer?: CardAnswer}} CardDelta
  *   why an open card is back: `since: 'decision'` on a reopened card (`new_evidence` may be 0: a dated snooze back on its
  *   day), `since: 'previous-push'` on a card whose evidence grew (no `decision`). Absent on a new or decided card.
  * @typedef {ProposalRecord & {ref: string, status: InboxStatus, project_key: string, evidence: CardEvidence[],
- *   reopened?: boolean, change?: 'new' | 'grew' | 'reopened', delta?: CardDelta, issue_ref?: string, issue_url?: string, snooze_until?: string, first_seen: string, last_push_at: string,
- *   sample?: true, code_found?: number, code_total?: number, code_at?: string, code_sha?: string}} Card
+ *   reopened?: boolean, change?: 'new' | 'grew' | 'reopened', delta?: CardDelta, ask?: string, issue_ref?: string, issue_url?: string, snooze_until?: string, first_seen: string, last_push_at: string,
+ *   sample?: true, revision: string, code_found?: number, code_total?: number, code_at?: string, code_sha?: string}} Card
  *   `code_found` of `code_total` quoted lines were still in the code at the skill's newest re-check (`code_at`, at commit
  *   `code_sha` when reported); all four absent when no re-check arrived (inbox C3).
  *   `change` is set on open cards inside an InboxGroup: what that push did to the item. `delta` is set on every read of
  *   an open card that was reopened or grew (inbox.list, proposal.get, the Rovo explain). `sample` is set by the server
- *   on every card of the sample inbox (SAMPLE_KEY), omitted otherwise.
+ *   on every card of the sample inbox (SAMPLE_KEY), omitted otherwise. `revision` is the content revision (cards.mjs
+ *   revisionOf: title, rationale and body, evidence keys); `verdict.accept` takes it back to refuse a card revised since.
  * @typedef {{run_id: string, at: string, head_sha?: string, items: Card[]}} InboxGroup
  * @typedef {{run_id: string, at: string, head_sha?: string, created: number, updated: number}} LastPush
- * @typedef {{repo_url?: string, head_sha?: string, scanned_at?: string}} SampleSource  what the sample is a scan of
+ * @typedef {{repo_url?: string, head_sha?: string, scanned_at?: string, next?: {head_sha: string, scanned_at: string}}} SampleSource  what the sample is a scan of;
+ *   `next` = the bundled later scan `sample.next` would replay (dowser-sample/2), omitted when there is none left
  * @typedef {{project_key: string, repo_url?: string, jira_project_key?: string, issue_type_id?: string, open: number,
  *   by_status: Record<InboxStatus, number>, last_push?: LastPush, sample?: true, source?: SampleSource,
- *   delegate_until?: string, delegate_accepts_per_day?: number, delegate_rejects_per_day?: number}} InboxSummary
+ *   delegate_until?: string, delegate_accepts_per_day?: number, delegate_rejects_per_day?: number, blind_verdicts?: true}} InboxSummary
  *   `sample` and `source` only on the sample inbox. The three `delegate_*` keys come together (the delegation as set,
  *   also once `delegate_until` has passed) or not at all.
  */
@@ -170,6 +174,11 @@ export const RECORD_MAX = 50;
  *   budget ran out with work left: call again (the next call resumes)
  * @typedef {{removed: true, issues_kept: number}} SampleRemoveOutput  `issues_kept` = sample items with a Jira issue
  *   (a measured count: 0 is sent); the issues stay in Jira
+ * @typedef {{project_key: string, created: number, run_id?: string, head_sha?: string, scanned_at?: string, updated?: number, reopened?: number,
+ *   held?: number, rechecked?: number, already?: true, more?: true}} SampleNextOutput  `sample.next`: the later scan it replayed
+ *   (`run_id`, `head_sha`, `scanned_at`) and what its push did - `created` new cards, `updated` re-found ones, `reopened`
+ *   cards back from a snooze, `held` re-found cards that stay rejected, `rechecked` cards whose quotes were re-checked at
+ *   its head; `already` (and nothing else) when every bundled later scan is replayed; `more`: call again
  * @typedef {{mcp_url?: string, tools: {calls: number, last_at?: string, last_tool?: string}, sample: {loaded: boolean}}} SetupStatus
  *   `tools` counts the MCP tool calls that reached the app (`calls` 0 when none: measured), not whether tools are enabled
  */
@@ -196,9 +205,24 @@ export const RECORD_MAX = 50;
  *   still_in_code?: true, recurred?: true}} OutcomeCandidate  accepted, no outcome yet; `done` = delivered in Jira (an
  *   issue event, else the polled status category); `delivery` from issue events, `code_state` from the skill's
  *   re-check (core/delivery.mjs); `still_in_code` = done in Jira while the quoted problem is still present
+ * @typedef {{n: number, agreed: number, overrated: number, underrated: number, rate?: number}} PredictionCount
+ *   "Did Dowser call it?" over n scored decisions: `agreed` matched the predicted verdict (accept = accepted, reject =
+ *   rejected, defer = snoozed); `overrated` = predicted above the decision, `underrated` = below. `rate` (agreed / n, two
+ *   decimals) only from n = 5: below that the figure is counts only.
+ * @typedef {{ref: string, title: string, lens: string, predicted: 'accept' | 'reject' | 'defer', predicted_why?: string,
+ *   status: 'accepted' | 'rejected' | 'snoozed', reason?: string, note?: string, decided_at: string}} PredictionMiss
+ * @typedef {{n: number, agreed: number, rate?: number}} PredictionAxis  agreement on one axis (rate from n = 5)
+ * @typedef {PredictionCount & {lenses: (PredictionCount & {lens: string})[], misses: PredictionMiss[], blind?: PredictionAxis,
+ *   seen?: PredictionAxis, methods: (PredictionAxis & {method: string})[]}} Prediction
+ *   `blind` / `seen` (L2): decisions made with the prediction sealed / visible, each omitted until one exists (verdicts
+ *   from Rovo, a delegate or before v044 are in neither); `methods`: by the card's checking method (quote, count, run,
+ *   test, measure, other)
+ *   scored on people's accept / reject / snooze verdicts of cards that carried a prediction, as stamped at decision time
+ *   (merges and a delegate's verdicts apart); misses = the newest 5. Omitted from ReflectData until one is scored.
  * @typedef {{totals: Record<InboxStatus, number>, rejects: RejectCount[], notes: DecisionNote[], pushes: PushRetro[],
  *   lens_yield: LensYield[], rules: RuleRow[], candidates: OutcomeCandidate[], outcomes: (Outcome & {title: string, decided_by_name?: string})[],
- *   trust?: Trust & {updated_at: string}, verdicts_by: {human: Record<VerdictStatus, number>, delegate: Record<VerdictStatus, number>}}} ReflectData
+ *   trust?: Trust & {updated_at: string}, verdicts_by: {human: Record<VerdictStatus, number>, delegate: Record<VerdictStatus, number>},
+ *   prediction?: Prediction}} ReflectData
  *   verdicts_by: every verdict in the inbox's log, counted apart for people and for a delegate (`delegate:` decider).
  *   pushes: newest 8. notes: newest 10 that carry a note. candidates: done ones first, at most 20. trust: as the
  *   skill last synced it (omitted until it sends one).
@@ -209,15 +233,16 @@ export const RECORD_MAX = 50;
  * @typedef {{
  *   'inbox.list': [{project_key?: string, status?: InboxStatus, lens?: string, area?: string, cursor?: string, pretriaged?: boolean}, {inboxes: InboxSummary[], groups: InboxGroup[], next?: string}],
  *   'proposal.get': [{ref: string}, {card: Card, history: HistoryRow[]}],
- *   'verdict.accept': [{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string}, {card: Card}],
- *   'verdict.reject': [{refs: string[], reason: string, note?: string}, {cards: Card[]}],
- *   'verdict.snooze': [{refs: string[], note?: string, until?: string}, {cards: Card[]}],
- *   'verdict.merge': [{ref: string, into: string}, {card: Card}],
+ *   'verdict.accept': [{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string, blind?: boolean}, {card: Card}],
+ *   'verdict.reject': [{refs: string[], reason: string, note?: string, blind?: boolean}, {cards: Card[]}],
+ *   'verdict.snooze': [{refs: string[], note?: string, until?: string, ask?: boolean, blind?: boolean}, {cards: Card[]}],
+ *   'verdict.merge': [{ref: string, into: string, target?: 'jira' | 'item', blind?: boolean}, {card: Card}],
+ *   'jira.related': [{ref: string}, {issues: {key: string, title: string, url: string, status?: string, shared: string[]}[], cited: {key: string, url?: string}[]}],
  *   'settings.get': [{}, {inboxes: InboxSummary[]}],
  *   'settings.set': [{project_key: string, jira_project_key?: string, issue_type_id?: string, delegate_until?: string,
- *     delegate_accepts_per_day?: number, delegate_rejects_per_day?: number}, {inbox: InboxSummary}],
+ *     delegate_accepts_per_day?: number, delegate_rejects_per_day?: number, blind_verdicts?: boolean}, {inbox: InboxSummary}],
  *   'jira.projects': [{}, {projects: {key: string, name: string, issue_types: {id: string, name: string}[]}[]}],
- *   'panel.forIssue': [{issue_key: string}, {card?: Card, history: HistoryRow[]}],
+ *   'panel.forIssue': [{issue_key: string}, {card?: Card, history: HistoryRow[], merged?: Card[]}],
  *   'map.data': [{project_key: string}, {areas: (Area & {proposals: {lens: string, open: number, accepted: number}[]})[], points: {ref: string, lens: string, effort: string, confidence: string, blast?: string}[]}],
  *   'byline.forPage': [{page_id: string}, {count: number, cards: Card[], page_edited_at?: string}],
  *   'byline.draftFix': [{page_id: string, ref: string}, {comment: {page_id: string, id: string, ref: string}}],
@@ -227,9 +252,15 @@ export const RECORD_MAX = 50;
  *   'direction.get': [{project_key: string}, DirectionOutput],
  *   'direction.set': [{project_key: string, lens: string} & LensDirection, {lens: string, direction?: LensDirection}],
  *   'sample.load': [{}, SampleLoadOutput],
+ *   'sample.next': [{}, SampleNextOutput],
  *   'sample.remove': [{}, SampleRemoveOutput],
  *   'setup.status': [{}, SetupStatus],
  * }} ResolverContract
+ *   `panel.forIssue` `merged`: the findings merged into the issue that the caller may open, oldest first; evidence added
+ *   after the merge carries `new`. Omitted when there are none.
+ *   `jira.related`: at most 3 issues of the inbox's Jira project (open, or resolved in the last 90 days) sharing at least 2
+ *   topic words with the card, searched as the caller; `cited` = the card's own ticket evidence. Read-only.
+ *   `verdict.merge` `target`: `jira` makes `into` a Jira issue key even when it looks like a DW ref; omitted = inferred.
  *   `direction.set` replaces the lens's direction whole; all four fields absent or empty clears it (`direction` omitted).
  *   `settings.set` sets the accept target (`jira_project_key` with `issue_type_id`), the delegation (`delegate_until`
  *   with both caps; `delegate_until: ''` alone switches it off), or both in one call.

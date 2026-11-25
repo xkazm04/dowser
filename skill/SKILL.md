@@ -559,6 +559,22 @@ A headless run (section 11) never enters build mode: there is nobody to show the
 Build mode never accepts, rejects or edits a card. If the work shows the card was wrong, say so
 and suggest the runner rejects or rates it in Jira.
 
+## 13. Answer an ask - check a doubted card
+
+A reviewer who doubts a card can snooze it in Jira as an ask: a question, usually its
+"Falsified if" line. `/dowser answer` (or `answer DW-n`) runs that check. It needs the three work
+tools, as build mode does.
+
+1. With no ref, call `dowser_work_list` with `{project_key, queue: "questions"}`. Show the asks
+   (ref, title, question) and let the runner pick one.
+2. `dowser_work_get` with `{ref}` returns the card, the `question` and `falsified_if`. Run only
+   that check, read-only, in the repository: read the code, run a test or a command. Never edit,
+   commit or push for an ask.
+3. Answer with `dowser_work_report`: `{ref, status: "done", note}` when the check ran, the note
+   saying what it found and where; `{ref, status: "blocked", note}` when it cannot run here, the
+   note saying why. The answer reopens the card in Jira, shown as your word. A quote that
+   proves it reaches the card only through the next scan's verify and push, never through the note.
+
 ## Invariants
 
 - **A scan never edits, stages, commits or pushes the repo.** No file is created inside it: no

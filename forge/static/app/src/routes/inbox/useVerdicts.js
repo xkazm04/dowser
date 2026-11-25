@@ -11,11 +11,17 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
 
 /**
  * @param {{cw: ReturnType<typeof import('../../components/useCommitWindow.js').useCommitWindow>,
- *   dispatch: (ev: import('./triage.js').TriageEvent) => void, order: () => string[]}} page
+ *   dispatch: (ev: import('./triage.js').TriageEvent) => void, order: () => string[], blindOf?: (card: any) => boolean | undefined}} page
+ *   `blindOf` (blind verdicts): whether a card is decided with Dowser's prediction sealed; undefined = the inbox does not seal
  *   `dispatch` is the page's triage reducer; `order` reads the rows listed now (top to bottom), which a decision
  *   moves the selection along.
  */
-export function useVerdicts({ cw, dispatch, order }) {
+export function useVerdicts({ cw, dispatch, order, blindOf = () => undefined }) {
+  /** The `blind` key for a decision on `cards`: sent only when every card has the same answer. @param {any[]} cards */
+  const blindKey = (cards) => {
+    const all = cards.map((c) => blindOf(c));
+    return all.length && all[0] !== undefined && all.every((b) => b === all[0]) ? { blind: all[0] } : {};
+  };
   const exitTimers = useRef(/** @type {Map<string, ReturnType<typeof setTimeout>>} */ (new Map()));
 
   /** @param {string[]} refs */
@@ -67,9 +73,21 @@ export function useVerdicts({ cw, dispatch, order }) {
     leave(cards, 'snoozed'); // the decision closes the snooze step
     cw.schedule({
       message: `${refs.length === 1 ? `Snoozed ${refs[0]}` : `Snoozed ${plural(refs.length, 'proposal')}`}${until ? `. ${comesBack(until)}` : ''}`,
-      run: () => call('verdict.snooze', { refs, ...(note ? { note } : {}), ...(until ? { until } : {}) }),
+      run: () => call('verdict.snooze', { refs, ...(note ? { note } : {}), ...(until ? { until } : {}), ...blindKey(cards) }),
       onUndo: () => restore(refs),
       onError: (e) => failDeferred(refs, 'snooze', e),
+    });
+  }
+
+  /** Ask for proof: one card snoozed as an ask, its question the note (forge core/work.mjs answers it over MCP). */
+  function deferAsk(card, question) {
+    const refs = [card.ref];
+    leave([card], 'snoozed');
+    cw.schedule({
+      message: `Asked for proof on ${card.ref}. A coding agent connected to Dowser can answer it`,
+      run: () => call('verdict.snooze', { refs, note: question, ask: true, ...blindKey([card]) }),
+      onUndo: () => restore(refs),
+      onError: (e) => failDeferred(refs, 'ask about', e),
     });
   }
 
@@ -78,11 +96,11 @@ export function useVerdicts({ cw, dispatch, order }) {
     leave(cards, 'rejected');
     cw.schedule({
       message: `${refs.length === 1 ? `Rejected ${refs[0]}` : `Rejected ${plural(refs.length, 'proposal')}`} (${REASON_LABELS[reason] ?? reason})`,
-      run: () => call('verdict.reject', note ? { refs, reason, note } : { refs, reason }),
+      run: () => call('verdict.reject', { refs, reason, ...(note ? { note } : {}), ...blindKey(cards) }),
       onUndo: () => restore(refs),
       onError: (e) => failDeferred(refs, 'reject', e),
     });
   }
 
-  return { reset, leave, fail, deferSnooze, deferReject };
+  return { reset, leave, fail, deferSnooze, deferReject, deferAsk };
 }

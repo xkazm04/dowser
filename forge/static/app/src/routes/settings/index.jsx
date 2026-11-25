@@ -84,6 +84,15 @@ export default function Settings({ context }) {
             : <p className="dwr-muted" role="status">No inbox to delegate yet. The sample inbox takes no delegation; a scan&rsquo;s first push creates one.</p>}
         </div>
         <div className="dwr-sec">
+          <h2 className="dwr-sec__h" id="dw-blind-h">Blind verdicts</h2>
+          <p className="dwr-sec__hint">
+            Seal Dowser&rsquo;s predicted verdict on open cards until you show it (the p key) or decide. Each decision then
+            records whether it was made sealed, and Learning scores blind and seen agreement apart, so the score measures
+            Dowser&rsquo;s calibration rather than how often you followed it. Off by default.
+          </p>
+          {data.data.inboxes.map((inbox) => <BlindInbox key={inbox.project_key} inbox={inbox} />)}
+        </div>
+        <div className="dwr-sec">
           <h2 className="dwr-sec__h" id="dw-dir-h">Lens direction</h2>
           <p className="dwr-sec__hint">
             Steer what each lens looks at. The next scan reads this when it starts; a runner&rsquo;s own focus applies on
@@ -378,5 +387,34 @@ function InboxRow({ inbox, projects, loading }) {
         </div>
       </td>
     </tr>
+  );
+}
+
+/** One inbox's Blind verdicts switch (`settings.set` blind_verdicts): saved on change, the answer is what shows. */
+function BlindInbox({ inbox }) {
+  const [on, setOn] = useState(Boolean(inbox.blind_verdicts));
+  const [state, setState] = useState(/** @type {'' | 'saving' | 'saved' | string} */ (''));
+  const id = `dw-blind-${inbox.project_key}`;
+  async function flip(next) {
+    setOn(next); // the box follows the click; a refused save puts it back
+    setState('saving');
+    try {
+      const res = await call('settings.set', { project_key: inbox.project_key, blind_verdicts: next });
+      setOn(Boolean(res.inbox?.blind_verdicts));
+      setState('saved');
+    } catch (e) {
+      setOn(!next);
+      setState(String(e?.message ?? 'The setting could not be saved.'));
+    }
+  }
+  return (
+    <div className="dw-field">
+      <label htmlFor={id} className="dw-radio">
+        <input id={id} type="checkbox" checked={on} disabled={state === 'saving'} onChange={(e) => flip(e.target.checked)} />
+        <span>Seal the prediction in {inbox.sample ? 'the sample inbox' : inbox.project_key}</span>
+      </label>
+      {state === 'saved' && <span className="dw-subtlest" role="status">{on ? 'On: predictions are sealed until shown.' : 'Off: predictions show as before.'}</span>}
+      {state && state !== 'saving' && state !== 'saved' && <span role="alert" className="dw-subtle">{state}</span>}
+    </div>
   );
 }

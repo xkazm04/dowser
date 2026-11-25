@@ -38,7 +38,7 @@
  */
 
 /** Dialogs that decide cards: they need cards, and opening one closes the snooze step. */
-const DECIDING = new Set(['accept', 'merge', 'reject']);
+const DECIDING = new Set(['accept', 'merge', 'reject', 'ask']);
 
 /** @returns {TriageState} */
 export function initialTriage() {

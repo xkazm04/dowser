@@ -1,5 +1,5 @@
 {
-  "schema": "dowser-sample/1",
+  "schema": "dowser-sample/2",
   "source": {
     "repo_url": "https://github.com/xkazm04/dowser",
     "head_sha": "414e6ed17aea40f0486f150180ab9d798e264d4f",
@@ -881,6 +881,660 @@
       "churn_90d": 1,
       "authors_90d": 1,
       "last_change": "2026-10-27T19:52:30.000Z"
+    }
+  ],
+  "runs": [
+    {
+      "source": {
+        "repo_url": "https://github.com/xkazm04/dowser",
+        "head_sha": "9b6061488a1d4cc69bbf1e263df75a3de945bd3e",
+        "scanned_at": "2026-11-25T14:00:53.831Z",
+        "run_id": "r-20261125135253-7f52",
+        "harness": "claude-code",
+        "model": "claude-opus-5-5"
+      },
+      "lens_kinds_json": "{\"opportunity\":[\"expose-capability\",\"extend-capability\",\"missing-capability\",\"goal-gap\",\"workflow-shortcut\"],\"doc-drift\":[\"contradicted-by-code\",\"removed-still-documented\",\"undocumented-change\",\"stale-example\",\"missing-doc\"],\"security-cra\":[\"vulnerable-dependency\",\"risky-pattern\",\"secret-exposure\",\"vulnerability-handling-gap\",\"sbom-gap\",\"update-mechanism-gap\"]}",
+      "proposals": [
+        {
+          "fp": "0a07d9859e16393d",
+          "lens": "opportunity",
+          "kind": "extend-capability",
+          "topic": "ranked-card-limits-project",
+          "anchors": [
+            "skill/scripts/dowser.mjs",
+            "skill/scripts/lib/budget.mjs#PER_LENS",
+            "skill/scripts/lib/memory.mjs#PREFS"
+          ],
+          "title": "A per-project setting for how many cards each lens and run may rank",
+          "rationale": "Beta teams doing security reviews want more than 4 ranked cards per lens and ask for a project setting. The caps can already be overridden per call, but nothing remembers the choice, so every run falls back to 4 per lens and 16 per run.",
+          "body": "## Summary\nLet a team store its ranked-card caps once per project so every scan ranks with them, instead of the fixed 4 per lens and 16 per run.\n\n## Description\nThree beta tickets in the 90-day window (2026-08-27 to 2026-11-25) ask about the caps: DOW-60 wants all security findings ranked, DOW-67 asks for a per-project per-lens setting, DOW-57 expected 20 and got 16. Queries: the two demand-sweep queries of the pack; grouping key: label `budget` (3 tickets, components Skill, Lens: Security, Forge app). The mechanism exists: `verify` already takes `per-lens` and `per-run` (`skill/scripts/dowser.mjs:278`), and the default is a constant (`skill/scripts/lib/budget.mjs:17`). The stored preferences know only mode, verbosity and quotes (`skill/scripts/lib/memory.mjs:481`), so the override cannot be remembered. Done: `prefs set per_lens=<n> per_run=<n>` is read by `verify` when no flag is given, and the run summary names the caps in use.\n\n## Flow\n- add `per_lens` and `per_run` (positive integers) to the preference set\n- `verify` reads them when the flags are absent; flags still win\n- `run finish` and the summary print the caps used\n- tests beside budget and memory\n\n## Expected impact\nSecurity reviewers and teams with large repos see every verified card ranked without a hand-typed flag. Measure: runs whose caps differ from 4/16. A high cap can lengthen triage, which works against the 10-minute goal.\n\n## Evaluation\nClaim: user - teams set ranked caps once and every run uses them\nBefore: 3 tickets in 90 days; 0 stored cap preferences (PREFS has 3 keys)\nAfter: a run with stored caps ranks with them; tickets on the cap stop\nMethod: count - grouped the ingested tickets by label and read the preference set\nFalsified if: the caps are already read from a stored setting somewhere other than PREFS",
+          "evidence": [
+            {
+              "type": "code",
+              "ref": "skill/scripts/lib/memory.mjs:481",
+              "quote": "export const PREFS = Object.freeze({ mode: ['dev', 'guided'], verbosity: ['short', 'full'], quotes: ['send', 'omit'] });",
+              "role": "keep"
+            },
+            {
+              "type": "code",
+              "ref": "skill/scripts/dowser.mjs:278",
+              "quote": "flags: { run: RUN_FLAG, 'per-lens': { arg: '<n>' }, 'per-run': { arg: '<n>' } },",
+              "role": "keep"
+            },
+            {
+              "type": "code",
+              "ref": "skill/scripts/lib/budget.mjs:17",
+              "quote": "export const PER_LENS = 4;",
+              "role": "keep"
+            },
+            {
+              "type": "ticket",
+              "ref": "DOW-60",
+              "url": "https://dowser-beta.atlassian.net/browse/DOW-60"
+            },
+            {
+              "type": "ticket",
+              "ref": "DOW-67",
+              "url": "https://dowser-beta.atlassian.net/browse/DOW-67"
+            },
+            {
+              "type": "ticket",
+              "ref": "DOW-57",
+              "url": "https://dowser-beta.atlassian.net/browse/DOW-57"
+            }
+          ],
+          "effort": {
+            "size": "S",
+            "days_low": 0.5,
+            "days_high": 1.5,
+            "basis": [
+              "skill/scripts/lib/memory.mjs#PREFS",
+              "skill/scripts/lib/budget.mjs#allocate",
+              "skill/scripts/dowser.mjs"
+            ],
+            "score": 2
+          },
+          "confidence": "medium",
+          "confidence_why": "Tickets and the existing flags agree; weak demand (3 tickets) and the tension with G-1 triage speed keep it from high.",
+          "delivery_risk": {
+            "blast": "low",
+            "bus_factor": 1
+          },
+          "provenance": {
+            "lens_version": "0.3.2",
+            "model": "claude-opus-5-5",
+            "harness": "claude-code",
+            "run_id": "r-20261125135253-7f52"
+          },
+          "category": "product",
+          "impact": 4,
+          "impact_why": "weak: 3 tickets in 90 days (label budget), across 3 components",
+          "risk": 2,
+          "score": 25.7,
+          "score_parts": {
+            "impact": 4,
+            "confidence_w": 0.75,
+            "effort_div": 1.111,
+            "risk_factor": 0.95,
+            "formula": "scan-score/1"
+          },
+          "band": "ranked",
+          "mvp": true,
+          "mvp_rule": "top-score",
+          "predicted_verdict": "defer",
+          "predicted_why": "No similar decision in near or outcomes. Small and wanted, but raising caps can slow triage, which the team's G-1 focus weighs against; the person must choose.",
+          "predicted_by": "dowser-opportunity@0.3.2:claude-opus-5-5",
+          "status": "verified"
+        },
+        {
+          "fp": "da9de69d4ec54a83",
+          "lens": "opportunity",
+          "kind": "extend-capability",
+          "topic": "share-markdown-with-quotes",
+          "anchors": [
+            "skill/scripts/lib/memory.mjs#PREFS",
+            "skill/scripts/lib/share.mjs"
+          ],
+          "title": "Shared scan summaries that can include the quoted lines for internal docs",
+          "rationale": "Teams without Jira paste the markdown share into Notion, and their developers ask for the quoted code lines too. Share lists evidence by ref only, by design, so an opt-in for internal documents is the missing step.",
+          "body": "## Summary\nAdd an opt-in to `share` that includes each card's quoted lines, for documents that stay inside the team.\n\n## Description\nThe share theme has 4 tickets in the 90-day window (2026-08-27 to 2026-11-25), grouped by label `share`: DOW-43 (markdown for Notion), DOW-54 (export for a slide), DOW-68 (copy one card), DOW-79 (devs want the quotes). The first three are served by `share` today; DOW-79 is not: share lists evidence by ref only (`skill/scripts/lib/share.mjs:4`). The `quotes` preference already models a quote-handling choice (`skill/scripts/lib/memory.mjs:481`). Done: `share --run <id> --quotes` adds each code/doc quote under its ref, refused when `quotes=omit` is stored.\n\n## Flow\n- add a `--quotes` flag to `share`\n- render each quoted row under its ref in a fenced line\n- refuse the flag when the stored `quotes` preference is `omit`\n- test beside share\n\n## Expected impact\nDevelopers reading a pasted summary see the code without opening the repo. Measure: share calls with the flag. Risk: quoted source in a document that travels further than intended, which the default keeps from happening.\n\n## Evaluation\nClaim: user - a shared summary can carry the evidence lines when the team wants them\nBefore: 0 quoted lines in share output (ref only, by design)\nAfter: with the flag, every code/doc row shows its quote\nMethod: quote - read the share module header; 4 tickets counted by label\nFalsified if: share already has a way to include quotes",
+          "evidence": [
+            {
+              "type": "code",
+              "ref": "skill/scripts/lib/share.mjs:4",
+              "quote": "ref only: a quoted source line stays out of a document that may travel further than the inbox.",
+              "role": "keep"
+            },
+            {
+              "type": "code",
+              "ref": "skill/scripts/lib/memory.mjs:481",
+              "quote": "export const PREFS = Object.freeze({ mode: ['dev', 'guided'], verbosity: ['short', 'full'], quotes: ['send', 'omit'] });",
+              "role": "keep"
+            },
+            {
+              "type": "ticket",
+              "ref": "DOW-79",
+              "url": "https://dowser-beta.atlassian.net/browse/DOW-79"
+            },
+            {
+              "type": "ticket",
+              "ref": "DOW-43",
+              "url": "https://dowser-beta.atlassian.net/browse/DOW-43"
+            },
+            {
+              "type": "ticket",
+              "ref": "DOW-68",
+              "url": "https://dowser-beta.atlassian.net/browse/DOW-68"
+            },
+            {
+              "type": "ticket",
+              "ref": "DOW-54",
+              "url": "https://dowser-beta.atlassian.net/browse/DOW-54"
+            }
+          ],
+          "effort": {
+            "size": "S",
+            "days_low": 0.5,
+            "days_high": 1,
+            "basis": [
+              "skill/scripts/lib/share.mjs",
+              "skill/scripts/dowser.mjs"
+            ],
+            "score": 2
+          },
+          "confidence": "medium",
+          "confidence_why": "One ticket asks for exactly this and the code shows the deliberate gap; more tickets asking for quotes would raise it.",
+          "delivery_risk": {
+            "blast": "low",
+            "bus_factor": 1
+          },
+          "provenance": {
+            "lens_version": "0.3.2",
+            "model": "claude-opus-5-5",
+            "harness": "claude-code",
+            "run_id": "r-20261125135253-7f52"
+          },
+          "category": "product",
+          "impact": 4,
+          "impact_why": "weak: 4 share tickets in 90 days, one (DOW-79) asks for quotes",
+          "risk": 3,
+          "score": 24.3,
+          "score_parts": {
+            "impact": 4,
+            "confidence_w": 0.75,
+            "effort_div": 1.111,
+            "risk_factor": 0.9,
+            "formula": "scan-score/1"
+          },
+          "band": "ranked",
+          "predicted_verdict": "defer",
+          "predicted_why": "No similar decision in near or outcomes. The ref-only share is a deliberate privacy choice; whether to open it is a product call the evidence cannot make.",
+          "predicted_by": "dowser-opportunity@0.3.2:claude-opus-5-5",
+          "status": "verified"
+        },
+        {
+          "fp": "26864676222b98e3",
+          "lens": "doc-drift",
+          "kind": "contradicted-by-code",
+          "topic": "ranked-cap-per-lens-getting-started",
+          "anchors": [
+            "skill/scripts/lib/budget.mjs"
+          ],
+          "title": "Getting-started page still promises at most 4 proposals per lens",
+          "rationale": "The beta getting-started page tells new users a scan shows at most 4 proposals per lens, but since 2026-10-30 free run slots go past that cap. Beta users already read the cap as a hard limit and filed tickets about it.",
+          "body": "## Summary\nCorrect the getting-started page's budget sentence: a lens gets up to 4 ranked cards in the first pass, and any of the 16 run slots still free go to the best remaining cards of any lens.\n\n## Description\nPAGE-11 says \"Each scan shows at most 16 proposals, at most 4 per lens\". The allocator gives free run slots to the best remaining cards of any lens, past the per-lens cap (`skill/scripts/lib/budget.mjs:5`), so a lens can rank more than 4. The in-repo docs already say this (`skill/SKILL.md:332`); only the page lags. Step 7 checks: no flag or setting restores a hard 4-per-lens cap (the cap bounds the first pass only); the page is not scoped to an older version (updated 2026-10-30). Done: PAGE-11 states the first-pass cap and the free-slot rule, as SKILL.md does.\n\n## Flow\n- edit the budget sentence on PAGE-11\n- name that the rest is kept in reserve, never cut\n\n## Expected impact\nNew beta users stop reading the per-lens number as a hard limit; tickets like the ones on the cap stop. Nothing can break: a page edit.\n\n## Evaluation\nClaim: docs - the getting-started page matches the allocation rule\nBefore: 1 page sentence contradicts the allocator; in-repo docs agree with code\nAfter: 0 contradicting sentences on PAGE-11\nMethod: quote - read the page sentence, the allocator comment and SKILL.md\nFalsified if: the allocator enforces 4 per lens as a hard cap after the free-slot pass",
+          "evidence": [
+            {
+              "type": "page",
+              "ref": "PAGE-11",
+              "quote": "Each scan shows at most 16 proposals, at most 4 per lens, starting with an overview table.",
+              "url": "https://dowser-beta.atlassian.net/wiki/spaces/DOW/pages/11"
+            },
+            {
+              "type": "code",
+              "ref": "skill/scripts/lib/budget.mjs:5",
+              "quote": "run slots still free after that pass go to the best remaining cards of ANY lens, past the",
+              "role": "keep"
+            },
+            {
+              "type": "doc",
+              "ref": "skill/SKILL.md:332",
+              "quote": "(its top card by score) first, then by score across lenses, at most 4 ranked per lens; run",
+              "role": "keep"
+            }
+          ],
+          "effort": {
+            "size": "XS",
+            "days_low": 0.25,
+            "days_high": 0.25,
+            "basis": [
+              "skill/scripts/lib/budget.mjs"
+            ],
+            "score": 1
+          },
+          "confidence": "high",
+          "confidence_why": "The page sentence, the allocator code and SKILL.md were all read and disagree in one clear way; nothing would raise it further.",
+          "doc_impact": [
+            "PAGE-11"
+          ],
+          "delivery_risk": {
+            "blast": "low",
+            "bus_factor": 1
+          },
+          "provenance": {
+            "lens_version": "0.3.4",
+            "model": "claude-opus-5-5",
+            "harness": "claude-code",
+            "run_id": "r-20261125135253-7f52"
+          },
+          "category": "product",
+          "impact": 6,
+          "impact_why": "Tier 1 (first run): the getting-started page misleads about how many cards a lens can rank",
+          "risk": 2,
+          "score": 54.2,
+          "score_parts": {
+            "impact": 6,
+            "confidence_w": 0.95,
+            "effort_div": 1,
+            "risk_factor": 0.95,
+            "formula": "scan-score/1"
+          },
+          "band": "ranked",
+          "mvp": true,
+          "mvp_rule": "top-score",
+          "predicted_verdict": "accept",
+          "predicted_why": "No similar decision in near or outcomes. A one-sentence fix on the first-run page, contradicted by the code, is rarely turned down.",
+          "predicted_by": "dowser-doc-drift@0.3.4:claude-opus-5-5",
+          "status": "verified"
+        },
+        {
+          "fp": "cec4acfc17aa56bb",
+          "lens": "security-cra",
+          "kind": "secret-exposure",
+          "topic": "pushed-quote-secret-guard",
+          "anchors": [
+            "skill/scripts/lib/model.mjs",
+            "skill/scripts/lib/sync.mjs#outbox"
+          ],
+          "title": "Stop a quoted credential from being pushed to the Jira inbox",
+          "rationale": "Every quoted evidence line is pushed to Jira verbatim unless a team opts into quotes=omit, and only the lens prompt asks the agent not to quote a secret. Nothing in code checks a quote for a key or token, so one careless security card would publish a live credential to everyone who can browse the inbox.",
+          "body": "## Summary\nRefuse or withhold, in code, any code/doc quote that looks like a credential before it is stored or pushed, so a secret never reaches the Jira inbox.\n\n## Description\nThe outbox sends each quote as written unless `quotes=omit` is set (`skill/scripts/lib/sync.mjs:175`); the evidence check only requires that a quote exists (`skill/scripts/lib/model.mjs:447`). The only protection is a prompt rule in the security pack (`skill/lenses/security-cra.md:157`). Search: `git grep -n -i -E \"secret|AKIA|sk_live|private key\" -- skill/scripts/lib skill/scripts/dowser.mjs` returned 0 hits, so no pattern check exists anywhere in the scripts. The SEC data-handling page (PAGE-13) tells reviewers quoted lines go to the inbox and the Jira issue. Done: `propose` refuses (or `outbox` withholds as `quote_sha`) a quote matching common credential shapes (cloud key ids, `sk_live_`, PEM headers, long high-entropy tokens after `key`/`token`/`secret` =), with a test per shape.\n\n## Flow\n- add a small credential-shape matcher beside the evidence validator\n- `propose` refuses such a quote with `invalid:evidence[i].quote:looks-like-secret`\n- `outbox` withholds any stored quote that matches, as it does under quotes=omit\n- tests: one per shape, plus a false-positive guard for placeholders\n\n## Expected impact\nTeams scanning repos that hold keys can connect the inbox without trusting the agent's restraint; a leaked key in a Jira issue needs rotation and reaches every project browser. A matcher can refuse an innocent line that resembles a token: keep the shapes narrow.\n\n## Evaluation\nClaim: security - no quoted credential leaves the machine\nBefore: 0 code checks on quote content (grep above); 1 prompt rule\nAfter: a test proves a seeded credential line is refused at propose and withheld at outbox\nMethod: count - grepped the scripts for credential handling and read the outbox and evidence check\nFalsified if: the store or Forge already rejects or redacts credential-shaped quotes",
+          "evidence": [
+            {
+              "type": "code",
+              "ref": "skill/scripts/lib/sync.mjs:175",
+              "quote": "proposals.push(omit ? withheldQuotes(proposalRecord(db, fp)) : proposalRecord(db, fp));",
+              "role": "change"
+            },
+            {
+              "type": "code",
+              "ref": "skill/scripts/lib/model.mjs:447",
+              "quote": "return no(`evidence[${i}].quote:required for ${e.type} evidence${wire ? ' (or quote_sha)' : ''}`);",
+              "role": "keep"
+            },
+            {
+              "type": "doc",
+              "ref": "skill/lenses/security-cra.md:157",
+              "quote": "H3: the `quote` never contains the secret (gather step 5); `blast` is `high`. Propose to",
+              "role": "keep"
+            },
+            {
+              "type": "page",
+              "ref": "PAGE-13",
+              "quote": "including the quoted source and doc lines (at most one line each), which the inbox and the Jira issue show",
+              "url": "https://dowser-beta.atlassian.net/wiki/spaces/SEC/pages/13"
+            }
+          ],
+          "effort": {
+            "size": "S",
+            "days_low": 1,
+            "days_high": 2,
+            "basis": [
+              "skill/scripts/lib/model.mjs",
+              "skill/scripts/lib/sync.mjs#outbox"
+            ],
+            "score": 2
+          },
+          "confidence": "medium",
+          "confidence_why": "An absence claim backed by a grep and the outbox line; a seeded-secret test run would raise it.",
+          "delivery_risk": {
+            "blast": "medium",
+            "bus_factor": 1
+          },
+          "provenance": {
+            "lens_version": "0.3.4",
+            "model": "claude-opus-5-5",
+            "harness": "claude-code",
+            "run_id": "r-20261125135253-7f52"
+          },
+          "category": "technical",
+          "impact": 5,
+          "impact_why": "no live secret found; a guard against publishing one to Jira (E2: inbox readers), on the team's focus",
+          "risk": 4,
+          "score": 28.7,
+          "score_parts": {
+            "impact": 5,
+            "confidence_w": 0.75,
+            "effort_div": 1.111,
+            "risk_factor": 0.85,
+            "formula": "scan-score/1"
+          },
+          "band": "ranked",
+          "mvp": true,
+          "mvp_rule": "top-score",
+          "predicted_verdict": "accept",
+          "predicted_why": "No similar decision in near or outcomes. A cheap code guard on the exact data path the team asked this lens to watch.",
+          "predicted_by": "dowser-security-cra@0.3.4:claude-opus-5-5",
+          "pretriaged_by": "machine:dowser",
+          "status": "verified"
+        },
+        {
+          "fp": "40d7535281fe7b2f",
+          "lens": "security-cra",
+          "kind": "risky-pattern",
+          "topic": "work-folder-fetched-text-retention",
+          "anchors": [
+            "SECURITY.md",
+            "skill/SKILL.md"
+          ],
+          "title": "Remove saved Jira and Confluence text from the temp folder when a scan ends",
+          "rationale": "The store drops fetched ticket and page text when a run finishes, and SECURITY.md tells reviewers so. But the agent saves every tool response verbatim in an OS temp folder that nothing ever removes, so the full text stays on disk indefinitely.",
+          "body": "## Summary\nDelete the run's work folder (saved ticket, page, goal and verdict responses) at run finish, so fetched Jira and Confluence text does not outlive the scan.\n\n## Description\nSKILL.md tells the agent to save tool responses in `<os-temp>/dowser-<run_id>/` (`skill/SKILL.md:28`). SECURITY.md promises that when the run finishes the fetched text is dropped from the store (`SECURITY.md:77`) and mentions the work files only as living in the OS temp folder (`SECURITY.md:80`). Search: `git grep -n -E \"mkdtemp|tmpdir|rmSync\" -- skill/scripts/dowser.mjs skill/scripts/lib` finds only a preferences temp-file cleanup (`memory.mjs`), and SKILL.md section 9 has no removal step. This run's own work folder holds 60 full ticket bodies. Done: `run finish` (or a SKILL.md step 9 instruction) removes `<os-temp>/dowser-<run_id>/`, and SECURITY.md says so.\n\n## Flow\n- `run finish` removes `<os-temp>/dowser-<run_id>/` when it exists (only that exact path)\n- SKILL.md section 9 and SECURITY.md name the cleanup\n- test with DOWSER_HOME and a temp dir\n\n## Expected impact\nSecurity reviewers reading SECURITY.md get a retention promise that holds on disk too; on shared CI runners, customer ticket text no longer lingers. A wrong path in the removal would delete user files: restrict it to the exact run folder.\n\n## Evaluation\nClaim: security - fetched Jira and Confluence text is gone from disk after a run\nBefore: 0 cleanup steps for the work folder; this run left 60 ticket bodies and 4 pages in temp\nAfter: the folder is absent after run finish\nMethod: count - grepped the scripts for temp cleanup and counted this run's saved items\nFalsified if: the harness or the OS clears the folder at run finish",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "skill/SKILL.md:28",
+              "quote": "- **Work files** (candidate JSONL files and saved tool responses) go in a temp folder outside",
+              "role": "keep"
+            },
+            {
+              "type": "doc",
+              "ref": "SECURITY.md:77",
+              "quote": "run finishes their text is dropped from the store. An interrupted scan never finishes: its text is dropped",
+              "role": "keep"
+            },
+            {
+              "type": "doc",
+              "ref": "SECURITY.md:80",
+              "quote": "them. The agent's work files (candidate lists, saved tool responses) go in the OS temp folder.",
+              "role": "change"
+            },
+            {
+              "type": "page",
+              "ref": "PAGE-13",
+              "quote": "Jira and Confluence text a scan fetched is dropped when the scan finishes",
+              "url": "https://dowser-beta.atlassian.net/wiki/spaces/SEC/pages/13"
+            }
+          ],
+          "effort": {
+            "size": "XS",
+            "days_low": 0.25,
+            "days_high": 0.5,
+            "basis": [
+              "skill/scripts/lib/runs.mjs",
+              "skill/SKILL.md"
+            ],
+            "score": 1
+          },
+          "confidence": "medium",
+          "confidence_why": "Docs and a code search agree no cleanup exists; observing a folder left by a real user run would raise it.",
+          "delivery_risk": {
+            "blast": "low",
+            "bus_factor": 1
+          },
+          "provenance": {
+            "lens_version": "0.3.4",
+            "model": "claude-opus-5-5",
+            "harness": "claude-code",
+            "run_id": "r-20261125135253-7f52"
+          },
+          "category": "technical",
+          "impact": 4,
+          "impact_why": "E1 local disk retention of customer ticket text, contradicting the stated retention; on the team's focus",
+          "risk": 3,
+          "score": 27,
+          "score_parts": {
+            "impact": 4,
+            "confidence_w": 0.75,
+            "effort_div": 1,
+            "risk_factor": 0.9,
+            "formula": "scan-score/1"
+          },
+          "band": "ranked",
+          "predicted_verdict": "accept",
+          "predicted_why": "No similar decision in near or outcomes. Small, matches a promise already published in SECURITY.md and the SEC review page.",
+          "predicted_by": "dowser-security-cra@0.3.4:claude-opus-5-5",
+          "pretriaged_by": "machine:dowser",
+          "status": "verified"
+        }
+      ],
+      "areas": [
+        {
+          "path": "skill",
+          "files": 160,
+          "churn_90d": 190,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T18:21:56.000Z"
+        },
+        {
+          "path": "forge",
+          "files": 155,
+          "churn_90d": 167,
+          "authors_90d": 2,
+          "last_change": "2026-11-16T08:49:42.000Z"
+        },
+        {
+          "path": "skill/scripts",
+          "files": 143,
+          "churn_90d": 163,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T18:21:56.000Z"
+        },
+        {
+          "path": "docs",
+          "files": 28,
+          "churn_90d": 152,
+          "authors_90d": 1,
+          "last_change": "2026-11-07T13:49:56.000Z"
+        },
+        {
+          "path": "forge/test",
+          "files": 53,
+          "churn_90d": 87,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:08:01.000Z"
+        },
+        {
+          "path": "forge/src",
+          "files": 31,
+          "churn_90d": 82,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:09:21.000Z"
+        },
+        {
+          "path": ".claude",
+          "files": 73,
+          "churn_90d": 76,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T17:23:30.000Z"
+        },
+        {
+          "path": "forge/static",
+          "files": 63,
+          "churn_90d": 74,
+          "authors_90d": 2,
+          "last_change": "2026-11-16T08:49:42.000Z"
+        },
+        {
+          "path": "tools",
+          "files": 22,
+          "churn_90d": 69,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T18:03:27.000Z"
+        },
+        {
+          "path": "docs/evals",
+          "files": 22,
+          "churn_90d": 65,
+          "authors_90d": 1,
+          "last_change": "2026-11-07T13:49:56.000Z"
+        },
+        {
+          "path": ".claude/skills",
+          "files": 11,
+          "churn_90d": 53,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T17:23:30.000Z"
+        },
+        {
+          "path": "skill/references",
+          "files": 8,
+          "churn_90d": 41,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T19:14:51.000Z"
+        },
+        {
+          "path": "e2e",
+          "files": 41,
+          "churn_90d": 31,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:01:31.000Z"
+        },
+        {
+          "path": "docs/contracts",
+          "files": 2,
+          "churn_90d": 31,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:09:21.000Z"
+        },
+        {
+          "path": "e2e/fixture",
+          "files": 26,
+          "churn_90d": 29,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:01:31.000Z"
+        },
+        {
+          "path": "skill/lenses",
+          "files": 5,
+          "churn_90d": 24,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T19:14:51.000Z"
+        },
+        {
+          "path": ".ai",
+          "files": 4,
+          "churn_90d": 17,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T16:50:23.000Z"
+        },
+        {
+          "path": "docs/concepts",
+          "files": 1,
+          "churn_90d": 16,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T17:53:55.000Z"
+        },
+        {
+          "path": ".claude/spark",
+          "files": 1,
+          "churn_90d": 13,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T16:50:23.000Z"
+        },
+        {
+          "path": "tools/dogfood",
+          "files": 1,
+          "churn_90d": 11,
+          "authors_90d": 1,
+          "last_change": "2026-10-30T11:45:45.000Z"
+        },
+        {
+          "path": ".claude/scan-sweep",
+          "files": 56,
+          "churn_90d": 9,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T16:08:31.000Z"
+        },
+        {
+          "path": ".claude/scan-history",
+          "files": 3,
+          "churn_90d": 8,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T16:08:31.000Z"
+        },
+        {
+          "path": "forge/rovo",
+          "files": 2,
+          "churn_90d": 7,
+          "authors_90d": 1,
+          "last_change": "2026-11-04T18:58:33.000Z"
+        },
+        {
+          "path": "skill/schema",
+          "files": 2,
+          "churn_90d": 7,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T14:42:22.000Z"
+        },
+        {
+          "path": "e2e/local",
+          "files": 5,
+          "churn_90d": 4,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T18:07:45.000Z"
+        },
+        {
+          "path": "tools/local-forge",
+          "files": 1,
+          "churn_90d": 4,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T17:44:10.000Z"
+        },
+        {
+          "path": "e2e/lib",
+          "files": 4,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T17:54:47.000Z"
+        },
+        {
+          "path": "e2e/live",
+          "files": 3,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T17:54:47.000Z"
+        },
+        {
+          "path": ".claude/lens-scan",
+          "files": 1,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T16:08:30.000Z"
+        },
+        {
+          "path": ".github",
+          "files": 1,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-10-28T07:30:11.000Z"
+        },
+        {
+          "path": ".personas",
+          "files": 1,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T16:08:31.000Z"
+        },
+        {
+          "path": "forge/scripts",
+          "files": 1,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-10-27T19:52:30.000Z"
+        }
+      ],
+      "deliveries_json": "[{\"fp\":\"50827cca2459efd8\",\"state\":\"partly\",\"found\":4,\"total\":5,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\",\"gone\":[\"forge/src/core/cards.mjs\\nreturn { count: cards.length, cards };\"]},{\"fp\":\"9860f4c9b6f92d94\",\"state\":\"present\",\"found\":5,\"total\":5,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\"},{\"fp\":\"369befc01c2ba069\",\"state\":\"partly\",\"found\":5,\"total\":7,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\",\"gone\":[\"forge/static/app/src/routes/inbox/useVerdicts.js\\nrestore(refs, false);\",\"forge/static/app/src/routes/inbox/useVerdicts.js\\n${message} It is back in the list.`, 'error');\"]},{\"fp\":\"c2dea543fafb1137\",\"state\":\"present\",\"found\":5,\"total\":5,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\"},{\"fp\":\"76f18bfa167e57e9\",\"state\":\"partly\",\"found\":5,\"total\":7,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\",\"gone\":[\"forge/static/app/package.json\\n\\\"vite\\\": \\\"^8.3.5\\\"\",\"docs/forge-app.md\\nnpm run local:ui # terminal 2: the Custom UI (vite --mode local) at http://127.0.0.1:5173, POSTing to :4710\"]},{\"fp\":\"a92053d2b1052867\",\"state\":\"partly\",\"found\":4,\"total\":8,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\",\"gone\":[\"docs/concepts/project-status-and-next-steps.md\\nStill open: 3\",\"docs/concepts/project-status-and-next-steps.md\\n1. **Fix the two live-test gaps still open above (3 and 5).**\",\"forge/static/app/src/components/ProposalCard.jsx\\nconst marker = isOpen ? (card.reopened ? 'reopened' : change) : undefined;\",\"forge/static/app/src/components/ProposalCard.jsx\\na decided card never wears it.\"]}]"
     }
   ]
 }
