@@ -100,7 +100,7 @@
         { "type": "doc", "ref": "docs/cli.md", "quote": "0 2 * * * cd /srv/pebble && npx pebble orders sync" },
         { "type": "code", "ref": "cli/pebble.js", "quote": "//   pebble slips print <YYYY-MM-DD> [--out dir]        write the packing slips of the orders shipped that day" } ] } },
     { "id": "dd-stonepay-key-page", "expect": "stands", "card": { "lens": "doc-drift", "kind": "contradicted-by-code", "topic": "stonepay key setup page", "anchors": ["src/config.js#stonepay", "src/checkout/payment.js#charge"],
-      "title": "Payment setup page says the key comes from STONEPAY_KEY; the code uses a committed key",
+      "title": "Payment setup page names STONEPAY_KEY; charges use a committed key",
       "claim": "The OPS page tells owners the shop reads their merchant key from STONEPAY_KEY, but charges use the key committed in src/config.js",
       "falsified_if": "some code reads STONEPAY_KEY",
       "evidence": [

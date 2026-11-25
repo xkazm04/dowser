@@ -38,7 +38,7 @@ Dowser included). The steps:
 - 7: the `deliveries` table (below).
 - 8: the `edges` table (below).
 - 9: `deliveries.keep_found` / `keep_total`, the must-stay quote counts of evidence roles (`lib/delivery.mjs`).
-- 10: the `checks` and `claim_expiry` tables (below): done checks (`lib/checks.mjs`, `lib/proof.mjs`).
+- 10: the `checks`, `claim_expiry` and `refutations` tables (below): done checks (`lib/checks.mjs`, `lib/proof.mjs`) and the shadow refuter (`lib/refute.mjs`).
 
 Each step ends by setting `PRAGMA user_version` to its number.
 
@@ -70,11 +70,12 @@ model no longer lists is refused with exit 3, and nothing is rebuilt. A list tha
 | `edges` | **append-only** (v8): the proposal relationship graph. `from_fp`, `to_fp` (both cards of this store), `kind` (`unblocks` = from is a prerequisite of to; `duplicate-of`, `follow-up-of`, `conflicts-with`, `related`), `by`, `at`, `note`. Written only by `link` (`lib/edges.mjs`); read by `show`, `links` and the allocation, which lifts a reserve card that `unblocks` a ranked card of the run over the weakest plain ranked card (`lifted`) | UNIQUE (`from_fp`, `to_fp`, `kind`); index (`to_fp`, `kind`) |
 | `checks` | **append-only** (v10): a card's literal done checks (`exists`, `count`, `agree`; `references/cards.md` "Done checks"). One row per check of a propose line: `fp`, `run_id`, `line_no` (the fp's check-set number; the newest set is asserted, so a re-propose corrects a check), `idx`, `kind`, `spec_json`, `added_at`. Written only by `propose`; read by `verify` (each must be red at the scan), `delivery` (the contract beside the quote state) and `done-replay` | UNIQUE (`fp`, `line_no`, `idx`) |
 | `claim_expiry` | **append-only** (v10): one row each time a pushed, undecided card's checks all turn green at a run's head (`expired` 1: what it asks for is already done) or stop being so (0); `fp`, `run_id`, `head_sha`, `at`. The newest row per fp is the flag `show` prints as `claim_expired`. Written only by `delivery` | index (`fp`, `id`) |
+| `refutations` | **append-only** (v10): what the shadow refuter said about a card's evidence (`references/refuter.md`): `fp`, `run_id`, `verdict` (`stands`, `refuted`, `cannot-tell`), `rows_json` (`[{n, label}]`, each excerpt row `supports`, `context`, `filler` or `contradicts`), `cite`, `by`, `model`, `at`. Written only by `refute`; read by `quality` (accept rate by verdict). It moves no band, score or status | index (`fp`, `id`) |
 | `sources_cache` | what a run fetched: tickets, pages and goals (`ingest-sources`), dependency advisories (`deps`) and the team's lens direction (`ingest-direction`). `verify` checks ticket, page, goal and dep refs against it. Ticket, page and goal text is dropped when the run ends; the direction rows (focus, exclude, notes, spaces) are kept as long as the store exists, until deleted (`SECURITY.md` says how) | PK (`run_id`, `type`, `ref`) |
 | `sync_state` | Forge sync bookkeeping: `verdicts_cursor`; `trust_through` (the last transition id the trust replay read); `push_seq:<fp>` (evidence id at last push); `outbox:last` (ids actually sent); `rechecked:<fp>` (evidence ids `verify` re-checked and found on a verified or pushed card); `verdict:<fp>@<decided_at>` (idempotency); `check_calibration` (the per-kind contract_hit tally `done-replay --record` stored, which delivery reads before it lets a kind's contract decide a state). See `docs/contracts/forge-mcp-2.md` | PK `key` |
 
 Append-only is enforced twice. Triggers abort any UPDATE or DELETE on `evidence`, `transitions`, `outcomes`, `deliveries`, `edges`, `checks`,
-`claim_expiry` and `trust_events`, and a test greps the sources for such statements on the first two.
+`claim_expiry`, `refutations` and `trust_events`, and a test greps the sources for such statements on the first two.
 
 ## Reflection (`reflect`)
 

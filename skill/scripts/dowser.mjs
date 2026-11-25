@@ -45,6 +45,7 @@ const deliveryLib = await import('./lib/delivery.mjs');
 const edgesLib = await import('./lib/edges.mjs');
 const qualityLib = await import('./lib/quality.mjs');
 const proofLib = await import('./lib/proof.mjs');
+const refuteLib = await import('./lib/refute.mjs');
 
 /**
  * @typedef {{_: string[], [flag: string]: string | string[] | true | string[] | undefined}} Args
@@ -462,6 +463,33 @@ export const COMMANDS = {
       'for one shadow week the old all-quotes state prints beside it (legacy_states, disagree) -> {run, checked, states, legacy_states, ' +
       'changes:[{fp, title, issue_ref?, from?, to, found, total, keep_lost?, commits?}], disagree?, keep_only?, note?}',
     run: (a, ctx) => ({ out: deliveryLib.checkDeliveries(ctx.open(), ctx.root, req(a, 'run')) }),
+  },
+  excerpt: {
+    flags: { fp: { arg: '<fp>', required: true }, run: { arg: '<id>' } },
+    help: 'read-only: what the shadow refuter reads for one card (references/refuter.md): its Claim and Falsified-if lines and each ' +
+      'evidence row, code/doc with 6 lines on each side at the run head (the card\'s newest run, or --run), ticket/page/goal with ' +
+      'their quote and title; never the title, rationale or the rest of the body -> {fp, lens, kind, claim?, falsified_if?, head?, rows: [{n, type, ref, lines? | quote?, title?, missing?}]}',
+    run: (a, ctx) => ({ out: refuteLib.excerptOf(ctx.open(), ctx.root, req(a, 'fp'), { runId: opt(a, 'run') }) }),
+  },
+  refute: {
+    flags: { run: RUN_FLAG, file: FILE_FLAG, by: { arg: '<decider>' } },
+    help: 'shadow mode: record refuter answers, a JSON array (or JSONL) of {fp, verdict: stands|refuted|cannot-tell, rows: [{n, label: ' +
+      'supports|context|filler|contradicts}], cite?, model?}, each labelling every row of the card\'s excerpt once; moves no band, ' +
+      'score or status (quality reports accept rate by verdict) -> {run, recorded, verdicts, refused?}',
+    run(a, ctx) {
+      const file = req(a, 'file');
+      /** @type {string} */
+      let text;
+      try { text = readFileSync(file, 'utf8'); } catch (e) { throw new DowserError(`--file ${file} is not readable (${/** @type {Error} */ (e).message})`, 2); }
+      /** @type {unknown[]} */
+      let answers;
+      try {
+        const t = text.trim();
+        answers = t.startsWith('[') ? JSON.parse(t) : t.split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l));
+      } catch (e) { throw new DowserError(`--file ${file} is not JSON or JSONL (${/** @type {Error} */ (e).message})`, 2); }
+      const out = refuteLib.recordRefutations(ctx.open(), ctx.root, req(a, 'run'), answers, opt(a, 'by') ?? 'skill:dowser-refuter');
+      return { code: out.refused ? 1 : 0, out };
+    },
   },
   'done-replay': {
     flags: { fp: { arg: '<fp>' }, checks: { arg: '<json>' }, record: { arg: '' } },

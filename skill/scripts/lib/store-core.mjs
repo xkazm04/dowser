@@ -106,7 +106,8 @@ ALTER TABLE deliveries ADD COLUMN keep_total INTEGER;
  * `line_no` numbers a fingerprint's check sets (1, 2, ...) and the newest set is the asserted one, so a re-propose
  * corrects a check without rewriting a row. `claim_expiry`: one row each time a pushed, undecided card's checks all
  * turn green at a scanned commit (`expired` 1: what the card asks for is already done) or stop being so (0). Both
- * append-only; the newest claim_expiry row per fp is the card's flag.
+ * append-only; the newest claim_expiry row per fp is the card's flag. `refutations` (lib/refute.mjs, shadow mode): what a
+ * fresh-context refuter said about a card's evidence, one row per verdict recorded by `refute`; it moves no band.
  */
 const CHECKS_DDL = `
 CREATE TABLE IF NOT EXISTS checks (
@@ -133,6 +134,20 @@ CREATE TABLE IF NOT EXISTS claim_expiry (
 CREATE INDEX IF NOT EXISTS claim_expiry_fp ON claim_expiry (fp, id);
 CREATE TRIGGER IF NOT EXISTS claim_expiry_no_update BEFORE UPDATE ON claim_expiry BEGIN SELECT RAISE(ABORT, 'claim_expiry is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS claim_expiry_no_delete BEFORE DELETE ON claim_expiry BEGIN SELECT RAISE(ABORT, 'claim_expiry is append-only'); END;
+CREATE TABLE IF NOT EXISTS refutations (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  fp         TEXT NOT NULL REFERENCES proposals (fp),
+  run_id     TEXT NOT NULL REFERENCES runs (id),
+  verdict    TEXT NOT NULL CHECK (verdict IN ('stands','refuted','cannot-tell')),
+  rows_json  TEXT NOT NULL,
+  cite       TEXT,
+  by         TEXT NOT NULL,
+  model      TEXT,
+  at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS refutations_fp ON refutations (fp, id);
+CREATE TRIGGER IF NOT EXISTS refutations_no_update BEFORE UPDATE ON refutations BEGIN SELECT RAISE(ABORT, 'refutations is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS refutations_no_delete BEFORE DELETE ON refutations BEGIN SELECT RAISE(ABORT, 'refutations is append-only'); END;
 `;
 
 /**
@@ -400,7 +415,7 @@ ${DELIVERIES_KEEP_DDL}
 PRAGMA user_version = 9;
 `,
   9: `
--- v10: done checks and the claim-expired flag (lib/checks.mjs, lib/proof.mjs).
+-- v10: done checks, the claim-expired flag and shadow refutations (lib/checks.mjs, lib/proof.mjs, lib/refute.mjs).
 ${CHECKS_DDL}
 PRAGMA user_version = 10;
 `,

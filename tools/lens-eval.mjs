@@ -36,20 +36,20 @@
 // the scan with the team direction the scorer's `excluded_by_direction` / `focus_by_direction` items assume.
 // Env: CLAUDE_BIN (default `claude`; an npm-installed claude.cmd works on Windows, see tools/claude-bin.mjs). Exit codes: 0 scored (or dry run), 1 the scan failed, 2 bad arguments.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LENSES, isOneOf } from '../skill/scripts/lib/model.mjs';
 import { dowserHome } from '../skill/scripts/lib/paths.mjs';
 import { emittedOf, evalRow, scoreLens } from '../skill/scripts/lib/score.mjs';
 import { callTool, seeded } from './mock-forge-mcp.mjs';
 import { resolveClaude, spawnClaude } from './claude-bin.mjs';
+import { FIXTURE, buildRepo } from './lens-fixture-repo.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** The placeholder project key the fixture's direction seed is written under. */
 const FIXTURE_PROJECT = 'pebble-shop';
-const FIXTURE = join(ROOT, 'skill/scripts/tests/fixtures/lens-fixture');
 const CLI = join(ROOT, 'skill/scripts/dowser.mjs');
 const INSTALL = join(ROOT, 'skill/install.mjs');
 const MOCK = join(ROOT, 'tools/mock-forge-mcp.mjs');
@@ -121,67 +121,6 @@ function writeSeed(file, projectKey) {
   if (dir) seed.directions = { [projectKey]: dir };
   writeFileSync(file, JSON.stringify(seed, null, 2));
   return seed;
-}
-
-/** Every file of the final fixture tree, repo-relative with forward slashes; top-level `_` entries left out. */
-function fixtureFiles() {
-  /** @type {string[]} */
-  const out = [];
-  /** @param {string} dir */
-  const walk = (dir) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const abs = join(dir, e.name);
-      const rel = relative(FIXTURE, abs).replace(/\\/g, '/');
-      if (dir === FIXTURE && e.name.startsWith('_')) continue;
-      if (e.isDirectory()) walk(abs); else out.push(rel);
-    }
-  };
-  walk(FIXTURE);
-  return out.sort();
-}
-
-/**
- * Runs git in `repo`; LF content is committed as is on every platform.
- * @param {string} repo @param {string[]} args @param {Record<string, string>} [env]
- */
-const git = (repo, args, env = {}) => execFileSync('git', ['-C', repo, '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', ...args],
-  { encoding: 'utf8', env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-
-/**
- * Builds the repo copy: one commit per _history entry, each the final tree with that entry's overrides.
- * @param {string} repo
- * @returns {{commits: number, files: number}}
- */
-function buildRepo(repo) {
-  const history = JSON.parse(readFileSync(join(FIXTURE, '_history/commits.json'), 'utf8'));
-  const final = fixtureFiles();
-  mkdirSync(repo, { recursive: true });
-  git(repo, ['init', '-q', '-b', 'main']);
-  /** @type {Set<string>} */
-  let present = new Set();
-  for (const c of history.commits) {
-    /** @type {Map<string, string>} */
-    const tree = new Map(final.map((p) => [p, join(FIXTURE, p)]));
-    for (const [p, src] of Object.entries(c.files ?? {})) {
-      if (src === null) tree.delete(p); else tree.set(p, join(FIXTURE, String(src)));
-    }
-    for (const p of present) if (!tree.has(p)) rmSync(join(repo, p), { force: true });
-    for (const [p, src] of tree) { mkdirSync(dirname(join(repo, p)), { recursive: true }); copyFileSync(src, join(repo, p)); }
-    present = new Set(tree.keys());
-    const when = new Date(Date.now() - c.days_ago * 86400000).toISOString();
-    const who = history.author;
-    // Re-hash every file: an override written in the same second as the last commit, with the same size (50 ->
-    // 20), passes git's stat check as unchanged.
-    git(repo, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '.']);
-    git(repo, ['add', '-A']);
-    git(repo, ['commit', '-q', '--no-verify', '-m', c.message], {
-      GIT_AUTHOR_NAME: who.name, GIT_AUTHOR_EMAIL: who.email, GIT_COMMITTER_NAME: who.name, GIT_COMMITTER_EMAIL: who.email,
-      GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when,
-    });
-  }
-  // The project-scope skill install lands in .claude/; keep it out of the scan's git view.
-  appendFileSync(join(repo, '.git/info/exclude'), '\n.claude/\n');
-  return { commits: history.commits.length, files: final.length };
 }
 
 /**

@@ -356,6 +356,11 @@ carry a reason.
      Show it in triage with "looks like <hit title>, <status> on <date> as <reason>". The
      runner decides. (`triage sheet` hands you the nearest such hit as the row's `lookalike`.)
    - Distinct: do nothing.
+4. **Refuter (shadow; only when `prefs get refuter` is `shadow`).** For each card in band
+   `ranked`, start one fresh subagent on the cheapest capable model with the reader's
+   instructions in `references/refuter.md` and that card's `excerpt --fp <fp>` output, nothing
+   else. Record the answers with `refute --run <run_id> --file <answers.json>`. It moves no band
+   and hides nothing; without subagents, say `refuter: skipped (no subagents)`.
 
 ## 7. Pre-triage dialog
 
@@ -591,5 +596,6 @@ and suggest the runner rejects or rates it in Jira.
   exemplars.
 - `references/guided-mode.md` - preflight wording, vocabulary, ask-why patterns.
 - `references/lens-authoring.md` - how a lens pack is built, versioned and forked.
+- `references/refuter.md` - the shadow refuter: when it runs, and the fresh reader's instructions.
 - `lenses/opportunity.md`, `lenses/ux-friction.md`, `lenses/doc-drift.md`,
   `lenses/security-cra.md` - the four packs.
