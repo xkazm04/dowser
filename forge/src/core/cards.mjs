@@ -1,11 +1,11 @@
 // @ts-check
 // The card the Custom UI and the Rovo agent read: the stored proposal record plus inbox state and its evidence
 // with links (F2). Read-side queries: the inbox (F8 run-diff groups), one card, the panel, the byline.
-import { parseRef } from '../shared/fingerprint.mjs';
+import { evidenceKey, parseRef } from '../shared/fingerprint.mjs';
 import { areasOfProposal } from './areas.mjs';
 import { withNames } from './names.mjs';
 import { evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, inboxRowsByKey, isSampleKey, itemScope, listInboxRows, toProposal } from './store.mjs';
-import { AppError, omitAbsent } from './util.mjs';
+import { AppError, omitAbsent, sha256 } from './util.mjs';
 import { INBOX_STATUSES, PAGE_SIZE } from './types.mjs';
 import { LENSES, isOneOf } from '../shared/model.mjs';
 
@@ -88,6 +88,41 @@ export function deltaOf(p, evidence) {
 }
 
 /**
+ * The card's content revision: what an accepted issue is built from, and nothing else - the title, the rationale and
+ * body, and the set of evidence keys (shared evidenceKey, so a re-push of the same quotes is the same set). Timestamps,
+ * badges, scores and the push that last touched the card do not move it, so an identical re-push keeps the revision.
+ * Four dot-separated parts (title, write-up, evidence keys, evidence count) let `revisionChange` name what moved.
+ * @param {ProposalRow} p
+ * @param {{type: string, ref: string, quote?: string}[]} evidence
+ * @returns {string}
+ */
+export function revisionOf(p, evidence) {
+  const h = (/** @type {string} */ s) => sha256(s).slice(0, 10);
+  const keys = evidence.map((e) => evidenceKey(e).key).sort();
+  return [h(p.title), h(`${p.record.rationale ?? ''}\n${p.record.body ?? ''}`), h(keys.join('\n')), String(keys.length)].join('.');
+}
+
+/** @param {string} r */
+const REVISION_RE = /^[0-9a-f]{10}\.[0-9a-f]{10}\.[0-9a-f]{10}\.\d{1,6}$/;
+export const isRevision = (/** @type {unknown} */ r) => typeof r === 'string' && REVISION_RE.test(r);
+
+/**
+ * What changed between the revision a person previewed (`seen`) and the card now (`now` = revisionOf), in words, or ''
+ * when nothing did.
+ * @param {ProposalRow} p @param {string} seen @param {string} now
+ */
+export function revisionChange(p, seen, now) {
+  if (seen === now) return '';
+  const [t0, b0, e0, n0] = seen.split('.');
+  const [t1, b1, e1, n1] = now.split('.');
+  const parts = [];
+  if (t0 !== t1) parts.push(`the title is now "${p.title}"`);
+  if (b0 !== b1) parts.push('the write-up changed');
+  if (e0 !== e1) parts.push(n0 === n1 ? `the evidence changed (${n1} items)` : `the evidence changed (${n0} -> ${n1} items)`);
+  return parts.join('; ');
+}
+
+/**
  * @param {ProposalRow} p
  * @param {EvidenceRow[]} evidence
  * @param {string | undefined} repoUrl
@@ -107,6 +142,8 @@ export function toCard(p, evidence, repoUrl) {
     first_seen: p.first_seen, last_push_at: p.last_push_at,
     // The source owns the sample predicate: every card of the sample inbox says so, from the server.
     sample: isSampleKey(p.project_key) || undefined,
+    // what Accept files: the dialog sends it back, and an accept of a card a push revised since is refused (verdicts.mjs)
+    revision: revisionOf(p, evidence),
   }));
 }
 

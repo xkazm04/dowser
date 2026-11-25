@@ -5,6 +5,7 @@
 // URL hash picks the surface and test conditions:
 //   #inbox (default) | #settings | #map | #panel (accepted issue SHOP-101) | #panel-none (not from Dowser)
 //   &merged               #panel: one more finding merged into SHOP-101, with evidence added after the merge
+//   &revised              the first verdict.accept of a card is refused: a push renamed it while the preview was open
 //   &ref=DW-n             deep link: the inbox focuses that card (or opens it when it is not on the page)
 //   #byline (Confluence page 90211, two proposals)   &page=<id> another page (48213: one; 1: none)
 //   &project=&lens=&area=  deep link: the inbox opens filtered (the map's heat cells link this way)
@@ -195,6 +196,13 @@ const handlers = {
     const project = jira_project_key ?? inbox?.jira_project_key;
     if (!project || !(issue_type_id ?? inbox?.issue_type_id)) throw err('bad-input', 'This inbox has no Jira target. Set one in Settings.');
     if (project === 'BILL') throw err('unavailable', 'Jira refused to create the issue: the Billing project is archived.');
+    // &revised: a push renamed the card while its preview was open; the first accept is refused as the server does
+    if (params().has('revised') && c && !c.revisedOnce) {
+      c.revisedOnce = true;
+      c.title = `${c.title} (revised by the latest push)`;
+      c.revision = 'fixture-revision-2';
+      throw err('bad-input', `${ref} changed since you opened the preview: the title is now "${c.title}". Nothing was created in Jira; check the new preview and confirm again`);
+    }
     const key = `${project}-${nextIssue++}`;
     return { card: decide(ref, 'accepted', { issue_ref: key, issue_url: `https://acme.atlassian.net/browse/${key}`, ...(note ? { note } : {}) }) };
   },

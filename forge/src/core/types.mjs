@@ -145,10 +145,11 @@ export const RECORD_MAX = 50;
  *   day), `since: 'previous-push'` on a card whose evidence grew (no `decision`). Absent on a new or decided card.
  * @typedef {ProposalRecord & {ref: string, status: InboxStatus, project_key: string, evidence: CardEvidence[],
  *   reopened?: boolean, change?: 'new' | 'grew' | 'reopened', delta?: CardDelta, issue_ref?: string, issue_url?: string, snooze_until?: string, first_seen: string, last_push_at: string,
- *   sample?: true}} Card
+ *   sample?: true, revision: string}} Card
  *   `change` is set on open cards inside an InboxGroup: what that push did to the item. `delta` is set on every read of
  *   an open card that was reopened or grew (inbox.list, proposal.get, the Rovo explain). `sample` is set by the server
- *   on every card of the sample inbox (SAMPLE_KEY), omitted otherwise.
+ *   on every card of the sample inbox (SAMPLE_KEY), omitted otherwise. `revision` is the content revision (cards.mjs
+ *   revisionOf: title, rationale and body, evidence keys); `verdict.accept` takes it back to refuse a card revised since.
  * @typedef {{run_id: string, at: string, head_sha?: string, items: Card[]}} InboxGroup
  * @typedef {{run_id: string, at: string, head_sha?: string, created: number, updated: number}} LastPush
  * @typedef {{repo_url?: string, head_sha?: string, scanned_at?: string}} SampleSource  what the sample is a scan of
@@ -215,7 +216,7 @@ export const RECORD_MAX = 50;
  * @typedef {{
  *   'inbox.list': [{project_key?: string, status?: InboxStatus, lens?: string, area?: string, cursor?: string, pretriaged?: boolean}, {inboxes: InboxSummary[], groups: InboxGroup[], next?: string}],
  *   'proposal.get': [{ref: string}, {card: Card, history: HistoryRow[]}],
- *   'verdict.accept': [{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string}, {card: Card}],
+ *   'verdict.accept': [{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string}, {card: Card}],
  *   'verdict.reject': [{refs: string[], reason: string, note?: string}, {cards: Card[]}],
  *   'verdict.snooze': [{refs: string[], note?: string, until?: string}, {cards: Card[]}],
  *   'verdict.merge': [{ref: string, into: string}, {card: Card}],

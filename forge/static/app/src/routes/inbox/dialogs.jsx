@@ -26,11 +26,19 @@ function FocusedLine({ role, children }) {
   return <div ref={ref} role={role} tabIndex={-1} style={{ outline: 'none', marginTop: 8 }}>{children}</div>;
 }
 
+/** The server's answer when a push revised the card after the preview opened (forge/src/core/verdicts.mjs accept). */
+const REVISED = 'changed since you opened the preview';
+
 /**
- * Accept: target Jira project + issue type, pre-filled with the inbox default; preview of the issue.
+ * Accept: target Jira project + issue type, pre-filled with the inbox default; preview of the issue. The accept sends the
+ * revision the preview was built from: when a push revised the card meanwhile, the server refuses it and names the
+ * change, and the dialog reloads the card, shows what changed above the new preview and asks again, keeping the
+ * project, issue type and note. An identical re-push keeps the revision, so it needs no second confirmation.
  * @param {{card: any, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void}} props
  */
-export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }) {
+export function AcceptDialog({ card: listed, onClose, onDone, onFailed, onBeforeSubmit }) {
+  const [card, setCard] = useState(listed);
+  const [changed, setChanged] = useState('');
   const [meta, setMeta] = useState(/** @type {{inbox?: any, projects?: any[], error?: string, settingsFailed?: boolean} | null} */ (null));
   const [project, setProject] = useState('');
   const [issueType, setIssueType] = useState('');
@@ -68,8 +76,9 @@ export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }
   async function submit() {
     setBusy(true); setError('');
     onBeforeSubmit?.();
-    /** @type {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string}} */
+    /** @type {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string}} */
     const payload = { ref: card.ref };
+    if (card.revision) payload.revision = card.revision;
     if (note.trim()) payload.note = note.trim();
     if (meta?.projects && project && issueType) { payload.jira_project_key = project; payload.issue_type_id = issueType; }
     try {
@@ -77,6 +86,14 @@ export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }
       onDone(res.card);
     } catch (e) {
       const msg = String(e?.message ?? 'The accept failed.');
+      if (msg.includes(REVISED)) {
+        // not a failure: the card moved under the preview. Show the new content and ask again; nothing was filed.
+        try {
+          const fresh = await call('proposal.get', { ref: card.ref });
+          setCard(fresh.card); setChanged(msg); setBusy(false);
+          return;
+        } catch { /* the reload failed: report the refusal as it is */ }
+      }
       setError(msg); onFailed(card.ref, msg); setBusy(false);
     }
   }
@@ -87,9 +104,17 @@ export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }
       onClose={busy ? ignoreClose : onClose}
       footer={<>
         <Button appearance="subtle" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button appearance="primary" onClick={submit} disabled={!canSubmit} busy={busy}>Create issue</Button>
+        <Button appearance="primary" onClick={submit} disabled={!canSubmit} busy={busy}>{changed ? 'Create issue as shown now' : 'Create issue'}</Button>
       </>}
     >
+      {changed && (
+        <FocusedLine role="alert">
+          <SectionMessage appearance="warning" title="This proposal changed while the preview was open">
+            <p>{changed.replace(/ Nothing was created in Jira; check the new preview and confirm again$/, '')}</p>
+            <p>Nothing was created in Jira. The preview below is the proposal as it is now; confirm again to create that issue.</p>
+          </SectionMessage>
+        </FocusedLine>
+      )}
       {!meta && <p><Spinner label="Loading Jira projects" /> Loading Jira projects…</p>}
       {meta?.error && (
         <SectionMessage appearance="warning">

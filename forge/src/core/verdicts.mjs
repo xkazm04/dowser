@@ -9,10 +9,10 @@
 // FIRST; a Jira failure writes nothing and the item stays open.
 import { REASONS, VERDICTS, decisionProblem, isOneOf } from '../shared/model.mjs';
 import { issueDescription, mergeComment } from './adf.mjs';
-import { cardOf, toCard, toVerdict } from './cards.mjs';
+import { cardOf, isRevision, revisionChange, revisionOf, toCard, toVerdict } from './cards.mjs';
 import { delegateName } from './names.mjs';
 import { writeIssueProperty } from './issue-property.mjs';
-import { counterValue, evidenceOfMany, findProposal, inboxRowsByKey, insertMany, isSampleKey, needInbox, nextCounter, nextCounterBlock, proposalsMatching, toProposal } from './store.mjs';
+import { counterValue, evidenceOf, evidenceOfMany, findProposal, inboxRowsByKey, insertMany, isSampleKey, needInbox, nextCounter, nextCounterBlock, proposalsMatching, toProposal } from './store.mjs';
 import { DELEGATE_KIND, DELEGATE_LABEL, NOTE_MAX, REF_RE, SAMPLE_LABEL, VERDICT_STATUSES } from './types.mjs';
 import { AppError, DuplicateKey, FP_RE, errTag, ISSUE_KEY_RE, isSchemaBehind, needStr, optStr, sqlv, str } from './util.mjs';
 
@@ -178,7 +178,9 @@ const needOpen = (p) => {
  * finds the stamp and finishes the record instead of creating a second issue. Only a failure between Jira's answer
  * and the stamp itself can still orphan an issue, and that answer names it too.
  * @param {Deps} deps
- * @param {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: unknown}} args
+ * `revision` (optional) is the card revision the person previewed (cards.mjs revisionOf): a mismatch is refused with
+ * `bad-input` naming what changed, and nothing is created. Rovo and a delegate send none and accept the card as it is.
+ * @param {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: unknown, revision?: unknown}} args
  * @param {Decider} who
  * @returns {Promise<{card: Card}>}
  */
@@ -186,12 +188,22 @@ export async function accept(deps, args, who) {
   const { db, links } = deps;
   if (!deps.jira) throw new AppError('unavailable', 'Jira is not reachable from this module');
   const note = noteOf(args.note);
+  const seen = args.revision;
+  if (seen !== undefined && !isRevision(seen)) throw new AppError('bad-input', 'revision must be the card revision an inbox read answered; reload the card');
   const p = await findProposal(db, needStr(args, 'ref'));
   if (p.status === 'accepted') return { card: await cardOf(db, p) };
   needOpen(p);
   // An open item that already carries an issue: an earlier accept created it and did not get to record it.
   const made = p.issue_ref && p.issue_url ? { key: p.issue_ref, url: p.issue_url } : undefined;
   const inbox = await needInbox(db, p.project_key);
+  // The issue is built from this read of the row and its evidence. When the person previewed a revision (the inbox's
+  // Accept dialog sends it), a push that revised the card since is refused here, before the claim and before Jira, so
+  // Jira never gets different content from what was confirmed. An identical re-push keeps the revision (cards.mjs).
+  const evidence = await evidenceOf(db, p.id);
+  if (!made && typeof seen === 'string') {
+    const change = revisionChange(p, seen, revisionOf(p, evidence));
+    if (change) throw new AppError('bad-input', `${p.ref} changed since you opened the preview: ${change}. Nothing was created in Jira; check the new preview and confirm again`);
+  }
   const projectKey = optStr(args, 'jira_project_key') ?? inbox.jira_project_key;
   const issueTypeId = optStr(args, 'issue_type_id') ?? inbox.issue_type_id;
   if (!made && (!projectKey || !issueTypeId)) {
@@ -215,7 +227,7 @@ export async function accept(deps, args, who) {
   if (made) {
     issue = made;
   } else {
-    const card = await cardOf(db, p);
+    const card = toCard(p, evidence, inbox.repo_url);
     // A sample card's issue is real but marked: the label and an opening line say it came from sample data. A
     // delegate's accept is labelled too, so Jira shows which issues no person accepted, and its description opens
     // with a line naming the delegate: the adapter drops labels when a project's create screen refuses them.

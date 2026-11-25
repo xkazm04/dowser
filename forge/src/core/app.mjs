@@ -275,7 +275,7 @@ export const RESOLVERS = {
   'proposal.get': async (d, p, _, __, acc) => getProposal(d, (await acc.proposal(needStr(p, 'ref'))).ref),
   'verdict.accept': async (d, p, id, via, acc) => {
     const ref = await openAccept(d, acc, needStr(p, 'ref'), optStr(p, 'jira_project_key'));
-    return accept(d, { ref, jira_project_key: optStr(p, 'jira_project_key'), issue_type_id: optStr(p, 'issue_type_id'), note: p.note }, who(id, via));
+    return accept(d, { ref, jira_project_key: optStr(p, 'jira_project_key'), issue_type_id: optStr(p, 'issue_type_id'), note: p.note, revision: p.revision }, who(id, via));
   },
   'verdict.reject': async (d, p, id, via, acc) => reject(d, { refs: await openRefs(acc, p.refs), reason: p.reason, note: p.note }, who(id, via)),
   'verdict.snooze': async (d, p, id, via, acc) => snooze(d, { refs: await openRefs(acc, p.refs), note: p.note, until: p.until }, who(id, via)),
