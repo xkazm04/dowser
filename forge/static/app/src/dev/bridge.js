@@ -22,6 +22,8 @@
 //   DW-9 is machine pre-triaged (the toolbar's "Machine pre-triaged" filter keeps it alone).
 //   &latest=<created>:<updated>   the latest push of the shop inbox carried those counts, none decided yet
 //   &noevents             the shop inbox's trust has no level change
+//                         Rules in force: r-opp-telemetry (overruled 3x, flagged for retirement) first, then r-sec-dev
+//   &staleretire          a teammate retired the rule just before you: the first rule.decide retire is refused (stale page)
 //   &fail=reflect.data | rule.decide | outcome.record | verdict.snooze | verdict.reject   that call fails
 //   #settings             accept targets and Lens direction (shop has Opportunity set)   &fail=direction.set
 //                         Delegated triage: shop is on (until 2099-12-31), billing off; &delegation=ended ends shop's
@@ -43,6 +45,8 @@ const PAGE = 4; // small on purpose, so "Load more" and a group split across pag
 const params = () => new URLSearchParams(location.hash.slice(1).replace(/^[a-z-]+&?/, ''));
 const surface = () => (location.hash.slice(1).match(/^[a-z-]+/) ?? ['inbox'])[0];
 let nextIssue = 102;
+/** &staleretire: the teammate's retirement happens once. */
+let staleRetired = false;
 
 let cards = structuredClone(CARDS);
 if (params().has('blind')) { const shop = INBOXES.find((x) => x.project_key === 'github.com/acme/shop'); if (shop) shop.blind_verdicts = true; }
@@ -395,10 +399,18 @@ const handlers = {
   'rule.decide'({ project_key, id, state, text }) {
     const rule = reflect[project_key]?.rules.find((r) => r.id === id);
     if (!rule) throw err('bad-input', `No rule ${id}.`);
-    if (rule.state !== 'offered') throw err('bad-input', `That rule is already ${rule.state}.`);
-    if (state !== 'accepted' && state !== 'declined') throw err('bad-input', 'state must be accepted or declined.');
+    if (state !== 'accepted' && state !== 'declined' && state !== 'retired') throw err('bad-input', 'state must be accepted, declined or retired.');
+    // as the server's compare-and-set: offered -> accepted|declined, accepted -> retired
+    const from = state === 'retired' ? 'accepted' : 'offered';
+    if (state === 'retired' && params().has('staleretire') && !staleRetired) {
+      staleRetired = true;
+      Object.assign(rule, { state: 'retired', decided_by_name: 'Priya Natarajan', decided_at: new Date().toISOString() });
+      delete rule.overrules; delete rule.retire;
+    }
+    if (rule.state !== from) throw err('bad-input', `rule ${id} is ${rule.state}, not ${from}; reload it`);
     Object.assign(rule, { state, decided_by_name: 'Dev User', decided_at: new Date().toISOString() }, text ? { text } : {});
-    return { rule };
+    if (state === 'retired') { delete rule.overrules; delete rule.retire; }
+    return { rule: { ...rule } };
   },
   'outcome.record'({ ref, rating, note }) {
     if (!['right', 'partly', 'wrong'].includes(rating)) throw err('bad-input', 'rating must be right, partly or wrong.');

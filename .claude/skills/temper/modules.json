@@ -58,7 +58,7 @@
       "coverage": [
         "^route:(map|reflect|settings)$",
         "^(resolver|fail):(map|reflect|rule|outcome|settings|jira|direction)\\.",
-        "^fixture:(delegation|latest|noevents)$"
+        "^fixture:(delegation|latest|noevents|staleretire)$"
       ]
     },
     "connections": {
