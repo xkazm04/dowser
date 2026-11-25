@@ -1,0 +1,62 @@
+{
+  "about": "Declared gather steps of the ux-friction pack (skill/scripts/lib/gather.mjs). `dowser gather --run <id> --lens ux-friction` runs them at the scanned commit; the agent reads the ledger, not this file. Each step is tested on the lens fixture (tests/gather.test.mjs).",
+  "steps": [
+    {
+      "id": "ui-surface",
+      "kind": "git-ls-files",
+      "pathspecs": [
+        "*.tsx",
+        "*.jsx",
+        "*.vue",
+        "*.svelte",
+        "*.html",
+        "*.erb",
+        "*.hbs"
+      ]
+    },
+    {
+      "id": "errors",
+      "kind": "git-grep",
+      "flags": [
+        "-E"
+      ],
+      "pattern": "(toast|alert|notify|setError|showError|flash)\\(|throw new [A-Za-z]*Error\\([^A-Za-z0-9_ )]"
+    },
+    {
+      "id": "empty-states",
+      "kind": "git-grep",
+      "flags": [
+        "-i",
+        "-E"
+      ],
+      "pattern": "no (results|items|data)|nothing (here|found)|something went wrong|try again later|404|not found"
+    },
+    {
+      "id": "dark-patterns",
+      "kind": "git-grep",
+      "flags": [
+        "-i",
+        "-E"
+      ],
+      "pattern": "defaultChecked|checked=\\{?true|preselect|auto.?renew|countdown|only [0-9]+ left|are you sure you want to (leave|cancel)|confirmshaming|unsubscribe"
+    },
+    {
+      "id": "cancel-flows",
+      "kind": "git-grep",
+      "flags": [
+        "-i",
+        "-E"
+      ],
+      "pattern": "cancel(Subscription|Account)|deleteAccount|unsubscribe"
+    },
+    {
+      "id": "accessibility",
+      "kind": "git-grep",
+      "flags": [
+        "-i",
+        "-E"
+      ],
+      "pattern": "<img |onClick=|tabIndex=\\{?-1|outline: ?none|aria-hidden=\"true\""
+    }
+  ]
+}

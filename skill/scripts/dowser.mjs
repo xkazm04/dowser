@@ -36,6 +36,7 @@ const memory = await import('./lib/memory.mjs');
 const reflectLib = await import('./lib/reflect.mjs');
 const directionLib = await import('./lib/direction.mjs');
 const depsLib = await import('./lib/deps.mjs');
+const gatherLib = await import('./lib/gather.mjs');
 const shareLib = await import('./lib/share.mjs');
 const trustLib = await import('./lib/trust.mjs');
 const triageLib = await import('./lib/triage.mjs');
@@ -513,6 +514,13 @@ export const COMMANDS = {
     help: 'run the dependency auditors present (read-only), cache their findings as dep items -> {auditors: [{tool, dir?, state, ' +
       'reason?, found?}], refs, not_audited?}',
     run: (a, ctx) => depsLib.runDeps(ctx.open(), { root: ctx.root, runId: req(a, 'run') }),
+  },
+
+  gather: {
+    flags: { run: RUN_FLAG, lens: { arg: '<lens>', required: true } },
+    help: 'run the declared gather steps of the lens pack (lenses/<lens>.gather.json) at the run head, read-only, and cache the ledger ' +
+      'on the run -> {run, lens, rev?, state: ran|partial|skipped, reason?, steps: [{id, status: ok|empty|error, hits, files, sample, error?}]}',
+    run: (a, ctx) => ({ out: gatherLib.gather(ctx.open(), ctx.root, req(a, 'run'), req(a, 'lens')) }),
   },
 
   share: {

@@ -1,6 +1,6 @@
 ---
 id: security-cra
-version: 0.3.4
+version: 0.3.5
 name: Security and CRA
 kinds: [vulnerable-dependency, risky-pattern, secret-exposure, vulnerability-handling-gap, sbom-gap, update-mechanism-gap]
 sources: [code, docs, git, deps, sarif]
@@ -48,10 +48,10 @@ supplies its SARIF or CycloneDX output, cite it and propose the work it implies.
 
 ## Gather
 
-1. **Manifests and lockfiles.** `git ls-files` for `package.json`, `package-lock.json`,
-   `pnpm-lock.yaml`, `yarn.lock`, `requirements*.txt`, `pyproject.toml`, `poetry.lock`,
-   `Pipfile.lock`, `go.mod`, `Cargo.lock`, `pom.xml`, `build.gradle*`, `Gemfile.lock`,
-   `composer.lock`, `*.csproj`, `packages.lock.json`. Note each ecosystem, lockfile and folder.
+Run `gather --run <run_id> --lens security-cra` first (SKILL.md section 5); "ledger step" below names its steps.
+
+1. **Manifests and lockfiles.** Ledger step `manifests` (npm, pnpm, yarn, pip, poetry, Go,
+   Cargo, Maven, Gradle, Bundler, Composer and NuGet files). Note each ecosystem, lockfile and folder.
 2. **Advisories: `deps --run <run_id>`.** This is the lens's only dependency source. It audits
    the root and every manifest directory up to three levels below it (an `auditors` entry below
    the root carries `dir`). Each `ref` is `<manifest or lockfile>#<package>@<version>` (npm and osv-scanner name the
@@ -70,14 +70,13 @@ supplies its SARIF or CycloneDX output, cite it and propose the work it implies.
 4. **Runner-supplied reports (optional).** If the runner names a SARIF (`*.sarif`) or CycloneDX
    (`bom.json`, `*.cdx.json`) file, read it and cite entries as `sarif` evidence. `dep` evidence
    is only what `deps` returned this run.
-5. **Secrets.** `git grep -n -I -i -E "(api[_-]?key|secret|token|passw(or)?d)[a-z0-9_]*['\"]?\s*[:=]\s*['\"][A-Za-z0-9/+_\-]{12,}['\"]|-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}"`.
-   Also `git ls-files "*.env" "*.pem" "*.key" "*.p12"`. Never print or store a secret: quote the
+5. **Secrets.** Ledger step `secrets` (key, secret, token and password assignments in any case,
+   private key blocks, AWS key ids) and step `secret-files` (`.env`, `.pem`, `.key`, `.p12`). Never print or store a secret: quote the
    line only up to the value (`const stripeKey = '`); `verify` matches a fragment. A hit in
    `test/`, fixtures, `*.example`, `*.sample` or docs, or a documented placeholder or test-mode
-   key, is class E0: record it, no card. `-i` and the name's suffix are there for `apiKey`, `API_KEY`, `STRIPE_SECRET_KEY`.
-6. **Risky patterns.** `git grep -n -E "eval\(|new Function\(|child_process|execSync\(|shell: ?true|shell=True|os\.system|innerHTML|dangerouslySetInnerHTML|v-html|(SELECT|INSERT|UPDATE|DELETE) .*(['\"] *\+|[$]\{)|pickle\.loads|yaml\.load\(|verify ?= ?False|rejectUnauthorized: ?false|Math\.random\(\).*(token|secret)" -- ':!*test*' ':!*fixtures/*' ':!*.md'`.
-   No bare `exec(` (in JS it is mostly `RegExp.exec`): `child_process` finds the imports, then
-   read their calls. `[$]\{` is interpolation under any shell (`\$\{` in bash quotes matches nothing). For each hit, read where its input comes from and give it an exposure class.
+   key, is class E0: record it, no card.
+6. **Risky patterns.** Ledger step `risky` (eval, `child_process`, shell options, `innerHTML` and kin, SQL built by
+   concatenation or interpolation, unsafe deserialisers, disabled TLS checks; tests and fixtures left out). `child_process` finds the imports: read their calls. For each hit, read where its input comes from and give it an exposure class.
 7. **CRA surface (docs and repo).** `SECURITY.md`, `.well-known/security.txt`, a
    vulnerability-disclosure section in README or docs, `CHANGELOG*` with security entries, an
    SBOM step in CI (`.github/workflows/*`, `.gitlab-ci.yml`, `bitbucket-pipelines.yml`: grep

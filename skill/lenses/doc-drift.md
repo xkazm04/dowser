@@ -1,6 +1,6 @@
 ---
 id: doc-drift
-version: 0.3.4
+version: 0.3.5
 name: Doc drift
 kinds: [contradicted-by-code, removed-still-documented, undocumented-change, stale-example, missing-doc]
 sources: [code, docs, git, pages]
@@ -61,9 +61,10 @@ Confluence pages were reachable.
 
 ## Gather
 
-1. **In-repo docs.** `git ls-files "*.md" "*.mdx" "*.rst" "*.adoc" "docs/**" "README*" "CHANGELOG*" "*openapi*.yaml" "*openapi*.yml" "*openapi*.json" ':!*fixtures/*' ':!*tests/*' ':!*test/*'`.
-   One pathspec per extension: git pathspecs do not expand `{a,b}`, and `*` crosses folders. Test and fixture folders are sample input, not docs (a fixture's README describes a fake
-   product). Tag each doc with a reader-harm tier now (see "Choosing under the budget").
+Run `gather --run <run_id> --lens doc-drift` first (SKILL.md section 5); "ledger step" below names its steps.
+
+1. **In-repo docs.** Ledger step `docs` (prose docs, README, CHANGELOG, OpenAPI specs; test and fixture folders are
+   sample input, left out). Tag each doc with a reader-harm tier now (see "Choosing under the budget").
 2. **Claims that can be checked.** In each doc, collect statements that name a concrete thing:
    commands and flags (lines in code fences starting with `$`, `npm`, `npx`, `curl`, the
    product's CLI name), endpoints (`GET /`, `POST /`), config keys and env vars (`[A-Z][A-Z0-9_]{3,}`),
@@ -71,10 +72,9 @@ Confluence pages were reachable.
 3. **Check each claim against code.** `git grep -n -F "<name>"` for the flag, env var, route or
    symbol outside docs (`-- ':!*.md' ':!docs/**'`). Zero hits for a named thing is a lead. A hit
    with a different default or signature is a lead.
-4. **Recent changes nobody documented (git).**
-   `git log --since=120.days --name-only --format= -- ':!*.md' ':!docs/**' | sort | uniq -c | sort -rn` lists every file changed in the whole window with its commit count (no cut: a commit cap kept one busy day of a 120-day window); for a lead file, `git log --since=120.days --format="%h %ad %s" --date=short -- <file>` gives its commits.
-   Also `git log --since=120.days --diff-filter=D --name-only --format="%h %s"` (deleted files).
-   For removed or renamed symbols, grep the docs for the old name. For a new flag, route, env var
+4. **Recent changes nobody documented (git).** Ledger step `churn-120d`: every non-doc file changed in the
+   whole 120-day window, most changed first; `deleted-120d`: files deleted in it. A lead file's commits:
+   `git log --since=120.days --format="%h %ad %s" --date=short -- <file>`. For removed or renamed symbols, grep the docs for the old name. For a new flag, route, env var
    or config key, grep the docs for it (H3). On an incremental run, start from the changed files.
 5. **Examples.** Code blocks in docs that call the product's API or CLI: compare the arguments,
    field names and imports with the current signature, route handler or `--help` output (a

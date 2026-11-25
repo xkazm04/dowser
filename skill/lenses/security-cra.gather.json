@@ -1,0 +1,60 @@
+{
+  "about": "Declared gather steps of the security-cra pack (skill/scripts/lib/gather.mjs). `dowser gather --run <id> --lens security-cra` runs them at the scanned commit; the agent reads the ledger, not this file. Each step is tested on the lens fixture (tests/gather.test.mjs).",
+  "steps": [
+    {
+      "id": "manifests",
+      "kind": "git-ls-files",
+      "pathspecs": [
+        "package.json",
+        "package-lock.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "requirements*.txt",
+        "pyproject.toml",
+        "poetry.lock",
+        "Pipfile.lock",
+        "go.mod",
+        "Cargo.lock",
+        "pom.xml",
+        "build.gradle*",
+        "Gemfile.lock",
+        "composer.lock",
+        "*.csproj",
+        "packages.lock.json"
+      ]
+    },
+    {
+      "id": "secrets",
+      "kind": "git-grep",
+      "flags": [
+        "-I",
+        "-i",
+        "-E"
+      ],
+      "pattern": "(api[_-]?key|secret|token|passw(or)?d)[a-z0-9_]*['\"]?\\s*[:=]\\s*['\"][A-Za-z0-9/+_\\-]{12,}['\"]|-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}"
+    },
+    {
+      "id": "secret-files",
+      "kind": "git-ls-files",
+      "pathspecs": [
+        "*.env",
+        "*.pem",
+        "*.key",
+        "*.p12"
+      ]
+    },
+    {
+      "id": "risky",
+      "kind": "git-grep",
+      "flags": [
+        "-E"
+      ],
+      "pattern": "eval\\(|new Function\\(|child_process|execSync\\(|shell: ?true|shell=True|os\\.system|innerHTML|dangerouslySetInnerHTML|v-html|(SELECT|INSERT|UPDATE|DELETE) .*(['\"] *\\+|[$]\\{)|pickle\\.loads|yaml\\.load\\(|verify ?= ?False|rejectUnauthorized: ?false|Math\\.random\\(\\).*(token|secret)",
+      "pathspecs": [
+        ":!*test*",
+        ":!*fixtures/*",
+        ":!*.md"
+      ]
+    }
+  ]
+}

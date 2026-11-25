@@ -1,6 +1,6 @@
 ---
 id: ux-friction
-version: 0.3.3
+version: 0.3.4
 name: UX friction and wellbeing
 kinds: [dead-end, unrecoverable-error, dark-pattern, accessibility-gap, missing-feedback, confusing-copy]
 sources: [code, docs, git, tickets]
@@ -44,25 +44,25 @@ step below as written.
 
 ## Gather
 
-1. **UI surface.** `git ls-files` filtered to `**/*.{tsx,jsx,vue,svelte,html,erb,hbs}`,
+Run `gather --run <run_id> --lens ux-friction` first (SKILL.md section 5); "ledger step" below names its steps.
+
+1. **UI surface.** Ledger step `ui-surface` (markup and component files), plus
    `**/pages/**`, `**/components/**`, `**/views/**`, `**/templates/**`. For a CLI or API product,
    use its command and error-response modules instead. Note which screens sit on a core path
    (signup, sign-in, checkout or payment, the product's main task, cancel or delete): routes,
    nav links and the README name them.
-2. **User-facing errors.** `git grep -n -E "(toast|alert|notify|setError|showError|flash)\(|throw new [A-Za-z]*Error\([^A-Za-z0-9_ )]"`
-   (a single quote, double quote or backtick after the paren: template-literal throws count), and the i18n or strings files (`**/locales/**`, `**/i18n/**`, `**/*strings*`). For each error
+2. **User-facing errors.** Ledger step `errors` (toast, alert, setError and similar calls, and
+   thrown errors with a string or template literal), and the i18n or strings files (`**/locales/**`, `**/i18n/**`, `**/*strings*`). For each error
    string, read the code around it **and its caller**: is there a retry, a link, a next step, or
    a parent (error boundary, wrapper, `catch` one level up) that recovers? An error that recovers
    one level up is not a finding.
-3. **Dead ends.** Empty states and terminal screens:
-   `git grep -n -i -E "no (results|items|data)|nothing (here|found)|something went wrong|try again later|404|not found"`.
+3. **Dead ends.** Empty states and terminal screens: ledger step `empty-states`.
    Check whether each one offers an action, in the component or the layout around it.
-4. **Dark patterns.** `git grep -n -i -E "defaultChecked|checked=\{?true|preselect|auto.?renew|countdown|only [0-9]+ left|are you sure you want to (leave|cancel)|confirmshaming|unsubscribe"`;
-   cancel and delete flows (`git grep -n -i -E "cancel(Subscription|Account)|deleteAccount|unsubscribe"`)
-   compared with their signup counterparts. Count the steps on each side from the step list or
+4. **Dark patterns.** Ledger step `dark-patterns` (pre-ticked boxes, auto-renew, countdowns,
+   confirmshaming); cancel and delete flows (step `cancel-flows`) compared with their signup counterparts. Count the steps on each side from the step list or
    the routes, and keep both numbers.
-5. **Accessibility.** `git grep -n -i -E "<img |onClick=|tabIndex=\{?-1|outline: ?none|aria-hidden=\"true\""`
-   (plain ERE: `-E` has no lookaheads), then read each `<img` for an `alt` and each `onClick` for a non-button element. Look for inputs without a label,
+5. **Accessibility.** Ledger step `accessibility` (`<img`, `onClick`, negative `tabIndex`,
+   `outline: none`, `aria-hidden`), then read each `<img` for an `alt` and each `onClick` for a non-button element. Look for inputs without a label,
    icon-only buttons without `aria-label`, color-only status, and fixed font sizes in px on body
    text. Group sites by screen and by WCAG 2.2 criterion as you go.
 6. **Missing feedback.** Mutating handlers (`onSubmit`, `POST`, `PUT`, `DELETE` calls) with no
