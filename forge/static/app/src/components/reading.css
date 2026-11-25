@@ -179,6 +179,8 @@
 :root .dwr-facts dt { font-size: 12px; line-height: 20px; font-weight: 653; color: var(--ds-text-subtle, #505258); }
 :root .dwr-facts dd { margin: 0; line-height: 20px; min-width: 0; }
 :root .dwr-why { font-size: 13px; line-height: 18px; color: var(--ds-text-subtle, #505258); margin-top: 2px; max-width: 60ch; }
+/* What the scan checked / what would change this verdict: the producer's own words, at the reading width of the rows around */
+:root .dwr-facts dd.dwr-eval { max-width: 68ch; }
 :root .dwr-section { margin-top: 24px; }
 :root .dwr-h3 { font-size: 14px; line-height: 20px; font-weight: 653; margin: 0 0 8px; }
 :root .dwr-count {

@@ -110,6 +110,28 @@ export function bodyParts(body) {
   return out;
 }
 
+/**
+ * What the scan checked and what would change its verdict, in the producer's words: the `Method:` and `Falsified if:`
+ * lines of the body's "Evaluation" section (scan-finding/1 evaluation lines), each as written after its label. A body
+ * without an Evaluation section, or a section without those lines, answers `{}`; a line that is empty after its label
+ * is left out.
+ * @param {unknown} body
+ * @returns {{method?: string, falsified?: string}}
+ */
+export function evaluationLines(body) {
+  const section = bodyParts(body).find((s) => /^evaluation$/i.test(s.heading));
+  if (!section) return {};
+  /** @type {{method?: string, falsified?: string}} */
+  const out = {};
+  for (const line of section.text.split(/\r?\n/)) {
+    const m = /^\s*(?:[-*]\s+)?(?:\*\*)?(method|falsified if)(?:\*\*)?\s*:(?:\*\*)?\s*(.*?)\s*$/i.exec(line);
+    if (!m || !m[2]) continue;
+    const key = m[1].toLowerCase() === 'method' ? 'method' : 'falsified';
+    if (out[key] === undefined) out[key] = m[2];
+  }
+  return out;
+}
+
 const BENEFIT_RE = /^expected (impact|benefit)$/i;
 const FLOW_RE = /^(flow|steps|how to reproduce|reproduce)$/i;
 

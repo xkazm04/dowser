@@ -1,7 +1,7 @@
 // The reading content of one proposal: header (with the MVP, reserve and machine pre-triage markers, and for a
 // reopened or grown card the line saying what is new and what was decided before), rationale, a
 // facts grid (the stored score and its scan-score/1 breakdown, impact and its reason, the predicted verdict with the
-// precedent it quotes, effort, confidence and its reason, evidence strength, delivery risk, doc impact), the supporting views when the card has any, the evidence EXPANDED (this is where people decide; an item the delta counts is marked New), the write-up behind a
+// precedent it quotes - preceded by what the scan checked and what would change its verdict, in the producer's words -, effort, confidence and its reason, evidence strength, delivery risk, doc impact), the supporting views when the card has any, the evidence EXPANDED (this is where people decide; an item the delta counts is marked New), the write-up behind a
 // disclosure and the triage history. Used by the reading pane, the narrow accordion and the 360px issue panel.
 // Every fact is printed, "not measured" included: the pane is the expanded view.
 import React from 'react';
@@ -12,7 +12,7 @@ import { TriageHistory } from '../../components/ProposalCard.jsx';
 import { Artifacts } from '../../components/Artifact.jsx';
 import {
   CHANGE_LABELS, EVIDENCE_LABELS, LENS_LABELS, LEVEL_LABELS, MACHINE_DECIDER, STATUS_APPEARANCE, STATUS_LABELS, VERDICT_LABELS, comesBack,
-  deltaLine, evidenceStrength, plural, scoreBreakdown,
+  deltaLine, evaluationLines, evidenceStrength, plural, scoreBreakdown,
 } from '../../components/labels.js';
 import { LensDot, Meter, Pips, effortDays } from './parts.jsx';
 import { safeHref } from '../../safeHref.js';
@@ -69,6 +69,8 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
   const hasHistory = Array.isArray(history) && history.length > 0;
   // Why an open card is back (server `delta`): how much evidence is new, and the decision it had. A decided card has none.
   const delta = isOpen ? deltaLine(card) : undefined;
+  // the producer's own Method and Falsified-if lines, out of the collapsed write-up: what was checked, what would flip it
+  const evaluation = evaluationLines(card.body);
   return (
     <article className={`dwr-detail${compact ? ' dwr-detail--compact' : ''}`} aria-labelledby={titleId}>
       <header className="dwr-detail__head">
@@ -108,6 +110,8 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
             ? <><strong>{card.impact}/10</strong>{card.impact_why && <div className="dwr-why">{card.impact_why}</div>}</>
             : <span className="dwr-muted">Not judged</span>}
         </dd>
+        {evaluation.method && <><dt>What the scan checked</dt><dd className="dwr-eval">{evaluation.method}</dd></>}
+        {evaluation.falsified && <><dt>What would change this verdict</dt><dd className="dwr-eval">{evaluation.falsified}</dd></>}
         <dt>Predicted</dt>
         <dd>
           {card.predicted_verdict
