@@ -88,3 +88,36 @@ test('reflect_sync carries the code check; Done in Jira with the problem still p
   c = await cands(d);
   assert.equal(c['DW-1'].recurred, true, 'delivered, then found again by a later scan');
 });
+
+test('inbox C3: a re-check with gone keys on an OPEN card is stored; inbox.list shows found/total and marks exactly the gone quotes, never a keep line', async () => {
+  const d = makeDeps();
+  const ev = [
+    { type: 'code', ref: 'src/pay.js:10', quote: "showError('Something went wrong');" },
+    { type: 'code', ref: 'src/pay.js:20', quote: 'form.reset();' },
+    { type: 'code', ref: 'src/pay.js:2', quote: 'export function onPaymentError(e) {', role: 'keep' },
+    { type: 'ticket', ref: 'SHOP-142' },
+  ];
+  await runTool(d, 'dowser_proposals_push', pushArgs([record({ topic: 'payment errors', evidence: ev })], { run_id: 'r-1' }), ME);
+  const fp = record({ topic: 'payment errors' }).fp;
+  const { evidenceKey } = await import('../src/shared/fingerprint.mjs');
+  const key = (/** @type {any} */ e) => evidenceKey(e).key;
+  const deliveries = [{ fp, state: 'partly', found: 1, total: 2, checked_at: '2026-11-25T10:00:00.000Z', head_sha: 'abcdef1234567',
+    // the first line and the keep line went missing; the keep one must never be marked
+    gone: [key(ev[0]), key(ev[2])] }];
+  const out = await runTool(d, 'dowser_reflect_sync', { project_key: PK, deliveries_json: JSON.stringify(deliveries) }, ME);
+  assert.ok(!('error' in /** @type {any} */ (out)), JSON.stringify(out));
+  const card = (await res(d, 'inbox.list', { project_key: PK })).groups[0].items[0];
+  assert.equal(card.status, 'open');
+  assert.deepEqual([card.code_found, card.code_total, card.code_at, card.code_sha], [1, 2, '2026-11-25T10:00:00.000Z', 'abcdef1234567']);
+  assert.deepEqual(card.evidence.map((/** @type {any} */ e) => e.gone ?? false), [true, false, false, false]);
+  // one card read shows the same; a card with no re-check carries none of the keys
+  assert.deepEqual((await res(d, 'proposal.get', { ref: card.ref })).card.evidence.map((/** @type {any} */ e) => e.gone ?? false), [true, false, false, false]);
+  await runTool(d, 'dowser_proposals_push', pushArgs([record({ topic: 'other card' })], { run_id: 'r-2' }), ME);
+  const other = (await res(d, 'inbox.list', { project_key: PK })).groups.flatMap((/** @type {any} */ g) => g.items).find((/** @type {any} */ c) => c.title === 'Add other card');
+  assert.deepEqual(['code_found' in other, other.evidence.some((/** @type {any} */ e) => 'gone' in e)], [false, false]);
+  // malformed gone or head_sha is bad-input and stores nothing
+  for (const bad of [{ gone: 'x' }, { gone: [''] }, { head_sha: 'not-a-sha' }]) {
+    const r = /** @type {any} */ (await runTool(d, 'dowser_reflect_sync', { project_key: PK, deliveries_json: JSON.stringify([{ ...deliveries[0], ...bad }]) }, ME));
+    assert.equal(r.error, 'bad-input', JSON.stringify(bad));
+  }
+});

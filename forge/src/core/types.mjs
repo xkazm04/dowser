@@ -136,7 +136,8 @@ export const RECORD_MAX = 50;
 
 /**
  * The card the Custom UI renders: the proposal record plus inbox state.
- * @typedef {{type: string, ref: string, url?: string, quote?: string, link?: string, new?: true, role?: 'change' | 'keep'}} CardEvidence
+ * @typedef {{type: string, ref: string, url?: string, quote?: string, link?: string, new?: true, role?: 'change' | 'keep', gone?: true}} CardEvidence
+ *   `gone` marks a quoted code/doc line the skill's newest re-check no longer found (inbox C3); never on a `keep` line.
  *   `new` marks an item the card's `delta` counts (added since the decision, or by the push that grew it); omitted otherwise.
  *   `role` is the item's done role (evidence roles): `change` must be gone when the work is done, `keep` must still be there.
  * @typedef {{status: 'rejected' | 'snoozed', reason?: string, note?: string, decided_by: string, decided_at: string, snooze_until?: string}} CardDecision
@@ -146,7 +147,9 @@ export const RECORD_MAX = 50;
  *   day), `since: 'previous-push'` on a card whose evidence grew (no `decision`). Absent on a new or decided card.
  * @typedef {ProposalRecord & {ref: string, status: InboxStatus, project_key: string, evidence: CardEvidence[],
  *   reopened?: boolean, change?: 'new' | 'grew' | 'reopened', delta?: CardDelta, issue_ref?: string, issue_url?: string, snooze_until?: string, first_seen: string, last_push_at: string,
- *   sample?: true}} Card
+ *   sample?: true, code_found?: number, code_total?: number, code_at?: string, code_sha?: string}} Card
+ *   `code_found` of `code_total` quoted lines were still in the code at the skill's newest re-check (`code_at`, at commit
+ *   `code_sha` when reported); all four absent when no re-check arrived (inbox C3).
  *   `change` is set on open cards inside an InboxGroup: what that push did to the item. `delta` is set on every read of
  *   an open card that was reopened or grew (inbox.list, proposal.get, the Rovo explain). `sample` is set by the server
  *   on every card of the sample inbox (SAMPLE_KEY), omitted otherwise.

@@ -21,6 +21,9 @@ export const CODE_STATES = /** @type {const} */ (['present', 'partly', 'resolved
 const ABANDONED_RESOLUTIONS = new Set(["won't do", "won't fix", 'duplicate', 'cannot reproduce', 'declined', 'not a bug', 'obsolete', 'rejected']);
 /** Entries per `deliveries_json`. */
 export const DELIVERIES_MAX = 500;
+/** Evidence keys per entry's `gone`, and the length of one (a code/doc evidence key: path, newline, squashed quote). */
+const GONE_MAX = 100;
+const GONE_KEY_MAX = 2600;
 
 /**
  * The Jira fate an issue event says, or undefined when the event carries no status. In the done category the
@@ -92,8 +95,11 @@ export async function onIssueEvent(deps, event) {
 }
 
 /**
- * Checks and stores `deliveries_json` (the skill's delivery report: the newest re-check per accepted card). An
- * fp the inbox does not hold as accepted is skipped. Malformed is `bad-input` and stores nothing.
+ * Checks and stores `deliveries_json` (the skill's delivery report: the newest re-check per card). Any card of the
+ * inbox may carry one, decided or not (inbox C3, code state on every card); an fp the inbox does not hold is skipped.
+ * An entry's optional `gone` lists the evidence keys (shared `evidenceKey`) of the quoted lines the re-check no
+ * longer found, and `head_sha` the commit it read. A key whose evidence has the done role `keep` is never stored as
+ * gone: a must-stay line that moved is not a changed problem. Malformed is `bad-input` and stores nothing.
  * @param {Deps} deps
  * @param {string} projectKey
  * @param {unknown} raw
@@ -108,17 +114,24 @@ export async function storeCodeDeliveries(deps, projectKey, raw) {
   if (!Array.isArray(doc) || doc.length > DELIVERIES_MAX) throw new AppError('bad-input', `deliveries_json must be an array of at most ${DELIVERIES_MAX}`);
   doc.forEach((e, i) => {
     const ok = isObj(e) && str(e.fp) && CODE_STATES.includes(e.state) && Number.isInteger(e.found) && Number.isInteger(e.total)
-      && e.found >= 0 && e.total >= 1 && e.found <= e.total && str(e.checked_at) && (e.commits === undefined || (Number.isInteger(e.commits) && e.commits >= 0));
-    if (!ok) throw new AppError('bad-input', `deliveries_json[${i}] must be {fp, state: present|partly|resolved, found, total, checked_at, commits?}`);
+      && e.found >= 0 && e.total >= 1 && e.found <= e.total && str(e.checked_at) && (e.commits === undefined || (Number.isInteger(e.commits) && e.commits >= 0))
+      && (e.gone === undefined || (Array.isArray(e.gone) && e.gone.length <= GONE_MAX && e.gone.every((/** @type {unknown} */ k) => str(k) && String(k).length <= GONE_KEY_MAX)))
+      && (e.head_sha === undefined || (typeof e.head_sha === 'string' && /^[0-9a-f]{7,64}$/.test(e.head_sha)));
+    if (!ok) throw new AppError('bad-input', `deliveries_json[${i}] must be {fp, state: present|partly|resolved, found, total, checked_at, commits?, gone?: [evidence key], head_sha?}`);
   });
   let stored = 0;
   for (const e of /** @type {Record<string, any>[]} */ (doc)) {
-    const rows = await deps.db.query("SELECT id FROM proposals WHERE project_key = ? AND fp = ? AND status = 'accepted'", [projectKey, e.fp]);
+    const rows = await deps.db.query('SELECT id, record_json FROM proposals WHERE project_key = ? AND fp = ?', [projectKey, e.fp]);
     if (!rows.length) continue;
     const id = Number(rows[0].id);
+    /** @type {Record<string, string>} */
+    let roles = {};
+    try { roles = JSON.parse(String(rows[0].record_json)).evidence_roles ?? {}; } catch { /* no roles */ }
+    const keep = new Set(Object.entries(roles).filter(([, r]) => r === 'keep').map(([k]) => k.slice(k.indexOf('\n') + 1)));
+    const gone = Array.isArray(e.gone) ? [...new Set(/** @type {string[]} */ (e.gone))].filter((k) => !keep.has(k)) : undefined;
     await ensureRow(deps.db, id, projectKey);
-    await deps.db.exec('UPDATE deliveries SET code_state = ?, code_found = ?, code_total = ?, code_commits = ?, code_at = ? WHERE proposal_id = ?',
-      [e.state, e.found, e.total, e.commits ?? null, e.checked_at, id]);
+    await deps.db.exec('UPDATE deliveries SET code_state = ?, code_found = ?, code_total = ?, code_commits = ?, code_at = ?, code_gone = ?, code_sha = ? WHERE proposal_id = ?',
+      [e.state, e.found, e.total, e.commits ?? null, e.checked_at, gone?.length ? JSON.stringify(gone) : null, e.head_sha ?? null, id]);
     stored++;
   }
   return stored;

@@ -10,6 +10,7 @@
 import { REASONS, decisionProblem, isOneOf } from '../shared/model.mjs';
 import { issueDescription, mergeComment } from './adf.mjs';
 import { cardOf, toCard, toVerdict } from './cards.mjs';
+import { deliveriesOf } from './delivery.mjs';
 import { delegateName } from './names.mjs';
 import { writeIssueProperty } from './issue-property.mjs';
 import { counterValue, evidenceOfMany, findProposal, inboxRowsByKey, insertMany, isSampleKey, needInbox, nextCounter, nextCounterBlock, proposalsMatching, toProposal } from './store.mjs';
@@ -349,7 +350,8 @@ async function decideAll(deps, items, d, who) {
   }
   const repos = await inboxRowsByKey(db, after.map((p) => p.project_key));
   const evidence = await evidenceOfMany(db, after);
-  return { cards: after.map((p) => toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key)?.repo_url)) };
+  const code = await deliveriesOf(db, after.map((p) => p.id));
+  return { cards: after.map((p) => toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key)?.repo_url, code.get(p.id))) };
 }
 
 /**

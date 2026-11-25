@@ -236,8 +236,12 @@ export const CARDS = [
     ...scored(23.6, 7, 'Mobile buyers lose the cart while paying in a banking app', 0.75, 1.667, 0.75, { mvp: true, mvp_rule: 'top-score' }),
     category: 'product', predicted_verdict: 'defer', predicted_by: 'dowser-ux-friction@0.3.0:memory', predicted_why: 'no recorded decision on similar work; a person decides',
     artifacts: [ART.timeoutFlow, ART.timeoutSteps],
+    // inbox C3: the skill's newest re-check no longer found the first quote (the second is a must-stay line)
+    code_found: 1, code_total: 2, code_at: '2026-10-21T09:00:00.000Z', code_sha: '9c41e07d2b5a8f31',
     evidence: [
-      code('src/session/expire.ts', 17, 'store.clear(CART_KEY);'),
+      { ...code('src/session/expire.ts', 17, 'store.clear(CART_KEY);'), role: 'change', gone: true },
+      { ...code('src/session/expire.ts', 9, 'export function onSessionExpired(session) {'), role: 'keep' },
+      code('src/session/timeout.ts', 4, 'const IDLE_MS = 15 * 60 * 1000;'),
       { type: 'ticket', ref: 'SUP-140', quote: 'cart gone after paying in banking app', url: 'https://acme.atlassian.net/browse/SUP-140' },
     ],
   }),

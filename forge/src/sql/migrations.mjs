@@ -304,4 +304,8 @@ export const MIGRATIONS = Object.freeze([
   { name: 'v034_inboxes_delegate_rejects', statement: 'ALTER TABLE inboxes ADD COLUMN delegate_rejects_per_day INT' },
   // The Jira issue a merge of this open item already commented on, so a retry after a failed record posts no second copy.
   { name: 'v035_proposals_merge_comment_on', statement: 'ALTER TABLE proposals ADD COLUMN merge_comment_on VARCHAR(255)' },
+  // Code state on every card (core/delivery.mjs storeCodeDeliveries): the evidence keys of the quoted lines the skill's
+  // re-check no longer found (a JSON array), and the commit it read. NULL = not reported.
+  { name: 'v036_deliveries_code_gone', statement: 'ALTER TABLE deliveries ADD COLUMN code_gone TEXT' },
+  { name: 'v037_deliveries_code_sha', statement: 'ALTER TABLE deliveries ADD COLUMN code_sha VARCHAR(64)' },
 ]);
