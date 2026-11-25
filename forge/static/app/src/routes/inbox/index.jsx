@@ -152,14 +152,14 @@ export default function Inbox({ context }) {
       />
       <h1 className="dwr-visually-hidden">Dowser inbox</h1>
       {sample && (
-        <SampleStrip inbox={sample} context={context} notify={cw.notify} onBeforeRemove={cw.flush} onRemoved={() => showInbox('')} decided={sampleDecided} />
+        <SampleStrip inbox={sample} context={context} notify={cw.notify} onBeforeRemove={cw.flush} onRemoved={() => showInbox('')} decided={sampleDecided} onNext={data.reload} />
       )}
 
       {load.status === 'loading' && <LoadingBody wide={wide} />}
       {load.status === 'error' && <div className="dwr-state"><ErrorState what="The inbox" error={load.error} onRetry={data.reload} /></div>}
       {firstRun && <div className="dwr-state dwr-state--first"><FirstRun onLoaded={showInbox} /></div>}
       {ready && !firstRun && !hasRows && !next && <div className="dwr-state"><EmptyState status={data.status} lens={data.lens} lastPush={data.lastPush} tally={tally}
-        area={data.projectKey ? data.area : ''} onClearArea={() => data.setArea('')} pretriaged={data.pretriaged} onClearPretriaged={() => data.setPretriaged(false)} /></div>}
+        area={data.projectKey ? data.area : ''} onClearArea={() => data.setArea('')} pretriaged={data.pretriaged} onClearPretriaged={() => data.setPretriaged(false)} sampleNext={Boolean(sample?.source?.next)} /></div>}
 
       {ready && (hasRows || next) && (
         <div className="dwr-body">

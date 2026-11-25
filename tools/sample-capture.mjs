@@ -12,6 +12,12 @@
 //     --run       the run to capture (default: the newest done run)
 //     --repo-url  the public web URL the evidence links point at (forced: a dogfood clone's origin is a local path)
 //     --out       where the file goes; never inside --repo
+//     --base      an existing sample file (dowser-sample/1 or /2): the captured scan is APPENDED to it as a later run
+//                 (`dowser-sample/2` `runs`), for the sample's second act (`sample.next`). The new run carries
+//                 `deliveries_json`: the skill's quote re-check (lib/verify.mjs findQuote) of every card of the earlier
+//                 runs at the new run's head commit, with the evidence keys of the quotes no longer found (`gone`). It
+//                 refuses to write when an earlier card has no quoted code/doc line to re-check, and reports the fp
+//                 overlap between the runs.
 //
 // What it reads, through the skill's own modules (nothing re-implemented, nothing written to the store or the repo):
 //  - the cards: every proposal in status verified OR pushed whose last run is the captured run, ranked and reserve,
@@ -26,7 +32,7 @@
 // cards sorted by lens, MVP first, ranked before reserve, score desc, then fp.
 //
 // Exit codes: 0 written, 2 bad arguments, 3 the store, the run or a card is unusable.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LENSES, STORE_OWNED, isOneOf } from '../skill/scripts/lib/model.mjs';
@@ -37,6 +43,7 @@ import { areaProblem } from '../forge/src/core/areas.mjs';
 /** @typedef {Record<string, any>} Obj */
 
 export const SAMPLE_SCHEMA = 'dowser-sample/1';
+export const SAMPLE_SCHEMA_2 = 'dowser-sample/2';
 
 /** @param {string[]} argv */
 export function parseArgs(argv) {
@@ -44,7 +51,7 @@ export function parseArgs(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (!['--home', '--repo', '--run', '--repo-url', '--out'].includes(a)) throw new Error(`unknown argument ${a}`);
+    if (!['--home', '--repo', '--run', '--repo-url', '--out', '--base'].includes(a)) throw new Error(`unknown argument ${a}`);
     const v = argv[i + 1];
     if (v === undefined || v.startsWith('--')) throw new Error(`${a} needs a value`);
     o[a.slice(2)] = v;
@@ -52,7 +59,7 @@ export function parseArgs(argv) {
   }
   for (const k of ['home', 'repo', 'repo-url', 'out']) if (!o[k]) throw new Error(`--${k} is required`);
   if (/\/\/[^/]*@/.test(o['repo-url']) || !webRepoUrl(o['repo-url'])) throw new Error('--repo-url must be an https:// (or http://) web URL without credentials');
-  return { home: resolve(o.home), repo: resolve(o.repo), run: o.run, repoUrl: o['repo-url'], out: resolve(o.out) };
+  return { home: resolve(o.home), repo: resolve(o.repo), run: o.run, repoUrl: o['repo-url'], out: resolve(o.out), ...(o.base ? { base: resolve(o.base) } : {}) };
 }
 
 /** @param {unknown} lens @returns {number} */
@@ -126,21 +133,62 @@ export async function capture(o) {
   }
 }
 
+/**
+ * Appends a captured run to a base sample as its next later run (dowser-sample/2): the run's cards and areas, and the
+ * quote re-check of every earlier card at the run's head (`findQuote` against the scanned checkout at that commit).
+ * @param {Obj} base  a dowser-sample/1 or /2 document
+ * @param {Obj} doc  a capture() result (dowser-sample/1 shape) of the later run
+ * @param {string} root  the scanned checkout (it must hold the run's head commit)
+ * @returns {Promise<{doc: Obj, overlap: string[], states: Record<string, number>}>}
+ */
+export async function appendRun(base, doc, root) {
+  if (base?.schema !== SAMPLE_SCHEMA && base?.schema !== SAMPLE_SCHEMA_2) throw Object.assign(new Error('--base is not a dowser-sample/1 or /2 file'), { exit: 2 });
+  const { findQuote } = await import('../skill/scripts/lib/verify.mjs');
+  const { evidenceKey } = await import('../forge/src/shared/fingerprint.mjs');
+  const runs = Array.isArray(base.runs) ? base.runs : [];
+  if ([base.source.run_id, ...runs.map((/** @type {Obj} */ r) => r.source.run_id)].includes(doc.source.run_id)) {
+    throw Object.assign(new Error(`run ${doc.source.run_id} is already in --base`), { exit: 3 });
+  }
+  /** @type {Map<string, Obj>} the newest record of every earlier card */
+  const earlier = new Map();
+  for (const p of [...base.proposals, ...runs.flatMap((/** @type {Obj} */ r) => r.proposals)]) earlier.set(String(p.fp), p);
+  /** @type {Record<string, number>} */
+  const states = { present: 0, partly: 0, resolved: 0 };
+  const deliveries = [...earlier.values()].map((p) => {
+    const quoted = (p.evidence ?? []).filter((/** @type {Obj} */ e) => (e.type === 'code' || e.type === 'doc') && typeof e.quote === 'string' && e.quote.trim());
+    if (!quoted.length) throw Object.assign(new Error(`earlier card ${p.fp} has no quoted code or doc line to re-check; the second act needs every one`), { exit: 3 });
+    const gone = quoted.filter((/** @type {Obj} */ e) => !findQuote(root, e.ref, e.quote, { rev: doc.source.head_sha }).found).map((/** @type {Obj} */ e) => evidenceKey(/** @type {any} */ (e)).key);
+    const found = quoted.length - gone.length;
+    const state = found === quoted.length ? 'present' : found === 0 ? 'resolved' : 'partly';
+    states[state]++;
+    return { fp: String(p.fp), state, found, total: quoted.length, checked_at: doc.source.scanned_at, head_sha: doc.source.head_sha, ...(gone.length ? { gone } : {}) };
+  });
+  const overlap = doc.proposals.map((/** @type {Obj} */ p) => String(p.fp)).filter((/** @type {string} */ fp) => earlier.has(fp));
+  const next = { source: doc.source, lens_kinds_json: doc.lens_kinds_json, proposals: doc.proposals, areas: doc.areas, deliveries_json: JSON.stringify(deliveries) };
+  return { doc: { ...base, schema: SAMPLE_SCHEMA_2, runs: [...runs, next] }, overlap, states };
+}
+
 /** @param {string[]} argv */
 async function main(argv) {
   /** @type {ReturnType<typeof parseArgs>} */
   let o;
   try { o = parseArgs(argv); } catch (e) {
     console.error(`sample-capture: ${/** @type {Error} */ (e).message}`);
-    console.error('usage: sample-capture.mjs --home <DOWSER_HOME> --repo <scanned checkout> [--run <id>] --repo-url <https or http url> --out <file>');
+    console.error('usage: sample-capture.mjs --home <DOWSER_HOME> --repo <scanned checkout> [--run <id>] --repo-url <https or http url> --out <file> [--base <sample file>]');
     process.exit(2);
   }
   if (isInside(o.repo, o.out)) { console.error(`sample-capture: --out ${o.out} is inside the scanned checkout ${o.repo}; write it elsewhere`); process.exit(2); }
   try {
-    const doc = await capture(o);
+    let doc = await capture(o);
+    if (o.base) {
+      const added = await appendRun(JSON.parse(readFileSync(o.base, 'utf8')), doc, repoRoot(o.repo));
+      console.error(`sample-capture: later run ${doc.source.run_id}: ${doc.proposals.length} cards, ${added.overlap.length} re-found from earlier runs (${added.overlap.join(', ') || 'none'}); `
+        + `earlier cards at ${doc.source.head_sha.slice(0, 7)}: ${JSON.stringify(added.states)}`);
+      doc = added.doc;
+    }
     mkdirSync(dirname(o.out), { recursive: true });
     writeFileSync(o.out, `${JSON.stringify(doc, null, 2)}\n`);
-    console.error(`sample-capture: ${doc.proposals.length} cards, ${doc.areas.length} areas${doc.trust_json ? ', trust' : ''} from run ${doc.source.run_id} at ${doc.source.head_sha} -> ${o.out}`);
+    console.error(`sample-capture: ${doc.proposals.length} cards, ${doc.areas.length} areas${doc.trust_json ? ', trust' : ''} from run ${doc.source.run_id} at ${doc.source.head_sha}${doc.runs ? ` + ${doc.runs.length} later run(s)` : ''} -> ${o.out}`);
   } catch (e) {
     const err = /** @type {any} */ (e);
     console.error(`sample-capture: ${err?.message ?? err}`);

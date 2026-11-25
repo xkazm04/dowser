@@ -445,7 +445,7 @@ const sampleCard = (over) => card({
 
 export const SAMPLE_INBOX = {
   project_key: SAMPLE_KEY, repo_url: SAMPLE_REPO, sample: true,
-  source: { repo_url: SAMPLE_REPO, head_sha: SAMPLE_SHA, scanned_at: SAMPLE_AT },
+  source: { repo_url: SAMPLE_REPO, head_sha: SAMPLE_SHA, scanned_at: SAMPLE_AT, next: { head_sha: '9b6061488a1d4cc69bbf1e263df75a3de945bd3e', scanned_at: '2026-11-25T14:52:18.000Z' } },
   last_push: { run_id: SAMPLE_PUSH.run_id, at: SAMPLE_AT, head_sha: SAMPLE_SHA, created: 5, updated: 0 },
 };
 

@@ -51,6 +51,8 @@ export default function Reflect({ context }) {
   const sample = inboxes.status === 'ready' ? sampleShown(inboxes.data, projectKey) : undefined;
   // the selected inbox's "Did Dowser call it?" figure, as Body read it: the sample strip says it in one line
   const [prediction, setPrediction] = useState(/** @type {any} */ (undefined));
+  // bumped after the sample's next scan replays, so the whole tab reads again
+  const [nonce, setNonce] = useState(0);
   useEffect(() => { setPrediction(undefined); }, [projectKey]);
 
   return (
@@ -67,7 +69,7 @@ export default function Reflect({ context }) {
           </label>
         )}
       </header>
-      {sample && <SampleStrip inbox={sample} context={context} notify={cw.notify} prediction={prediction} onRemoved={() => { setProjectKey(''); inboxes.reload(); }} />}
+      {sample && <SampleStrip inbox={sample} context={context} notify={cw.notify} prediction={prediction} onRemoved={() => { setProjectKey(''); inboxes.reload(); }} onNext={() => { inboxes.reload(); setNonce((n) => n + 1); }} />}
       {inboxes.status === 'loading' && <div className="dw-skel dw-skel-card" role="status" aria-label="Loading the inboxes" />}
       {inboxes.status === 'error' && <ErrorState what="The inbox list" error={inboxes.error} onRetry={inboxes.reload} />}
       {inboxes.status === 'ready' && inboxes.data.length === 0 && (
@@ -77,7 +79,7 @@ export default function Reflect({ context }) {
           <p>An inbox appears when a scan first pushes proposals. Run <code>/dowser</code> in Claude Code or Codex, in the repository.</p>
         </section>
       )}
-      {projectKey && <Body key={projectKey} projectKey={projectKey} onPrediction={setPrediction} />}
+      {projectKey && <Body key={`${projectKey}:${nonce}`} projectKey={projectKey} onPrediction={setPrediction} />}
       <ToastRegion cw={cw} />
     </main>
   );

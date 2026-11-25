@@ -115,6 +115,12 @@ Triage inbox additions (tiger triage-inbox, 2026-11-25):
 - Blind verdicts: `settings.set` takes `blind_verdicts` (per inbox, off by default; the summary carries
   `blind_verdicts: true` when on). The four verdict resolvers take an optional `blind` boolean, stored on the verdict
   (migrations v043-v044); `reflect.data` `prediction` gains `blind`, `seen` and `methods` (by the card's checking method).
+- The sample's second act: the bundle may be `dowser-sample/2`, run 1 at the top level plus ordered later `runs`, each
+  with its cards and `deliveries_json`, the quote re-check of every earlier card at that run's head
+  (`tools/sample-capture.mjs --base`). `sample.next` replays the next run not yet pushed through the push code, so
+  rejections hold, a snoozed card that grew reopens, and new cards arrive new. It then stores the re-check, which
+  gives every earlier card its code state. The call is budgeted and resumable; a repeat answers `already`. The sample
+  summary's `source.next` names the run that is left, and the sample bar shows "Run the next scan" while it is set.
 
 ### The Learning tab backend (reflection)
 

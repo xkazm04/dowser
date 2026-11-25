@@ -359,12 +359,28 @@ const handlers = {
     const created = loadSample();
     return created ? { project_key: SAMPLE_KEY, created: SAMPLE_CARDS.length } : { project_key: SAMPLE_KEY, created: 0, already: true };
   },
+  // the sample's second act (forge core/sample.mjs nextSample): the bundled later scan lands once, then `already`
+  'sample.next'() {
+    if (!sampleLoaded) throw err('bad-input', 'load the sample first: there is no sample inbox to run the next scan on');
+    const next = sampleInbox.source.next;
+    if (!next) return { project_key: SAMPLE_KEY, created: 0, already: true };
+    delete /** @type {any} */ (sampleInbox.source).next;
+    const run = '2026-11-25T14-52-18Z-s2';
+    PUSHES.push({ run_id: run, at: new Date().toISOString(), head_sha: next.head_sha, project_key: SAMPLE_KEY });
+    const fresh = structuredClone(SAMPLE_CARDS[0]);
+    Object.assign(fresh, { ref: 'DW-36', fp: '1f2e3d4c5b6a7980', title: 'Say on the first-run screen what the sample is a scan of', change: 'new', last_push_at: new Date().toISOString() });
+    cards.push(fresh);
+    GROUP_OF[fresh.ref] = run;
+    sampleInbox.source = { ...sampleInbox.source, head_sha: next.head_sha, scanned_at: next.scanned_at };
+    return { project_key: SAMPLE_KEY, run_id: run, head_sha: next.head_sha, scanned_at: next.scanned_at, created: 1, updated: 2, reopened: 0, held: 1, rechecked: SAMPLE_CARDS.length };
+  },
   'sample.remove'() {
     if (!sampleLoaded) return { removed: true, issues_kept: 0 };
     const kept = cards.filter((c) => c.sample && c.issue_ref).length;
     cards = cards.filter((c) => !c.sample);
     for (const c of SAMPLE_CARDS) delete history[c.ref];
     delete sampleInbox.jira_project_key; delete sampleInbox.issue_type_id;
+    sampleInbox.source = structuredClone(SAMPLE_INBOX.source); // a reload offers the next scan again
     sampleLoaded = false;
     return { removed: true, issues_kept: kept };
   },

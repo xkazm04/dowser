@@ -158,7 +158,8 @@ export const RECORD_MAX = 50;
  *   revisionOf: title, rationale and body, evidence keys); `verdict.accept` takes it back to refuse a card revised since.
  * @typedef {{run_id: string, at: string, head_sha?: string, items: Card[]}} InboxGroup
  * @typedef {{run_id: string, at: string, head_sha?: string, created: number, updated: number}} LastPush
- * @typedef {{repo_url?: string, head_sha?: string, scanned_at?: string}} SampleSource  what the sample is a scan of
+ * @typedef {{repo_url?: string, head_sha?: string, scanned_at?: string, next?: {head_sha: string, scanned_at: string}}} SampleSource  what the sample is a scan of;
+ *   `next` = the bundled later scan `sample.next` would replay (dowser-sample/2), omitted when there is none left
  * @typedef {{project_key: string, repo_url?: string, jira_project_key?: string, issue_type_id?: string, open: number,
  *   by_status: Record<InboxStatus, number>, last_push?: LastPush, sample?: true, source?: SampleSource,
  *   delegate_until?: string, delegate_accepts_per_day?: number, delegate_rejects_per_day?: number, blind_verdicts?: true}} InboxSummary
@@ -173,6 +174,11 @@ export const RECORD_MAX = 50;
  *   budget ran out with work left: call again (the next call resumes)
  * @typedef {{removed: true, issues_kept: number}} SampleRemoveOutput  `issues_kept` = sample items with a Jira issue
  *   (a measured count: 0 is sent); the issues stay in Jira
+ * @typedef {{project_key: string, created: number, run_id?: string, head_sha?: string, scanned_at?: string, updated?: number, reopened?: number,
+ *   held?: number, rechecked?: number, already?: true, more?: true}} SampleNextOutput  `sample.next`: the later scan it replayed
+ *   (`run_id`, `head_sha`, `scanned_at`) and what its push did - `created` new cards, `updated` re-found ones, `reopened`
+ *   cards back from a snooze, `held` re-found cards that stay rejected, `rechecked` cards whose quotes were re-checked at
+ *   its head; `already` (and nothing else) when every bundled later scan is replayed; `more`: call again
  * @typedef {{mcp_url?: string, tools: {calls: number, last_at?: string, last_tool?: string}, sample: {loaded: boolean}}} SetupStatus
  *   `tools` counts the MCP tool calls that reached the app (`calls` 0 when none: measured), not whether tools are enabled
  */
@@ -246,6 +252,7 @@ export const RECORD_MAX = 50;
  *   'direction.get': [{project_key: string}, DirectionOutput],
  *   'direction.set': [{project_key: string, lens: string} & LensDirection, {lens: string, direction?: LensDirection}],
  *   'sample.load': [{}, SampleLoadOutput],
+ *   'sample.next': [{}, SampleNextOutput],
  *   'sample.remove': [{}, SampleRemoveOutput],
  *   'setup.status': [{}, SetupStatus],
  * }} ResolverContract

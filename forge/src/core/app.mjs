@@ -6,7 +6,7 @@ import { cardOf, getProposal, bylineForPage, inboxSummaries, listInbox, panelFor
 import { mapData, pushAreas } from './areas.mjs';
 import { pushProposals } from './push.mjs';
 import { observed, recordCall } from './observe.mjs';
-import { loadSample, removeSample, setupStatus } from './sample.mjs';
+import { loadSample, nextSample, removeSample, setupStatus } from './sample.mjs';
 import { outcomeRecord, reflectData, reflectSync, ruleDecide } from './reflect.mjs';
 import { memoryPull } from './memory.mjs';
 import { workGet, workList, workReport } from './work.mjs';
@@ -329,6 +329,8 @@ export const RESOLVERS = {
   // like any inbox; remove is for the person who loaded it or a Jira admin.
   'sample.load': (d, _, id) => loadSample(d, id),
   'sample.remove': (d, _, id) => removeSample(d, id),
+  // the sample's second act: replay the next bundled later scan onto the judge's decisions (core/sample.mjs)
+  'sample.next': (d, _, id) => nextSample(d, id),
   'setup.status': (d) => setupStatus(d),
 };
 

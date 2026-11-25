@@ -5,6 +5,7 @@ import { evidenceKey, parseRef } from '../shared/fingerprint.mjs';
 import { areasOfProposal } from './areas.mjs';
 import { deliveriesOf } from './delivery.mjs';
 import { withNames } from './names.mjs';
+import { nextBundledRun } from './sample-bundle.mjs';
 import { askAnswersOf, evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, inboxRowsByKey, isSampleKey, itemScope, listInboxRows, roleOf, toProposal } from './store.mjs';
 import { AppError, omitAbsent, sha256 } from './util.mjs';
 import { INBOX_STATUSES, PAGE_SIZE } from './types.mjs';
@@ -258,6 +259,10 @@ export async function inboxSummaries(db, visible, inboxRows) {
     `SELECT * FROM pushes p WHERE p.project_key IN (${inList}) AND p.at = (SELECT MAX(q.at) FROM pushes q WHERE q.project_key = p.project_key) ORDER BY p.id`,
     keys,
   )) if (!newest.has(String(r.project_key))) newest.set(String(r.project_key), r);
+  // the sample's runs: a bundled later scan not yet replayed is offered as `source.next` (sample.next)
+  const sampleRuns = inboxes.some((i) => isSampleKey(i.project_key))
+    ? new Set((await db.query('SELECT DISTINCT run_id FROM pushes WHERE project_key = ?', [inboxes.find((i) => isSampleKey(i.project_key))?.project_key])).map((r) => String(r.run_id)))
+    : undefined;
   /** @type {InboxSummary[]} */
   const out = [];
   for (const i of inboxes) {
@@ -272,7 +277,8 @@ export async function inboxSummaries(db, visible, inboxRows) {
       // blind verdicts (core/reflect.mjs): the inbox seals the predicted verdict until shown
       blind_verdicts: i.blind_verdicts,
       // What the sample is a scan of: the repo and commit its evidence links point at, and when that scan ran.
-      source: sample && push ? omitAbsent({ repo_url: push.repo_url ?? i.repo_url, head_sha: push.head_sha, scanned_at: push.scanned_at }) : undefined,
+      source: sample && push ? omitAbsent({ repo_url: push.repo_url ?? i.repo_url, head_sha: push.head_sha, scanned_at: push.scanned_at,
+        next: sampleRuns ? nextBundledRun(sampleRuns) : undefined }) : undefined,
       // the delegation as set (core/delegate.mjs), all three keys or none
       ...(i.delegate_until && i.delegate_accepts_per_day !== undefined && i.delegate_rejects_per_day !== undefined
         ? { delegate_until: i.delegate_until, delegate_accepts_per_day: i.delegate_accepts_per_day, delegate_rejects_per_day: i.delegate_rejects_per_day } : {}),
