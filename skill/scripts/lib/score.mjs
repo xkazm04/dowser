@@ -321,3 +321,77 @@ export function evalRow(score, meta) {
   if (meta.capture) row.capture = meta.capture;
   return row;
 }
+
+/**
+ * @typedef {{fp: string, lens: string, anchors: string[], label: 'positive' | 'negative' | 'unlabelled', gain?: number, decider?: string,
+ *   title?: string}} ReplayLabel
+ *   one card a decided run proposed, labelled read-only from its store: accepted = positive (gain 3 when rated right or
+ *   a commit names it, else 2), rejected = negative, anything else unlabelled; `decider` the class of who decided.
+ */
+
+/**
+ * Scores a replayed scan (tools/replay-eval.mjs: one lens re-run, fresh home, at the decided run's own commit) against
+ * that run's labels (tiger scan-engine C4). The lens's survivors are put in the store's order (rankOrder) and cut at
+ * min(budget, per_run). Each emitted card matches a label by its exact fp, else by its anchors (assign over the
+ * labels' anchors: a re-worded card on the same code under a new fp). Numbers:
+ *  - hit_at_budget: positives matched in the cut / min(positives, cut depth);
+ *  - reject_in_cut: negatives matched in the cut (absent without negatives);
+ *  - ndcg_at_budget: gains of the first card per label in the cut (positive: its gain; negative and unmatched: 0)
+ *    over the ideal order of the positives' gains;
+ *  - fp_stable: labelled (positive or negative) cards whose exact fp the replay emitted again, of `labelled`;
+ *  - anchor_dupe: labelled cards the replay matched only under a different fp (the duplicate a re-scan creates);
+ *  - unlabelled_new: emitted cards that match no label (the hand-verify sample; never counted false);
+ *  - by_decider: hit_at_budget and n per decider class of the positives.
+ * Absent, never 0, when it cannot be measured (no positives: no hit_at_budget, no ndcg).
+ * @param {{labels: ReplayLabel[], emitted: Emitted[], lens: string, budget: number, per_run?: number}} o
+ */
+export function scoreReplay({ labels, emitted, lens, budget, per_run }) {
+  const mine = labels.filter((l) => l.lens === lens);
+  const depth = Math.min(budget, per_run ?? Infinity);
+  const cards = emitted.filter((c) => c.lens === lens).sort(rankOrder);
+  const items = /** @type {Expected[]} */ (mine.filter((l) => l.anchors.length).map((l) => ({ lens, id: l.fp, anchor: l.anchors[0], also: l.anchors.slice(1), why: '' })));
+  const byFp = new Map(mine.map((l) => [l.fp, l]));
+  /** @type {Map<string, {at: number, exact: boolean}>} first position each label was matched at, and whether by fp */
+  const hit = new Map();
+  let unlabelledNew = 0;
+  cards.forEach((c, i) => {
+    const exact = c.fp !== undefined && byFp.has(c.fp);
+    const id = exact ? /** @type {string} */ (c.fp) : assign(items, Array.isArray(c.anchors) ? c.anchors : [])?.item.id;
+    if (id === undefined) { unlabelledNew++; return; }
+    const prev = hit.get(id);
+    if (!prev) hit.set(id, { at: i, exact });
+    else if (exact && !prev.exact) hit.set(id, { at: prev.at, exact: true });
+  });
+  const pos = mine.filter((l) => l.label === 'positive');
+  const neg = mine.filter((l) => l.label === 'negative');
+  const labelled = [...pos, ...neg];
+  const inCut = (/** @type {ReplayLabel} */ l) => (hit.get(l.fp)?.at ?? Infinity) < depth;
+  /** @type {Record<string, unknown>} */
+  const out = { lens, budget, labels: mine.length, positives: pos.length, negatives: neg.length, emitted: cards.length };
+  if (per_run !== undefined) out.per_run = per_run;
+  if (pos.length) {
+    out.hit_at_budget = ratio(pos.filter(inCut).length, Math.min(pos.length, depth));
+    /** @type {number[]} */
+    const gains = Array.from({ length: Math.min(depth, cards.length) }, () => 0);
+    for (const [id, h] of hit) {
+      const l = /** @type {ReplayLabel} */ (byFp.get(id));
+      if (h.at < depth && l.label === 'positive') gains[h.at] = l.gain ?? 2;
+    }
+    out.ndcg_at_budget = ratio(dcg(gains), dcg(pos.map((l) => l.gain ?? 2).sort((x, y) => y - x).slice(0, depth)));
+    /** @type {Record<string, {n: number, hit_at_budget: number}>} */
+    const byDecider = {};
+    for (const d of new Set(pos.map((l) => l.decider ?? 'unknown'))) {
+      const p = pos.filter((l) => (l.decider ?? 'unknown') === d);
+      byDecider[d] = { n: p.length, hit_at_budget: ratio(p.filter(inCut).length, Math.min(p.length, depth)) };
+    }
+    out.by_decider = byDecider;
+  }
+  if (neg.length) out.reject_in_cut = neg.filter(inCut).length;
+  if (labelled.length) {
+    out.labelled = labelled.length;
+    out.fp_stable = labelled.filter((l) => hit.get(l.fp)?.exact).length;
+    out.anchor_dupe = labelled.filter((l) => hit.has(l.fp) && !hit.get(l.fp)?.exact).length;
+  }
+  out.unlabelled_new = unlabelledNew;
+  return out;
+}
