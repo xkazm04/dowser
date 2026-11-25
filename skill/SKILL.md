@@ -282,7 +282,9 @@ For each lens, print one progress line (`<lens>: gathering (tickets 42, code)`),
    `propose` flags it (`warning: no-predicted-verdict`, `unpredicted` in the summary) and the
    store falls back to the precedent's decision, else `defer`, which no slice's trust can act
    on: re-propose such a line with your verdict. Never write `score`, `band`, `mvp` or
-   `delivery_risk.bus_factor`: the store computes them.
+   `delivery_risk.bus_factor`: the store computes them. Each quoted `code`/`doc` row gets its
+   done role from the pack's frontmatter `roles`; write `role` (`change` or `keep`) on a row only
+   when that default is wrong for it (`references/cards.md` "Done roles").
 7. **Budget: write every card, the store ranks.** Write every candidate the pack says to write.
    Do not cut to 4: `verify` allocates the slots in code (section 6) and files the rest in
    reserve, so nothing you verified is lost and nothing is cut by hand.
@@ -529,15 +531,18 @@ repository only because the runner asked for this item by name.
    show the list (ref, title, Jira key, work status); the runner picks one. Never pick for them.
 2. **Read the brief.** Call `dowser_work_get` with `{ref}`. It returns the card (body, evidence
    linked to the commit it was verified at), its Jira issue, and `done_when`: the quoted lines
-   that must be gone. Read the card's Flow and Expected impact; they are the plan.
+   that must be gone ("no longer contains") and the quoted lines that must still be there
+   ("still contains": the plug-in place, the code a doc must match). Read the card's Flow and
+   Expected impact; they are the plan.
 3. **Say you started.** `dowser_work_report` with `{ref, status: "started"}`. It leaves a
    comment on the Jira issue.
 4. **Implement** on a branch the runner names, or `dowser/<ref>` if they do not care. Keep to
    the card's scope; a change the card did not ask for is a new card, not part of this one. Run
    the repository's own tests and gates. Show the runner the diff before any commit, and commit
    only when they say so. Never push or open a pull request unless they ask.
-5. **Check it against the card.** Every `done_when` line must now be false (the quoted line is
-   gone from that file). Say which ones hold and which do not.
+5. **Check it against the card.** Every "no longer contains" line must now be false (the quoted
+   line is gone from that file), and every "still contains" line must still be true: never
+   delete a must-stay line to make the card look done. Say which ones hold and which do not.
 6. **Report.** `dowser_work_report` with `pr_open` (and `url`) when a pull request exists,
    `done` when the change is merged, `blocked` with a `note` when it cannot be finished. The
    next scan's `delivery` step re-checks the quotes at the new commit, and the Learning tab

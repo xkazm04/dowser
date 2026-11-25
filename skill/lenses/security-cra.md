@@ -7,6 +7,7 @@ sources: [code, docs, git, deps, sarif]
 optional_sources: [sarif]
 requires_connection: false
 budget: 4
+roles: [code=change, doc=change]
 ---
 # Security and CRA
 

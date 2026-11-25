@@ -122,7 +122,9 @@ export function proposalRecord(db, fp) {
   if (!p) throw new DowserError(`proposal ${fp} does not exist`, 2);
   /** @type {Row} */
   const out = {};
-  p.evidence = store.checkedEvidenceOf(db, fp).map(({ type, ref, quote, url }) => store.clean({ type, ref, quote, url }));
+  // each code/doc row carries the done role the newest propose line asserted (evidence roles; absent = no role)
+  const roles = store.rolesOfCard(db, fp);
+  p.evidence = store.checkedEvidenceOf(db, fp).map(({ type, ref, key, quote, url }) => store.clean({ type, ref, quote, url, role: roles.get(`${type}\u0000${key}`) }));
   for (const k of RECORD_KEYS) if (p[k] !== undefined) out[k] = p[k];
   // a card hydrated before 2026-11-05 holds provenance.hydrated_from, which no record may carry
   if (out.provenance && typeof out.provenance === 'object' && 'hydrated_from' in out.provenance) {
@@ -277,6 +279,7 @@ export function withheldQuotes(record) {
     /** @type {Row} */
     const out = { type: rest.type, ref: rest.ref, quote_sha: quoteSha(quote) };
     if (rest.url !== undefined) out.url = rest.url;
+    if (rest.role !== undefined) out.role = rest.role;
     return out;
   });
   return { ...record, ...text, evidence };

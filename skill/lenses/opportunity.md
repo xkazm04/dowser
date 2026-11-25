@@ -7,6 +7,7 @@ sources: [code, docs, git, tickets, goals]
 optional_sources: []
 requires_connection: true
 budget: 4
+roles: [code=keep]
 ---
 # Opportunity
 

@@ -21,7 +21,7 @@ did not measure.
 | `title` | 80 characters or fewer, in product language. See the title rules below. |
 | `rationale` | At most 3 sentences: why this, why now, for whom. No file paths in guided-facing text. |
 | `body` | Markdown with exactly the five `## ` sections below, in order. |
-| `evidence` | 1 or more `{type, ref, quote?, url?}`. The rules per type are below. |
+| `evidence` | 1 or more `{type, ref, quote?, url?, role?}`. The rules per type are below; `role` is under "Done roles". |
 | `effort` | `{size, days_low, days_high, basis}`. See the anchors below. |
 | `confidence` | `low`, `medium` or `high`. |
 | `confidence_why` | One sentence: what makes it this strong, and what would raise it. |
@@ -148,6 +148,24 @@ decorate. A view with nothing to compare is noise, and noise counts against the 
   query that produced the count in Description.
 - Prefer two evidence types over five refs of one type. A second type is what makes a
   rejected item able to resurface (see `triage.md`).
+
+### Done roles (`role` on code and doc rows)
+
+Each quoted `code`/`doc` row says what happens to its line when the work is done:
+
+- `change`: the line that embodies the gap. Done means it is gone or different (the wrong
+  default, the generic error message, the doc sentence the code contradicts).
+- `keep`: a line the work must not remove. The plug-in place (the existing function an
+  opportunity exposes), or the code truth a doc must be brought in line with.
+
+The pack's frontmatter `roles` gives the default for each type (doc-drift: the doc line
+`change`, the code line `keep`). Write `role` on a row only when the default is wrong for it:
+the doc is right and the code is wrong (`code` row `change`, `doc` row `keep`), or an
+opportunity's route line that the work rewrites (`change`). The store keeps the newest line's
+roles, so a re-propose corrects them. Build mode's `done_when` lists `change` rows as "no longer
+contains" and `keep` rows as "still contains"; the next scan's `delivery` re-check reads the
+same split. A row with no role, under a pack with no default, keeps the old rule: its line must
+be gone.
 
 ## Effort
 

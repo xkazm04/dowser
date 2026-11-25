@@ -30,6 +30,7 @@ budget: 4
 | `optional_sources` | Sources whose absence does **not** make the lens partial (for example `sarif`, which only exists if the runner supplies it). Defaults to `[]`. |
 | `requires_connection` | `true` when the lens's central hypotheses need Jira or Confluence data. Unconnected, it still runs, as `partial`, with `confidence: low` on every candidate. |
 | `budget` | Ranked proposals per lens in the first pass of the store's slot allocation at `verify`; run slots (16) still free after that pass go to the best remaining cards of any lens, so a lens can end with more. The rest go to `reserve`, still pushed. 4 for every pack; `verify --per-lens` overrides it for one run. Not learned. |
+| `roles` | Optional. The default done role of the pack's quoted evidence per type, e.g. `[doc=change, code=keep]` (`references/cards.md` "Done roles"). `propose` stores it on each code/doc row that carries no `role` of its own; build mode's `done_when` and the `delivery` re-check read it (`change` must be gone, `keep` must stay). A type it does not name keeps the old rule (the line must be gone). Store-side only: adding it does not change what the agent is told to find. |
 
 Frontmatter is ASCII. Keep values on one line, because the parser reads a small YAML subset.
 

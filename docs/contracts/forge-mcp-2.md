@@ -273,6 +273,12 @@ withheld quotes in one file stay two items. A quoted and a withheld copy of the 
 switching a team between modes gives its already-pushed items new evidence keys once, which reads as one
 evidence-grew push (an `updated`, and a snoozed item reopens). That one-time growth is expected.
 
+**Done roles (`role`, additive, 2026-11-25).** A `code`/`doc` evidence item may carry `role`: `change` (the line
+must be gone when the work is done) or `keep` (the line must still be there: a plug-in place, the code a doc must
+match). Any other value, or `role` on another type, is `bad-input` for that record. It is not part of the evidence
+key. Forge keeps the newest push's roles per evidence key (in the stored record, not on the append-only evidence
+row), so a corrected role replaces the old one; the card returns each item with its `role`, omitted when it has none.
+
 **Reopening.** When an `updated` push grew the evidence of an item a person snoozed, the item returns to the
 inbox as reopened. So does a dated snooze whose day has come when the skill wakes it and pushes it again, even
 with no new evidence (Forge does not reopen it on the date by itself). A rejected item returns only under the store's resurfacing rule (a new evidence type and
@@ -473,7 +479,8 @@ work_status?}` (`work_status` = the newest report).
 
 `dowser_work_get` - input `{ref}` (inbox ref or fp). Output `{card, issue_ref, issue_url, done_when?}`: `card` as
 the inbox shows it (body, evidence with links to the scanned commit); `done_when` one line per quoted `code`/`doc`
-evidence, `<ref> no longer contains: <quote>` - what the skill's `delivery` re-check verifies on the next scan.
+evidence, `<ref> no longer contains: <quote>` for items with role `change` or no role, then `<ref> still contains:
+<quote>` for items with role `keep` - what the skill's `delivery` re-check verifies on the next scan.
 
 `dowser_work_report` - input `{ref, status, note?, url?}`: `status` `started`, `pr_open`, `done` or `blocked`;
 `note` at most 2000 characters; `url` an `https` link (a pull request, a build), anything else `bad-input`. The

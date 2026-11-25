@@ -130,6 +130,22 @@ export function assertedEvidence(db, fp) {
 }
 
 /**
+ * The done role of each code/doc evidence row the newest propose line asserted, keyed `<type>0000<key>` (rows with
+ * no role, and rows an earlier line carried, are absent: today's rule applies to them).
+ * @param {Db} db
+ * @param {string} fp
+ * @returns {Map<string, string>}
+ */
+export function rolesOfCard(db, fp) {
+  const p = /** @type {Row | undefined} */ (db.prepare('SELECT asserted_json FROM proposals WHERE fp = ?').get(fp));
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  if (!p) return out;
+  for (const a of /** @type {Row[]} */ (JSON.parse(p.asserted_json))) if (typeof a.role === 'string') out.set(`${a.type}\u0000${a.key}`, a.role);
+  return out;
+}
+
+/**
  * The evidence snapshot of a fingerprint (all of it, or up to evidence id `seq`): `refs` counts distinct
  * evidence keys, so a re-assertion or a line shift never counts as new evidence.
  * @param {Db} db
@@ -166,10 +182,14 @@ export { resurfaces } from './model.mjs';
  * @param {Db} db
  * @param {string} runId
  * @param {unknown} input
- * @param {{kinds: Record<string, readonly string[]>, versions?: Record<string, string>}} opts
+ * Evidence roles: each code/doc row of the line is asserted with its done role (`asserted_json` `role`): the line's own
+ * `role` (`role_by: judge`), else the lens pack's default for its type (`opts.roles`, `role_by: pack`), else none
+ * (today's rule). The role lives in `asserted_json`, which the newest line rewrites, never on the append-only evidence
+ * row, so a re-propose with a corrected role corrects it.
+ * @param {{kinds: Record<string, readonly string[]>, versions?: Record<string, string>, roles?: Record<string, Partial<Record<string, string>>>}} opts
  * @returns {ProposeResult}
  */
-export function propose(db, runId, input, { kinds, versions }) {
+export function propose(db, runId, input, { kinds, versions, roles }) {
   const run = requireRunning(db, runId);
   const v = validateCandidate(input);
   if (!v.ok) return { result: `invalid:${v.why}` };
@@ -230,7 +250,8 @@ export function propose(db, runId, input, { kinds, versions }) {
       for (const e of c.evidence) {
         const k = evidenceKey(e);
         const id = `${e.type}\u0000${k.key}`;
-        asserted.set(id, clean({ type: e.type, key: k.key, ref: e.ref.trim(), line: k.line }) ?? {});
+        const role = e.role ?? roles?.[c.lens]?.[e.type];
+        asserted.set(id, clean({ type: e.type, key: k.key, ref: e.ref.trim(), line: k.line, role, role_by: role === undefined ? undefined : e.role !== undefined ? 'judge' : 'pack' }) ?? {});
         if (known.has(id)) continue;
         ins.run(fp, runId, e.type, e.ref.trim(), k.key, sql(k.path), sql(k.line), sql(e.quote), sql(e.url), at);
         known.add(id);

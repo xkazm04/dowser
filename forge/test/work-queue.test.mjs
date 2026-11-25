@@ -65,3 +65,27 @@ test('work_report records progress, comments on the Jira issue, and the list sho
   assert.equal((await tool(d, 'dowser_work_report', { ref: 'DW-3', status: 'started' })).error, 'bad-input', 'a rejected item is not work');
   assert.equal(actionName('mcp', [], { ref: 'DW-2', status: 'done' }), 'dowser_work_report');
 });
+
+test('evidence roles: work_get lists change rows as "no longer contains" and keep rows as "still contains"; a re-push corrects a role', async () => {
+  const d = makeDeps();
+  const ev = (/** @type {string} */ docRole, /** @type {string} */ codeRole) => [
+    { type: 'doc', ref: 'docs/config.md:3', quote: 'MAX_CART defaults to 50.', role: docRole },
+    { type: 'code', ref: 'src/config.js:1', quote: 'export const MAX_CART = 20;', role: codeRole },
+    { type: 'ticket', ref: 'SHOP-9' },
+  ];
+  await tool(d, 'dowser_proposals_push', pushArgs([record({ topic: 'cart limit', evidence: ev('keep', 'change') })], { run_id: 'r-1' }));
+  await res(d, 'settings.set', { project_key: PK, jira_project_key: 'SHOP', issue_type_id: '10001' });
+  await res(d, 'verdict.accept', { ref: 'DW-1' });
+  let w = await tool(d, 'dowser_work_get', { ref: 'DW-1' });
+  assert.deepEqual(w.done_when, ['src/config.js:1 no longer contains: export const MAX_CART = 20;', 'docs/config.md:3 still contains: MAX_CART defaults to 50.']);
+  assert.deepEqual(w.card.evidence.map((/** @type {any} */ e) => e.role), ['keep', 'change', undefined]);
+  assert.equal('evidence_roles' in w.card, false, 'the stored role map is not part of the card');
+  // the same evidence keys pushed again with the roles corrected: the newest push's roles win, no new evidence row
+  await tool(d, 'dowser_proposals_push', pushArgs([record({ topic: 'cart limit', evidence: ev('change', 'keep') })], { run_id: 'r-2' }));
+  w = await tool(d, 'dowser_work_get', { ref: 'DW-1' });
+  assert.deepEqual(w.done_when, ['docs/config.md:3 no longer contains: MAX_CART defaults to 50.', 'src/config.js:1 still contains: export const MAX_CART = 20;']);
+  assert.equal(w.card.evidence.length, 3);
+  // a role on a ticket row is refused for that record
+  const bad = await tool(d, 'dowser_proposals_push', pushArgs([record({ topic: 'other', evidence: [{ type: 'ticket', ref: 'SHOP-1', role: 'keep' }] })], { run_id: 'r-3' }));
+  assert.match(JSON.stringify(bad), /role:only on code\|doc/);
+});

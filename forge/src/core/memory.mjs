@@ -5,7 +5,7 @@
 // record each was pushed with and its decision, oldest item first, plus the rules decided in Forge on the first
 // page; the skill's `hydrate` stores them as decided cards. Read-only. Open items stay out: they are the inbox's
 // work, not memory.
-import { evidenceOfMany, needInbox, toProposal } from './store.mjs';
+import { evidenceOfMany, needInbox, roleOf, toProposal } from './store.mjs';
 import { AppError, needStr, omitAbsent } from './util.mjs';
 
 /** @typedef {import('./ports.mjs').Deps} Deps */
@@ -37,8 +37,8 @@ export async function memoryPull(deps, args) {
   // the record is stored without its evidence (its own table): one batched read puts it back, as {type, ref, quote?, url?}
   const ev = await evidenceOfMany(db, props);
   const items = props.map((p) => {
-    const { status: _pushed, ...rec } = /** @type {Record<string, unknown>} */ (p.record ?? {});
-    const evidence = (ev.get(p.id) ?? []).map((e) => omitAbsent({ type: e.type, ref: e.ref, quote: e.quote, url: e.url }));
+    const { status: _pushed, evidence_roles: roles, ...rec } = /** @type {Record<string, any>} */ (p.record ?? {});
+    const evidence = (ev.get(p.id) ?? []).map((e) => omitAbsent({ type: e.type, ref: e.ref, quote: e.quote, url: e.url, role: roleOf(roles, e) }));
     return omitAbsent({
       ...rec, evidence, fp: p.fp, external_ref: p.ref, status: p.status, reason: p.reason, note: p.note, merged_into: p.merged_into,
       decided_by: p.decided_by, decided_at: p.decided_at, issue_ref: p.issue_ref, issue_url: p.issue_url,

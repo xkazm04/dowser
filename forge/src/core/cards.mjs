@@ -4,7 +4,7 @@
 import { parseRef } from '../shared/fingerprint.mjs';
 import { areasOfProposal } from './areas.mjs';
 import { withNames } from './names.mjs';
-import { evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, isSampleKey, itemScope, listInboxRows, toProposal } from './store.mjs';
+import { evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, isSampleKey, itemScope, listInboxRows, roleOf, toProposal } from './store.mjs';
 import { AppError, omitAbsent } from './util.mjs';
 import { INBOX_STATUSES, PAGE_SIZE } from './types.mjs';
 import { LENSES, isOneOf } from '../shared/model.mjs';
@@ -50,11 +50,12 @@ export function codeLink(repoUrl, sha, ref) {
 /**
  * @param {EvidenceRow} e
  * @param {string | undefined} repoUrl
+ * @param {Record<string, string>} [roles]  the record's `evidence_roles`: the item's done role, when it has one
  * @returns {CardEvidence}
  */
-export function cardEvidence(e, repoUrl) {
+export function cardEvidence(e, repoUrl, roles) {
   const link = e.type === 'code' || e.type === 'doc' ? codeLink(repoUrl, e.head_sha, e.ref) : e.url;
-  return /** @type {CardEvidence} */ (omitAbsent({ type: e.type, ref: e.ref, url: e.url, quote: e.quote, link }));
+  return /** @type {CardEvidence} */ (omitAbsent({ type: e.type, ref: e.ref, url: e.url, quote: e.quote, link, role: roleOf(roles, e) }));
 }
 
 /**
@@ -95,10 +96,12 @@ export function deltaOf(p, evidence) {
  */
 export function toCard(p, evidence, repoUrl) {
   const { delta, isNew } = deltaOf(p, evidence);
+  // the stored roles go back onto their evidence items; the map itself is not part of the card
+  const { evidence_roles: roles, ...record } = /** @type {Record<string, any>} */ (p.record ?? {});
   return /** @type {Card} */ (omitAbsent({
-    ...p.record,
+    ...record,
     fp: p.fp, ref: p.ref, status: p.status, project_key: p.project_key,
-    evidence: evidence.map((e) => (isNew(e) ? { ...cardEvidence(e, repoUrl), new: true } : cardEvidence(e, repoUrl))),
+    evidence: evidence.map((e) => (isNew(e) ? { ...cardEvidence(e, repoUrl, roles), new: true } : cardEvidence(e, repoUrl, roles))),
     delta,
     reopened: p.reopened || undefined,
     issue_ref: p.issue_ref, issue_url: p.issue_url,

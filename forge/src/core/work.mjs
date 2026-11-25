@@ -5,7 +5,9 @@
 //  - dowser_work_list {project_key, queue: open|all}: the accepted items, oldest decision first; `open` leaves out
 //    what Jira already reports delivered or abandoned (core/delivery.mjs). Each with its latest work status.
 //  - dowser_work_get {ref}: the brief - the card (body, evidence linked to the scanned commit), its Jira issue, and
-//    `done_when`: the quoted lines that must be gone, which the skill's `delivery` re-check verifies on the next scan.
+//    `done_when`: the quoted lines that must be gone (role `change`, or no role) and, after them, the lines that must
+//    still be there (role `keep`: a plug-in place, the code a doc must match), which the skill's `delivery` re-check
+//    verifies on the next scan.
 //  - dowser_work_report {ref, status, note?, url?}: started | pr_open | done | blocked, appended to `work_reports`
 //    (v028) and left as a comment on the Jira issue.
 // Only accepted items are work: an open item has not had its human decision, so it is refused.
@@ -81,9 +83,12 @@ async function acceptedItem(deps, ref) {
 export async function workGet(deps, args) {
   const p = await acceptedItem(deps, needStr(args, 'ref'));
   const card = await cardOf(deps.db, p);
-  const done = (card.evidence ?? [])
-    .filter((/** @type {any} */ e) => (e.type === 'code' || e.type === 'doc') && typeof e.quote === 'string' && e.quote.trim())
-    .map((/** @type {any} */ e) => `${e.ref} no longer contains: ${e.quote}`);
+  const quoted = (card.evidence ?? [])
+    .filter((/** @type {any} */ e) => (e.type === 'code' || e.type === 'doc') && typeof e.quote === 'string' && e.quote.trim());
+  const done = [
+    ...quoted.filter((/** @type {any} */ e) => e.role !== 'keep').map((/** @type {any} */ e) => `${e.ref} no longer contains: ${e.quote}`),
+    ...quoted.filter((/** @type {any} */ e) => e.role === 'keep').map((/** @type {any} */ e) => `${e.ref} still contains: ${e.quote}`),
+  ];
   return omitAbsent({ card, issue_ref: p.issue_ref, issue_url: p.issue_url, done_when: done.length ? done : undefined });
 }
 

@@ -4,6 +4,11 @@ One section per pack, newest version last. The agent never reads this file durin
 only what a scan needs. Rules for recording a version (fixture score, hand-verified precision, each with its
 `n` and date) are in `references/lens-authoring.md` "Measuring a lens".
 
+Not a version: 2026-11-25, every pack's frontmatter gains `roles` (opportunity `[code=keep]`, ux-friction and
+security-cra `[code=change, doc=change]`, doc-drift `[doc=change, code=keep]`), the store-side default done role of
+its quoted evidence (`references/cards.md` "Done roles"). The pack body, and so what the agent is told to find, is
+unchanged; versions are kept and the next measured version records it.
+
 ## opportunity (Opportunity)
 
 - 0.1.0 - first pack.

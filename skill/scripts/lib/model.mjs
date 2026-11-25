@@ -28,6 +28,12 @@ export const QUOTE_SHA_RE = /^[0-9a-f]{16}$/;
 export const FOCUS_RE = /^(goal|area):\S/;
 /** Evidence types whose `quote` is mandatory and mechanically re-checked by `verify` (D8). */
 export const QUOTED_TYPES = /** @type {const} */ (['code', 'doc']);
+/**
+ * A code/doc evidence row's optional done role (evidence roles, 2026-11-25): `change` is the line that embodies the gap
+ * (done = it is gone or different), `keep` the plug-in place or the code truth a doc must match (done = it is still
+ * there). Absent = today's rule: the line must be gone. The default comes from the lens pack's `roles` frontmatter.
+ */
+export const EVIDENCE_ROLES = /** @type {const} */ (['change', 'keep']);
 export const SIZES = /** @type {const} */ (['XS', 'S', 'M', 'L', 'XL']);
 export const CONFIDENCES = /** @type {const} */ (['low', 'medium', 'high']);
 export const BLASTS = /** @type {const} */ (['low', 'medium', 'high']);
@@ -144,7 +150,7 @@ export function deciderAllowed(from, to, by) {
  * @typedef {typeof EVIDENCE_TYPES[number]} EvidenceType
  * @typedef {typeof SIZES[number]} Size
  * @typedef {typeof CONFIDENCES[number]} Confidence
- * @typedef {{type: EvidenceType, ref: string, quote?: string, quote_sha?: string, url?: string}} Evidence
+ * @typedef {{type: EvidenceType, ref: string, quote?: string, quote_sha?: string, url?: string, role?: typeof EVIDENCE_ROLES[number]}} Evidence
  * @typedef {{size: Size, days_low?: number, days_high?: number, basis?: string[], score?: number}} Effort
  *   `score` = scan-finding/1 effort 1-10; the store fills it from `size` when the judge did not.
  * @typedef {{impact: number, confidence_w: number, effort_div: number, risk_factor: number, formula: string}} ScoreParts
@@ -433,7 +439,7 @@ export function validateCandidate(input, opts = {}) {
   for (let i = 0; i < o.evidence.length; i++) {
     const e = o.evidence[i];
     if (!obj(e)) return no(`evidence[${i}]:not an object`);
-    const ex = extraKey(e, wire ? ['type', 'ref', 'quote', 'quote_sha', 'url'] : ['type', 'ref', 'quote', 'url']);
+    const ex = extraKey(e, wire ? ['type', 'ref', 'quote', 'quote_sha', 'url', 'role'] : ['type', 'ref', 'quote', 'url', 'role']);
     if (ex) return no(`evidence[${i}]:unknown field ${ex}`);
     if (!isOneOf(EVIDENCE_TYPES, e.type)) return no(`evidence[${i}].type:must be one of ${EVIDENCE_TYPES.join('|')}`);
     if (!str(e.ref)) return no(`evidence[${i}].ref:required`);
@@ -449,6 +455,8 @@ export function validateCandidate(input, opts = {}) {
     if (e.quote !== undefined && (typeof e.quote !== 'string' || e.quote.length === 0)) return no(`evidence[${i}].quote:must be a non-empty string (omit it when there is none)`);
     if (e.url !== undefined && !str(e.url)) return no(`evidence[${i}].url:must be a non-empty string`);
     if (e.url !== undefined && !isHttpsUrl(e.url)) return no(`evidence[${i}].url:must be an https:// URL`);
+    if (e.role !== undefined && !isOneOf(EVIDENCE_ROLES, e.role)) return no(`evidence[${i}].role:must be one of ${EVIDENCE_ROLES.join('|')}`);
+    if (e.role !== undefined && !isOneOf(QUOTED_TYPES, e.type)) return no(`evidence[${i}].role:only on ${QUOTED_TYPES.join('|')} evidence`);
   }
 
   if (!obj(o.effort)) return no('effort:required');

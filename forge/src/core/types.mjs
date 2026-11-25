@@ -136,8 +136,9 @@ export const RECORD_MAX = 50;
 
 /**
  * The card the Custom UI renders: the proposal record plus inbox state.
- * @typedef {{type: string, ref: string, url?: string, quote?: string, link?: string, new?: true}} CardEvidence
+ * @typedef {{type: string, ref: string, url?: string, quote?: string, link?: string, new?: true, role?: 'change' | 'keep'}} CardEvidence
  *   `new` marks an item the card's `delta` counts (added since the decision, or by the push that grew it); omitted otherwise.
+ *   `role` is the item's done role (evidence roles): `change` must be gone when the work is done, `keep` must still be there.
  * @typedef {{status: 'rejected' | 'snoozed', reason?: string, note?: string, decided_by: string, decided_at: string, snooze_until?: string}} CardDecision
  *   the decision a reopened card had, as its row still holds it (a reason means rejected, else snoozed)
  * @typedef {{since: 'decision' | 'previous-push', new_evidence: number, decision?: CardDecision}} CardDelta

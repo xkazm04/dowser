@@ -25,8 +25,8 @@ after(() => { db.close(); removeDir(dir); });
 const prop = (over) => propose(db, run, candidate(over), { kinds: KINDS });
 
 test('the store opens WAL at user_version 6 and is re-openable', () => {
-  assert.equal(USER_VERSION, 8);
-  assert.equal(Number(/** @type {any} */ (db.prepare('PRAGMA user_version').get()).user_version), 8);
+  assert.equal(USER_VERSION, 9);
+  assert.equal(Number(/** @type {any} */ (db.prepare('PRAGMA user_version').get()).user_version), 9);
   assert.equal(String(/** @type {any} */ (db.prepare('PRAGMA journal_mode').get()).journal_mode).toLowerCase(), 'wal');
   const cols = /** @type {any[]} */ (db.prepare('PRAGMA table_info(proposals)').all()).map((c) => c.name);
   assert.ok(cols.includes('issue_ref') && cols.includes('issue_url'), 'a fresh store has the v2 columns');
@@ -57,7 +57,7 @@ test('a v1 store file is upgraded to the current version in place, data intact; 
 
   const up = openStore(file);
   try {
-    assert.equal(Number(/** @type {any} */ (up.prepare('PRAGMA user_version').get()).user_version), 8);
+    assert.equal(Number(/** @type {any} */ (up.prepare('PRAGMA user_version').get()).user_version), 9);
     assert.ok((/** @type {any[]} */ (up.prepare('PRAGMA table_info(proposals)').all())).some((c) => c.name === 'artifacts_json'));
     assert.equal(getProposal(up, 'aaaaaaaaaaaaaaaa')?.artifacts, undefined, 'artifacts start absent');
     assert.ok(up.prepare("SELECT 1 FROM sqlite_master WHERE name = 'outcomes'").get());
@@ -75,11 +75,11 @@ test('a v1 store file is upgraded to the current version in place, data intact; 
   assert.equal(getProposal(again, 'aaaaaaaaaaaaaaaa')?.issue_ref, 'SHOP-1', 'an upgraded file reopens unchanged');
   again.close();
 
-  const v9 = join(dir, 'v9.db');
-  const r9 = new DatabaseSync(v9);
-  r9.exec('PRAGMA user_version = 9');
-  r9.close();
-  assert.throws(() => openStore(v9), (e) => e instanceof DowserError && e.code === 3 && /user_version 9/.test(e.message));
+  const v99 = join(dir, 'v99.db');
+  const r99 = new DatabaseSync(v99);
+  r99.exec('PRAGMA user_version = 99');
+  r99.close();
+  assert.throws(() => openStore(v99), (e) => e instanceof DowserError && e.code === 3 && /user_version 99/.test(e.message));
 });
 
 test('propose: created, duplicate, evidence-grew, invalid', () => {
