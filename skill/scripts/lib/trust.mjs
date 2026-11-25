@@ -25,6 +25,7 @@
 import { MACHINE_DECIDER, sliceKey } from './model.mjs';
 import { DECIDED, placeholderSql } from './predict.mjs';
 import { clean, now, tx } from './store-core.mjs';
+import { notHeldSql } from './rulebook.mjs';
 
 /** @import { Db, Row } from './store-core.mjs' */
 
@@ -226,7 +227,9 @@ export function pretriageRun(db, runId) {
   syncTrust(db);
   return tx(db, () => {
     const rows = /** @type {Row[]} */ (db.prepare(
-      "SELECT fp, title, lens, category, effort_json, band, predicted_verdict, pretriaged_by FROM proposals WHERE last_run_id = ? AND status = 'verified' ORDER BY lens, score DESC, fp",
+      // a held card (a team rule's no) is neither pre-triaged nor the person's to pre-triage: the sheet lists it apart
+      `SELECT p.fp, p.title, p.lens, p.category, p.effort_json, p.band, p.predicted_verdict, p.pretriaged_by FROM proposals p
+       WHERE p.last_run_id = ? AND p.status = 'verified' AND ${notHeldSql('p')} ORDER BY p.lens, p.score DESC, p.fp`,
     ).all(runId));
     const mark = db.prepare("UPDATE proposals SET pretriaged_by = ? WHERE fp = ? AND status = 'verified' AND pretriaged_by IS NULL");
     // a mark from an earlier run (the card resurfaced, or this run is pre-triaged again) holds only while the gate

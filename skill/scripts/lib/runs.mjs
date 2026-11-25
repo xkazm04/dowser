@@ -2,6 +2,7 @@
 // The Dowser store's runs: runStart (which wakes due snoozes), checkLenses, runFinish, and the status summary
 // (truncationNote, statusSummary) and where a run stands (runProgress, openRuns). Imports store-core.mjs and
 // proposals.mjs.
+import { EXCLUDE_PREFIX, notHeldSql, ruleMatch } from './rulebook.mjs';
 import { DowserError, LENSES, LENS_STATES, RUN_MODES, isOneOf } from './model.mjs';
 import { clean, getRun, lastDoneRun, localDate, newRunId, now, sql, tx } from './store-core.mjs';
 import { checkedEvidenceOf, wakeSnoozed } from './proposals.mjs';
@@ -97,6 +98,30 @@ export function checkLenses(lenses) {
 }
 
 /**
+ * Per lens, the cards a team rule held back at propose in run `runId`: `{lens, held: {n, by: [{id, n, about}]}}`.
+ * @param {Db} db
+ * @param {string} runId
+ * @returns {{lens: string, held: {n: number, by: {id: string, n: number, about: string}[]}}[]}
+ */
+function heldOf(db, runId) {
+  const rows = /** @type {Row[]} */ (db.prepare(
+    `SELECT p.lens, p.held_by, COUNT(*) AS n, r.match_json, r.cluster_json FROM proposals p LEFT JOIN rules r ON r.id = p.held_by
+     WHERE p.last_run_id = ? AND p.held_by IS NOT NULL GROUP BY p.lens, p.held_by ORDER BY p.lens, n DESC, p.held_by`,
+  ).all(runId));
+  /** @type {Map<string, {n: number, by: {id: string, n: number, about: string}[]}>} */
+  const out = new Map();
+  for (const r of rows) {
+    const id = String(r.held_by);
+    const about = id.startsWith(EXCLUDE_PREFIX) ? id.slice(EXCLUDE_PREFIX.length) : ruleMatch(r).join(' ');
+    const h = out.get(String(r.lens)) ?? { n: 0, by: [] };
+    out.set(String(r.lens), h);
+    h.n += Number(r.n);
+    h.by.push({ id, n: Number(r.n), about });
+  }
+  return [...out].map(([lens, held]) => ({ lens, held }));
+}
+
+/**
  * Finishes a running run (CAS running -> done|failed) with its per-lens record, and drops the cached ticket,
  * page and goal bodies of every run that is no longer running (refs, titles and urls stay).
  * @param {Db} db
@@ -114,6 +139,12 @@ export function runFinish(db, { runId, lenses, status = 'done' }) {
     r.ranked = a.ranked;
     r.reserve = a.reserve;
     if (a.reserve_titles) r.reserve_titles = a.reserve_titles;
+  }
+  // what the team's rules held back in this run, per lens: the first measure of obedience ("held back by your rules:
+  // 3 (rule-ab12: telemetry)"); `about` is the rule's predicate tokens, or the direction exclude line
+  for (const h of heldOf(db, runId)) {
+    const r = /** @type {Row} */ (rec[h.lens] ??= { state: 'ran' });
+    r.held = h.held;
   }
   return tx(db, () => {
     const r = db.prepare("UPDATE runs SET status = ?, finished_at = ?, lenses_json = ? WHERE id = ? AND status = 'running' RETURNING id")
@@ -210,7 +241,7 @@ function pushPending(db) {
   const state = db.prepare('SELECT value FROM sync_state WHERE key = ?');
   const pushedT = db.prepare("SELECT evidence_seq FROM transitions WHERE fp = ? AND to_status = 'pushed' ORDER BY id DESC LIMIT 1");
   let n = 0;
-  for (const r of /** @type {Row[]} */ (db.prepare("SELECT fp, status FROM proposals WHERE status IN ('verified', 'pushed')").all())) {
+  for (const r of /** @type {Row[]} */ (db.prepare(`SELECT p.fp, p.status FROM proposals p WHERE p.status IN ('verified', 'pushed') AND ${notHeldSql('p')}`).all())) {
     const fp = String(r.fp);
     if (r.status === 'pushed') {
       const s = /** @type {Row | undefined} */ (state.get(`push_seq:${fp}`));

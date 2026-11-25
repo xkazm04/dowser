@@ -231,8 +231,9 @@ export const COMMANDS = {
 
   propose: {
     flags: { run: RUN_FLAG, file: { arg: '<jsonl>', required: true }, kinds: KINDS_FLAG },
-    help: 'JSONL out, one line per input line: {line, result, fp?, ...} where result is created | evidence-grew | suppressed | ' +
-      'duplicate | invalid:<why>; a line without predicted_verdict adds warning: no-predicted-verdict; a category the lens may ' +
+    help: 'JSONL out, one line per input line: {line, result, fp?, ...} where result is created | held | evidence-grew | suppressed | ' +
+      'duplicate | invalid:<why> (held: a new card an accepted rule or the team direction exclude matches, with held_by; ' +
+      'stored, never pushed, listed on the sheet; a security-cra card is only flagged: created with flagged_by); a line without predicted_verdict adds warning: no-predicted-verdict; a category the lens may ' +
       'not set (product lens -> technical) is stored as the lens default and adds clamped: {category: {asked, stored}}; then one ' +
       '{summary} line (unpredicted: n, clamped: n when any). A kind is checked against the lens pack\'s frontmatter kinds; ' +
       '--kinds narrows to the lenses and kinds named (each one of its pack\'s kinds)',
@@ -251,6 +252,7 @@ export const COMMANDS = {
       const lines = [];
       /** @type {Record<string, number>} */
       const counts = { lines: 0, created: 0, 'evidence-grew': 0, suppressed: 0, duplicate: 0, invalid: 0 };
+      let held = 0;
       let unpredicted = 0;
       let clamped = 0;
       text.split(/\r?\n/).forEach((raw, i) => {
@@ -264,12 +266,13 @@ export const COMMANDS = {
           return;
         }
         const r = store.propose(db, runId, obj, { kinds, versions });
-        counts[r.result.startsWith('invalid:') ? 'invalid' : r.result]++;
+        if (r.result === 'held') held++;
+        else counts[r.result.startsWith('invalid:') ? 'invalid' : r.result]++;
         if (r.warning === 'no-predicted-verdict') unpredicted++;
         if (r.clamped) clamped++;
         lines.push({ line: i + 1, ...r });
       });
-      lines.push({ summary: { ...counts, ...(unpredicted ? { unpredicted } : {}), ...(clamped ? { clamped } : {}) } });
+      lines.push({ summary: { ...counts, ...(held ? { held } : {}), ...(unpredicted ? { unpredicted } : {}), ...(clamped ? { clamped } : {}) } });
       return { code: counts.invalid > 0 ? 1 : 0, lines };
     },
   },
@@ -409,6 +412,17 @@ export const COMMANDS = {
       list: { flags: { lens: { arg: '<l>' } }, help: 'the rules and their states', run: (a, ctx) => ({ out: memory.listRules(ctx.open(), { lens: opt(a, 'lens') }) }) },
       accept: decideRule('accepted'),
       decline: decideRule('declined'),
+      retire: {
+        args: '<id>',
+        flags: { by: { arg: 'human:<name>', required: true }, note: { arg: '<t>' } },
+        help: 'retire an accepted rule (CAS accepted -> retired, a human only): it holds nothing and leaves context; `rules offer` lists ' +
+          'under retire the rules people overruled twice',
+        run(a, ctx) {
+          const id = a._[2];
+          if (!id) throw new DowserError('rules retire <id> --by human:<name>', 2);
+          return { out: memory.retireRule(ctx.open(), id, { by: req(a, 'by'), note: opt(a, 'note') }) };
+        },
+      },
     },
   },
 

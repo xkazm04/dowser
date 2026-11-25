@@ -308,4 +308,7 @@ export const MIGRATIONS = Object.freeze([
   // NULL = exclude, every rule before kinds was one) and the date a `later` rule stops holding on (YYYY-MM-DD).
   { name: 'v036_rules_kind', statement: 'ALTER TABLE rules ADD COLUMN kind VARCHAR(16)' },
   { name: 'v037_rules_until', statement: 'ALTER TABLE rules ADD COLUMN until_date VARCHAR(10)' },
+  // The predicate a rule holds cards with ({lens, tokens} JSON, from the skill's offer), so a store hydrated from the
+  // inbox binds the rule too. NULL = none sent (the rule binds through the lens prompt only).
+  { name: 'v038_rules_match', statement: 'ALTER TABLE rules ADD COLUMN match_json TEXT' },
 ]);

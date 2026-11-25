@@ -24,6 +24,7 @@
 //   pending_verdict:<fp>@<decided_at>  {verdict, why} - a pulled verdict the store could not apply yet: the pull will
 //                              not repeat it, so it is kept and retried on each ingest until it lands (or a newer one does)
 //   refused:<run_id>           [fp, ...] - the cards Forge refused in this run, which its outbox does not send again
+import { notHeldSql } from './rulebook.mjs';
 import { readFileSync } from 'node:fs';
 import { ARTIFACT_LIMITS, DowserError, FIELD_LIMITS, MoveRefused, QUOTED_TYPES, REASONS, TITLE_MAX, isOneOf } from './model.mjs';
 import { quoteSha } from './fingerprint.mjs';
@@ -161,7 +162,8 @@ export function outbox(db, { projectKey, runId, repoUrl, limit = PUSH_MAX, quote
     // a card Forge refused in this run stays out of this run's pages, so a push pass ends; a later run sends it again
     db.prepare("DELETE FROM sync_state WHERE key LIKE 'refused:%' AND key <> ?").run(`refused:${runId}`);
     const refused = new Set(refusedIn(db, runId));
-    const rows = /** @type {Row[]} */ (db.prepare("SELECT fp, status FROM proposals WHERE status IN ('verified', 'pushed') ORDER BY lens, fp").all());
+    // a card a team rule holds (held_by) is never sent; a person's keep on the sheet (an overrule) releases it
+    const rows = /** @type {Row[]} */ (db.prepare(`SELECT p.fp, p.status FROM proposals p WHERE p.status IN ('verified', 'pushed') AND ${notHeldSql('p')} ORDER BY p.lens, p.fp`).all());
     for (const r of rows) {
       const fp = String(r.fp);
       if (refused.has(fp)) continue;

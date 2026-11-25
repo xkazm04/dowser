@@ -127,7 +127,8 @@ test('setup: three same-reason rejections offer a rule; `reflect export` is read
   assert.equal(ex.out.project_key, projectKey);
   const sent = JSON.parse(ex.out.rules_json);
   assert.equal(sent.length, 1);
-  assert.deepEqual(Object.keys(sent[0]).sort(), ['id', 'kind', 'lens', 'offered_at', 'text', 'titles']);
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['id', 'kind', 'lens', 'match', 'offered_at', 'text', 'titles']);
+  assert.deepEqual(sent[0].match, { lens: 'opportunity', tokens: ['onboarding'] });
   assert.equal(sent[0].kind, 'exclude');
   assert.equal(sent[0].id, offer.id);
   assert.equal(sent[0].lens, 'opportunity');

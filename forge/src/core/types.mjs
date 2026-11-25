@@ -18,7 +18,7 @@ export const VIAS = /** @type {const} */ (['inbox', 'panel', 'rovo', 'mcp']);
 /** Inbox ref format: `DW-<n>`, unique per installation. */
 export const REF_RE = /^DW-[1-9][0-9]*$/;
 /** Rule states as the skill keeps them (`offered` until a person decides). */
-export const RULE_STATES = /** @type {const} */ (['offered', 'accepted', 'declined']);
+export const RULE_STATES = /** @type {const} */ (['offered', 'accepted', 'declined', 'retired']);
 /** A rule's kind (the skill's memory.mjs RULE_KINDS): exclude (do not propose), later (hold until a date, then it
  * expires on its own), focus (look for more). An absent kind is an exclude (every rule before kinds was one). */
 export const RULE_KINDS = /** @type {const} */ (['exclude', 'later', 'focus']);
@@ -103,7 +103,8 @@ export const RECORD_MAX = 50;
  * @typedef {typeof RULE_STATES[number]} RuleState
  * @typedef {typeof OUTCOME_RATINGS[number]} OutcomeRating
  * @typedef {typeof RULE_KINDS[number]} RuleKind
- * @typedef {{id: string, lens: string, kind?: RuleKind, text: string, titles?: string[], until?: string, offered_at: string}} RuleOffer
+ * @typedef {{lens: string, tokens: string[]}} RuleMatch  the cards a rule holds: every token among a card's topic tokens
+ * @typedef {{id: string, lens: string, kind?: RuleKind, text: string, titles?: string[], until?: string, match?: RuleMatch, offered_at: string}} RuleOffer
  *   `titles` at most 10; `until` (YYYY-MM-DD) only on a `later` rule
  * @typedef {{project_key: string, rules_json?: string, trust_json?: string}} ReflectInput  rules_json = JSON array of RuleOffer, at most RULES_MAX;
  *   trust_json = a Trust object (the skill store's per-slice trust), stored whole for the Learning tab
@@ -112,7 +113,7 @@ export const RECORD_MAX = 50;
  * @typedef {{by_name?: string, verb: string, ref?: string, title?: string}} TrustReversal  a reversal's reason, resolved for reading (reflect.data only)
  * @typedef {{slice: string, from: number, to: number, reason: string, agreement?: number, n: number, item_id?: string, at: string, reversal?: TrustReversal}} TrustEvent
  * @typedef {{slices: TrustSlice[], events: TrustEvent[]}} Trust
- * @typedef {{id: string, lens: string, kind?: RuleKind, state: 'accepted' | 'declined', text: string, until?: string, decided_by: string, decided_at: string}} RuleDecision
+ * @typedef {{id: string, lens: string, kind?: RuleKind, state: 'accepted' | 'declined' | 'retired', text: string, until?: string, match?: RuleMatch, decided_by: string, decided_at: string}} RuleDecision
  * @typedef {{ref: string, fp: string, rating: OutcomeRating, note?: string, issue_ref: string, decided_by: string, recorded_at: string}} Outcome
  * @typedef {{rules: RuleDecision[], outcomes: Outcome[], outcomes_more?: true}} ReflectOutput  outcomes: newest OUTCOMES_MAX, or with outcomes_since the oldest OUTCOMES_MAX at or after it (outcomes_more when more follow)
  *
@@ -225,7 +226,7 @@ export const RECORD_MAX = 50;
  *   'byline.forPage': [{page_id: string}, {count: number, cards: Card[], page_edited_at?: string}],
  *   'byline.draftFix': [{page_id: string, ref: string}, {comment: {page_id: string, id: string, ref: string}}],
  *   'reflect.data': [{project_key: string}, ReflectData],
- *   'rule.decide': [{project_key: string, id: string, state: 'accepted' | 'declined', text?: string}, {rule: RuleRow}],
+ *   'rule.decide': [{project_key: string, id: string, state: 'accepted' | 'declined' | 'retired', text?: string}, {rule: RuleRow}],
  *   'outcome.record': [{ref: string, rating: OutcomeRating, note?: string}, {outcome: Outcome & {title: string, decided_by_name?: string}, candidates: OutcomeCandidate[]}],
  *   'direction.get': [{project_key: string}, DirectionOutput],
  *   'direction.set': [{project_key: string, lens: string} & LensDirection, {lens: string, direction?: LensDirection}],

@@ -12,6 +12,7 @@
 import { DECIDER_RE, DowserError, isOneOf } from './model.mjs';
 import { clean, now, tx } from './store.mjs';
 import { trustReport } from './trust.mjs';
+import { ruleMatch } from './rulebook.mjs';
 
 /** @typedef {import('./store.mjs').Db} Db @typedef {import('./store.mjs').Row} Row */
 
@@ -65,7 +66,10 @@ export function exportOffers(db, projectKey) {
       return p ? String(p.title) : undefined;
     }).filter((t) => t !== undefined);
     // kind (exclude | later | focus) and a later rule's until ride along, additive to forge-mcp-2 (absent kind = exclude)
-    return clean({ id: r.id, lens: r.lens, kind: r.kind, text: r.text, titles: titles.length ? titles : undefined, until: r.until, offered_at: r.offered_at });
+    // match ({lens, tokens}) is the predicate the rule holds cards with, so a store hydrated from Forge binds it too
+    const tokens = ruleMatch(r);
+    return clean({ id: r.id, lens: r.lens, kind: r.kind, text: r.text, titles: titles.length ? titles : undefined, until: r.until,
+      match: tokens.length ? { lens: r.lens, tokens } : undefined, offered_at: r.offered_at });
   });
   const trust = trustReport(db, { sync: false, maxEvents: TRUST_EVENTS_MAX, cards: false });
   const newest = /** @type {Row} */ (db.prepare('SELECT MAX(recorded_at) AS at FROM outcomes').get()).at;
@@ -94,7 +98,7 @@ export function exportOffers(db, projectKey) {
 function applyDecision(db, raw) {
   if (!isObj(raw) || !str(raw.id)) return { outcome: 'invalid', why: 'a rule decision needs id' };
   const id = String(raw.id);
-  if (raw.state !== 'accepted' && raw.state !== 'declined') return { outcome: 'invalid', id, why: 'state must be accepted|declined' };
+  if (raw.state !== 'accepted' && raw.state !== 'declined' && raw.state !== 'retired') return { outcome: 'invalid', id, why: 'state must be accepted|declined|retired' };
   const by = decider(raw.decided_by);
   if (!by) return { outcome: 'invalid', id, why: 'decided_by is required (<kind>:<name>)' };
   if (raw.text !== undefined && !str(raw.text)) return { outcome: 'invalid', id, why: 'text is empty (omit it when absent)' };
@@ -103,6 +107,15 @@ function applyDecision(db, raw) {
   return tx(db, () => {
     const cur = /** @type {Row | undefined} */ (db.prepare('SELECT * FROM rules WHERE id = ?').get(id));
     if (!cur) return { outcome: 'skipped', id, why: 'no local rule with this id' };
+    // a person retired it in Forge: CAS accepted -> retired, logged like a local retirement (an offered or decided
+    // rule is never jumped there)
+    if (to === 'retired') {
+      if (cur.state !== 'accepted') return { outcome: 'skipped', id, why: `rule is ${cur.state}, not accepted` };
+      const row = db.prepare("UPDATE rules SET state = 'retired' WHERE id = ? AND state = 'accepted' RETURNING id").get(id);
+      if (!row) return { outcome: 'skipped', id, why: 'changed under us' };
+      db.prepare("INSERT OR IGNORE INTO rule_events (rule_id, kind, fp, by, at) VALUES (?, 'retired', '', ?, ?)").run(id, by, str(raw.decided_at) ? String(raw.decided_at) : now());
+      return { outcome: 'applied', id };
+    }
     if (cur.state !== 'offered') return { outcome: 'skipped', id, why: `rule is ${cur.state}, not offered` };
     const cluster = cur.cluster_json ? JSON.parse(cur.cluster_json) : {};
     cluster.decided_by = by;

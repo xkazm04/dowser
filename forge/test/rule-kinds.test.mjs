@@ -56,3 +56,25 @@ test('rule kinds: a bad kind, or an until on a non-later rule, is refused whole'
   await refused({ kind: 'later', until: 'soon' }, /until must be a date/);
   assert.equal(d.db.raw.prepare('SELECT COUNT(*) AS n FROM rules').get()?.n, 0, 'nothing stored');
 });
+
+test('rule.decide retires an accepted rule (one-statement CAS); the seam returns it retired with its match predicate', async () => {
+  const d = makeDeps();
+  await tool(d, 'dowser_proposals_push', pushArgs([record()]));
+  const offer = { id: 'rule-t', lens: 'opportunity', kind: 'exclude', text: 'Do not propose opportunity items about telemetry', match: { lens: 'opportunity', tokens: ['telemetry'] }, offered_at: '2026-10-27T09:00:00.000Z' };
+  await tool(d, 'dowser_reflect_sync', { project_key: PK, rules_json: JSON.stringify([offer]) });
+  const early = await res(d, 'rule.decide', { project_key: PK, id: 'rule-t', state: 'retired' });
+  assert.equal(early.error, 'bad-input', 'an offered rule is not retired');
+  assert.match(early.message, /is offered, not accepted/);
+  await res(d, 'rule.decide', { project_key: PK, id: 'rule-t', state: 'accepted' });
+  const out = await res(d, 'rule.decide', { project_key: PK, id: 'rule-t', state: 'retired' });
+  assert.equal(out.rule.state, 'retired');
+  const again = await res(d, 'rule.decide', { project_key: PK, id: 'rule-t', state: 'retired' });
+  assert.match(again.message, /is retired, not accepted/);
+  const back = await tool(d, 'dowser_reflect_sync', { project_key: PK, rules_json: '[]' });
+  assert.deepEqual(back.rules.map((/** @type {any} */ r) => [r.id, r.state, r.match]), [['rule-t', 'retired', offer.match]]);
+  const pulled = await tool(d, 'dowser_memory_pull', { project_key: PK, after: '0' });
+  assert.deepEqual(pulled.rules.map((/** @type {any} */ r) => [r.id, r.state, r.match]), [['rule-t', 'retired', offer.match]]);
+  assert.equal((await res(d, 'direction.get', { project_key: PK })).learned, undefined, 'a retired rule is not learned direction');
+  const bad = await tool(d, 'dowser_reflect_sync', { project_key: PK, rules_json: JSON.stringify([{ ...offer, id: 'rule-u', match: { lens: 'doc-drift', tokens: ['x'] } }]) });
+  assert.equal(bad.error, 'bad-input', "a match must name the rule's own lens");
+});

@@ -21,6 +21,14 @@ export function topicTokens(topic) {
   return [...new Set(String(topic).split('-').filter((t) => t.length >= 3 && !STOP.has(t)))];
 }
 
+/**
+ * Topic tokens that name a document type or Dowser's own vocabulary, not a topic: two cards sharing only these are
+ * not near each other (doc-drift topics all end in `-docs`), and no rule forms or holds on them.
+ */
+export const GENERIC_TOKENS = new Set(['docs', 'doc', 'md', 'mjs', 'js', 'ts', 'json', 'yml', 'yaml', 'readme', 'file', 'files', 'code', 'page', 'pages', 'lens', 'lenses', 'skill']);
+/** A topic's tokens that can carry a rule: topicTokens without GENERIC_TOKENS. @param {string} topic */
+export const ruleTokens = (topic) => topicTokens(topic).filter((t) => !GENERIC_TOKENS.has(t));
+
 /** Statuses that are a person's decision, and the verdict each one is. */
 export const DECIDED = Object.freeze({ accepted: 'accept', rejected: 'reject', snoozed: 'defer' });
 /** What `predicted_why` said when memory held no decision on similar work (stores before C1 wrote it as a `defer`). */

@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { DECIDER_RE, DELEGATE_KIND, DowserError, LENSES, STATUSES, isOneOf } from './model.mjs';
 import { dowserHome, isInside } from './paths.mjs';
 import { outcomeCounts, outcomeNotes, outcomesOf } from './reflect.mjs';
-import { topicTokens } from './predict.mjs';
+import { GENERIC_TOKENS, topicTokens } from './predict.mjs';
 import { directionFor } from './direction.mjs';
 import { clean, evidenceOf, getProposal, getRun, localDate, now, sql, transitionsOf, tx } from './store.mjs';
 
@@ -317,11 +317,8 @@ export function similar(db, fp) {
   return { fp, lens: self.lens, title: self.title, topic: self.topic, similar: hits };
 }
 
-/**
- * Topic tokens that name a document type or Dowser's own vocabulary, not a topic: two cards sharing only these are
- * not near each other (doc-drift topics all end in `-docs`).
- */
-export const GENERIC_TOKENS = new Set(['docs', 'doc', 'md', 'mjs', 'js', 'ts', 'json', 'yml', 'yaml', 'readme', 'file', 'files', 'code', 'page', 'pages', 'lens', 'lenses', 'skill']);
+/** GENERIC_TOKENS lives in predict.mjs (propose's rule hold uses it too); re-exported here. */
+export { GENERIC_TOKENS } from './predict.mjs';
 /** @param {string} a a normalized anchor */
 const isSymbolAnchor = (a) => a.includes('#');
 
@@ -397,8 +394,48 @@ export const ruleId = (lens, reason, token, kind = 'exclude') =>
  * @returns {Row}
  */
 function ruleOut(r) {
-  const { cluster_json, ...rest } = r;
-  return /** @type {Row} */ (clean({ ...rest, cluster: cluster_json ? JSON.parse(cluster_json) : undefined }));
+  const { cluster_json, match_json, ...rest } = r;
+  return /** @type {Row} */ (clean({ ...rest, cluster: cluster_json ? JSON.parse(cluster_json) : undefined, match: match_json ? JSON.parse(match_json) : undefined }));
+}
+
+/** Overrules (distinct cards a person kept although the rule held them) that list an accepted rule for retirement. */
+export const RETIRE_OVERRULES = 2;
+
+/**
+ * The accepted rules people keep overruling: at least RETIRE_OVERRULES distinct cards kept over the rule's hold.
+ * Listed only; a person retires a rule (`retireRule`), Dowser never does. `[{id, lens, kind, text, overrules, fps}]`.
+ * @param {Db} db
+ * @returns {Row[]}
+ */
+export function retireCandidates(db) {
+  return /** @type {Row[]} */ (db.prepare(
+    `SELECT r.id, r.lens, r.kind, r.text, COUNT(DISTINCT e.fp) AS n, json_group_array(DISTINCT e.fp) AS fps FROM rules r
+     JOIN rule_events e ON e.rule_id = r.id AND e.kind = 'overrule' WHERE r.state = 'accepted'
+     GROUP BY r.id HAVING COUNT(DISTINCT e.fp) >= ? ORDER BY r.decided_at, r.id`,
+  ).all(RETIRE_OVERRULES)).map((r) => ({ id: String(r.id), lens: String(r.lens), kind: String(r.kind), text: String(r.text), overrules: Number(r.n),
+    fps: /** @type {string[]} */ (JSON.parse(String(r.fps))).sort() }));
+}
+
+/**
+ * Retires an accepted rule: a compare-and-set accepted -> retired, by a human only (an agent or the store never
+ * retires a team's rule), with one append-only `retired` rule_events row. A retired rule holds nothing and leaves
+ * `context`.
+ * @param {Db} db
+ * @param {string} id
+ * @param {{by: string, note?: string}} o
+ * @returns {Row}
+ */
+export function retireRule(db, id, { by, note }) {
+  if (!by || !DECIDER_RE.test(by)) throw new DowserError(`--by names the decider as <kind>:<name> (got ${JSON.stringify(by)})`, 2);
+  if (!by.startsWith('human:')) throw new DowserError(`a rule is retired by a human (--by human:<name>), got ${by}`, 2, { error: 'refused', id, by });
+  return tx(db, () => {
+    const cur = /** @type {Row | undefined} */ (db.prepare('SELECT state FROM rules WHERE id = ?').get(id));
+    if (!cur) throw new DowserError(`rule ${id} does not exist`, 2, { error: 'refused', id, current: 'not-found', to: 'retired' });
+    const row = /** @type {Row | undefined} */ (db.prepare("UPDATE rules SET state = 'retired' WHERE id = ? AND state = 'accepted' RETURNING *").get(id));
+    if (!row) throw new DowserError(`rule ${id} is ${cur.state}, not accepted`, 2, { error: 'refused', id, current: cur.state, to: 'retired' });
+    db.prepare("INSERT OR IGNORE INTO rule_events (rule_id, kind, fp, by, at, note) VALUES (?, 'retired', '', ?, ?, ?)").run(id, by, now(), sql(note?.trim() || undefined));
+    return ruleOut(row);
+  });
 }
 
 /**
@@ -471,10 +508,11 @@ function groupsOf(items, keyOf, min) {
  * existing rule's cluster, adds no offer of its own. The id is deterministic per (kind, lens, reason, token)
  * (`ruleId`): a cluster whose id exists (offered, accepted or declined) is never offered again. At most
  * OFFERS_PER_RUN new offers per call, excludes first, then later, then focus; the rest come on the next run.
- * Returns the offers inserted now, and the earlier ones still unanswered under `earlier`.
+ * Returns the offers inserted now, the earlier ones still unanswered under `earlier`, and under `retire` the
+ * accepted rules people keep overruling (retireCandidates: a person decides, `rules retire`).
  * @param {Db} db
  * @param {{today?: string}} [o]  today `YYYY-MM-DD` (default: the local date)
- * @returns {{offers: Row[], earlier?: Row[]}}
+ * @returns {{offers: Row[], earlier?: Row[], retire?: Row[]}}
  */
 export function offerRules(db, { today = localDate() } = {}) {
   return tx(db, () => {
@@ -512,7 +550,7 @@ export function offerRules(db, { today = localDate() } = {}) {
       consider({ kind: 'focus', lens: g.lens, reason: 'accepted', tokens: g.tokens, fps: g.items.map((i) => i.fp), titles: g.items.map((i) => i.title), days });
     }
 
-    const ins = db.prepare("INSERT INTO rules (id, lens, text, cluster_json, state, offered_at, kind, until) VALUES (?, ?, ?, ?, 'offered', ?, ?, ?)");
+    const ins = db.prepare("INSERT INTO rules (id, lens, text, cluster_json, state, offered_at, kind, until, match_json) VALUES (?, ?, ?, ?, 'offered', ?, ?, ?, ?)");
     /** @type {Row[]} */
     const offers = [];
     const at = now();
@@ -526,8 +564,10 @@ export function offerRules(db, { today = localDate() } = {}) {
           : `Look for more ${d.lens} work like ${[token, ...also].join(' ')} (accepted ${n}x over ${d.days} days)`;
       const cluster = clean({ kind: d.kind === 'exclude' ? undefined : d.kind, reason: d.reason, token, also_tokens: also.length ? also : undefined, fps: d.fps,
         until: d.until, days: d.days });
-      ins.run(id, d.lens, text, JSON.stringify(cluster), at, d.kind, sql(d.until));
-      offers.push(/** @type {Row} */ (clean({ id, lens: d.lens, kind: d.kind, state: 'offered', text, cluster, until: d.until, titles: d.titles, offered_at: at })));
+      // the predicate an accepted exclude or later rule holds cards with (rulebook.mjs, model.mjs heldBy): what the cluster shares
+      const match = { lens: d.lens, tokens: [token, ...also] };
+      ins.run(id, d.lens, text, JSON.stringify(cluster), at, d.kind, sql(d.until), JSON.stringify(match));
+      offers.push(/** @type {Row} */ (clean({ id, lens: d.lens, kind: d.kind, state: 'offered', text, cluster, match, until: d.until, titles: d.titles, offered_at: at })));
     }
     // Offers a runner left unanswered on an earlier run are still `offered`: they come back, marked `earlier`,
     // after the new ones (the campaign's offers were shown once and then never again). Declined and accepted
@@ -548,7 +588,8 @@ export function offerRules(db, { today = localDate() } = {}) {
         return /** @type {Row} */ (clean({ id: r.id, lens: r.lens, kind: r.kind, state: 'offered', earlier: true, text: r.text, cluster, until: r.until,
           titles: t.length ? t : undefined, offered_at: r.offered_at }));
       });
-    return earlier.length ? { offers, earlier } : { offers };
+    const retire = retireCandidates(db);
+    return /** @type {{offers: Row[], earlier?: Row[], retire?: Row[]}} */ (clean({ offers, earlier: earlier.length ? earlier : undefined, retire: retire.length ? retire : undefined }));
   });
 }
 

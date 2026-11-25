@@ -290,8 +290,11 @@ For each lens, print one progress line (`<lens>: gathering (tickets 42, code)`),
    reserve, so nothing you verified is lost and nothing is cut by hand.
 8. **Propose.** Run
    `propose --run <run_id> --file <work>/<lens>.jsonl`; it checks each `kind` against the pack's
-   frontmatter `kinds` itself. Each output line is `created`, `evidence-grew`,
-   `suppressed`, `duplicate` or `invalid:<why>`. Exit 1 means some lines were invalid: fix those
+   frontmatter `kinds` itself. Each output line is `created`, `held`, `evidence-grew`,
+   `suppressed`, `duplicate` or `invalid:<why>`. `held` means an accepted rule or the team's
+   direction exclude matches the new card (`held_by` names it): the store keeps it, never pushes
+   it, and lists it on the sheet. A security-cra card is never held, only flagged (`created` with
+   `flagged_by`): say which rule it touches when you show it. Exit 1 means some lines were invalid: fix those
    lines once and re-propose only them. A line that is still invalid is reported, not dropped
    silently.
    When one card is a prerequisite of another (this run's or an earlier one), record it:
@@ -377,6 +380,11 @@ Load `references/triage.md` (statuses, moves, reason codes, budget, trust) and
    most 4 cards, rendered for the mode and `verbosity` (`references/cards.md` "Rendering"). The
    runner can keep or reject from the overview directly, or open any card by its number. List
    the reserve after it as one line of titles; any of them opens by its number like the rest.
+   When the sheet has `held` rows (cards your rules held back), list them in one line after the
+   reserve: "Held back by your rules: 9 Telemetry banner (rule-ab12), 10 ...". A `keep` the runner
+   names on a held row is an **overrule**: it is recorded, and the card is pushed. `rest keep` never
+   overrules. When `rules offer` lists a rule under `retire` (people overruled it twice), ask once
+   whether to retire it: `rules retire <id> --by human:<name>`. Only the runner retires a rule.
 2. For each card, ask the runner, with the multiple-choice tool if your harness has one, else
    a numbered list:
    - **Keep**: no move. It stays `verified` and is pushed when connected.
@@ -467,7 +475,8 @@ Jira issue appears only when a person accepts the item there.
    - the run's mode and scope (`full`, `full re-anchor`, `incremental since <date>`, or
      `focused on <goal/area> - partial`);
    - per lens: state, verified count, its MVP (title and score), and "top N of M" with the
-     reserve titles when cards went to reserve (from `run finish`'s `reserve_titles`);
+     reserve titles when cards went to reserve (from `run finish`'s `reserve_titles`), and what
+     the team's rules held back (`held`): "held back by your rules: 3 (rule-ab12: telemetry)";
    - the machine pre-triage, when `pretriage` marked cards, and any trust change
      (`trust_events` printed by `ingest-verdicts` or `move`): the slice, the level it moved to
      and the reason (guided: "Summary wording");

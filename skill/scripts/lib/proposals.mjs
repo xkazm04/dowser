@@ -4,11 +4,12 @@
 // snooze date helpers (untilProblem, wakeSnoozed, withSnoozeUntil). Imports store-core.mjs, never runs.mjs.
 import {
   DECIDER_RE, DowserError, MoveRefused, STATUSES,
-  canMove, deciderAllowed, decisionProblem, isOneOf, resurfaces, validateCandidate,
+  canMove, deciderAllowed, decisionProblem, heldBy, isOneOf, resurfaces, validateCandidate,
 } from './model.mjs';
+import { predicatesFor } from './rulebook.mjs';
 import { evidenceKey, fingerprint, normalizeAnchor, normalizeTopic } from './fingerprint.mjs';
 import { SYSTEM_DECIDER, clean, localDate, now, requireRunning, sql, tx } from './store-core.mjs';
-import { closestPrecedent, predictionOf, scoreOf } from './predict.mjs';
+import { closestPrecedent, predictionOf, ruleTokens, scoreOf } from './predict.mjs';
 
 /** @import { Db, Row, EvidenceSnapshot, ProposeResult } from './store-core.mjs' */
 
@@ -164,6 +165,9 @@ export { resurfaces } from './model.mjs';
  *  - a `category` the lens may not set (product -> technical, predict.mjs categoryOf) is stored as the lens default
  *    and reported as `clamped: {category: {asked, stored}}` on the result.
  * Card text is refreshed only while the item is a `candidate` (a verified/pushed card is what a person saw).
+ *  - a NEW card an accepted rule or the run's direction exclude matches (rulebook.mjs, model.mjs heldBy) is stored
+ *    with `held_by` and answers `held` with `held_by`: outbox never sends it, the sheet lists it in one line, and a
+ *    person's keep there is an overrule. A security-cra card is never held: it answers `created` with `flagged_by`.
  * @param {Db} db
  * @param {string} runId
  * @param {unknown} input
@@ -247,15 +251,19 @@ export function propose(db, runId, input, { kinds, versions }) {
         card.doc_impact_json, card.delivery_risk_json, card.provenance_json, card.artifacts_json, ...scored, at, fp);
 
     if (!existing) {
+      // a team's no binds here: an accepted rule or a direction exclude holds the new card back (security is only flagged)
+      const rule = heldBy({ lens: c.lens, tokens: ruleTokens(normalizeTopic(c.topic)) }, predicatesFor(db, { lens: c.lens, runId, today: localDate() }));
+      const held = rule !== undefined && c.lens !== 'security-cra' ? rule : undefined;
       db.prepare(`INSERT INTO proposals (fp, lens, kind, topic, anchors_json, title, rationale, body, effort_json, confidence,
-          confidence_why, doc_impact_json, delivery_risk_json, provenance_json, artifacts_json, ${SCORED.join(', ')}, status, first_run_id, last_run_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SCORED.map(() => '?').join(', ')}, 'candidate', ?, ?, ?, ?)`)
+          confidence_why, doc_impact_json, delivery_risk_json, provenance_json, artifacts_json, ${SCORED.join(', ')}, status, first_run_id, last_run_id, created_at, updated_at, held_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SCORED.map(() => '?').join(', ')}, 'candidate', ?, ?, ?, ?, ?)`)
         .run(fp, c.lens, c.kind, normalizeTopic(c.topic), JSON.stringify(anchors), card.title, card.rationale, card.body,
           card.effort_json, card.confidence, card.confidence_why, card.doc_impact_json, card.delivery_risk_json,
-          card.provenance_json, card.artifacts_json, ...scored, runId, runId, at, at);
+          card.provenance_json, card.artifacts_json, ...scored, runId, runId, at, at, sql(held));
       const added = addEvidence();
       appendTransition(db, { fp, from: undefined, to: 'candidate', by: SYSTEM_DECIDER, at, runId });
-      return /** @type {ProposeResult} */ (clean({ result: 'created', fp, added, status: 'candidate', note }));
+      if (held) return /** @type {ProposeResult} */ (clean({ result: 'held', fp, added, status: 'candidate', held_by: held, note }));
+      return /** @type {ProposeResult} */ (clean({ result: 'created', fp, added, status: 'candidate', flagged_by: rule, note }));
     }
 
     const status = String(existing.status);

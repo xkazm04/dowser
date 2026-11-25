@@ -127,8 +127,8 @@ export function hydrate(db, doc) {
     let rulesAdded = 0;
     for (const [i, r] of (Array.isArray(d.rules) ? /** @type {unknown[]} */ (d.rules) : []).entries()) {
       const rr = /** @type {Row} */ (obj(r) ? r : {});
-      if (!str(rr.id) || !str(rr.lens) || !str(rr.text) || !['accepted', 'declined'].includes(rr.state) || !str(rr.offered_at)) {
-        invalid.push({ kind: 'rule', index: i, why: 'a rule needs id, lens, text, offered_at and state accepted|declined' });
+      if (!str(rr.id) || !str(rr.lens) || !str(rr.text) || !['accepted', 'declined', 'retired'].includes(rr.state) || !str(rr.offered_at)) {
+        invalid.push({ kind: 'rule', index: i, why: 'a rule needs id, lens, text, offered_at and state accepted|declined|retired' });
         continue;
       }
       if (rr.kind !== undefined && !RULE_KINDS.includes(rr.kind)) {
@@ -140,9 +140,11 @@ export function hydrate(db, doc) {
         continue;
       }
       const cluster = clean({ decided_by: str(rr.decided_by) ? rr.decided_by : undefined, hydrated_from: 'dowser_memory_pull' });
-      const res = db.prepare('INSERT OR IGNORE INTO rules (id, lens, text, cluster_json, state, offered_at, decided_at, kind, until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      // the predicate the rule holds cards with (C3): kept when the inbox sent one, so this store binds it too
+      const tokens = obj(rr.match) && Array.isArray(rr.match.tokens) && rr.match.tokens.every(str) ? rr.match.tokens.map(String) : undefined;
+      const res = db.prepare('INSERT OR IGNORE INTO rules (id, lens, text, cluster_json, state, offered_at, decided_at, kind, until, match_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(rr.id, rr.lens, rr.text, JSON.stringify(cluster), rr.state, rr.offered_at, sql(str(rr.decided_at) ? rr.decided_at : undefined),
-          rr.kind ?? 'exclude', sql(rr.until));
+          rr.kind ?? 'exclude', sql(rr.until), tokens ? JSON.stringify({ lens: rr.lens, tokens }) : null);
       rulesAdded += Number(res.changes);
     }
     return {

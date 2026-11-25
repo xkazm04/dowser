@@ -161,8 +161,19 @@ rule drops out of both on its date.
   `dowser_reflect_sync`, `reflect ingest`). A person can accept (with edited wording) or decline it
   there. Whoever decides first wins; a rule that is no longer `offered` locally is never
   overwritten. A Forge decision is recorded as decided by `forge:<account>`.
-- Only accepted rules reach a lens's `context` pack. There they bind like the pack's own
-  rules. A declined cluster is never offered again.
+- Only accepted rules reach a lens's `context` pack. A declined cluster is never offered again.
+- **Accepted rules bind in the store.** Each `exclude` rule, and each `later` rule before its
+  date, carries a predicate `match {lens, tokens}` (what its cluster shares). The team's direction
+  `exclude` lines compile to the same predicate. A NEW card of that lens whose topic holds every
+  token answers `held` at `propose`, with `held_by` (a rule id, or `exclude:<line>`): it is stored,
+  never allocated or pushed, and listed on the sheet under `held`. `focus` rules never hold. A
+  security-cra card is never held, only flagged (`flagged_by`).
+- A named `keep` on a held row is an **overrule**: one append-only `rule_events` row, and the card
+  goes out with the next outbox. A rule overruled on two different cards is listed under `retire`
+  by `rules offer`. Only a person retires it: `rules retire <id> --by human:<name>` (a compare-and-
+  set accepted -> retired); a retirement in Forge reaches the store through `reflect ingest`. A
+  retired rule holds nothing and leaves `context`.
+- `run finish` counts what the rules held per lens (`held: {n, by: [{id, n, about}]}`).
 - When the runner asks which rules Dowser follows, run `rules list` (add `--lens <id>` for one
   lens): every rule with its state (`offered`, `accepted`, `declined`), its kind, its wording, the
   decisions it came from, and when it was offered and decided. Answer from that, not from

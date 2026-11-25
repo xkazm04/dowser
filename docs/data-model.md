@@ -17,14 +17,14 @@ with no origin gets `local-` plus the first 12 hex of sha256(realpath(repo root)
 Nothing is ever written inside the scanned repo. Paths are compared by real path, and a store path inside
 the repo is refused with exit 3.
 
-The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 9`
+The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 10`
 (`store-core.mjs` `USER_VERSION`; what each version added is under Migration). The DDL runs in one
 `BEGIN IMMEDIATE` transaction that re-reads the version.
 
 **Migration.** A new file is created at the current version. An existing file is upgraded in place, one step
-at a time (1 -> 2 -> ... -> 9), inside the same `BEGIN IMMEDIATE` transaction, after re-reading
+at a time (1 -> 2 -> ... -> 10), inside the same `BEGIN IMMEDIATE` transaction, after re-reading
 the version. Columns and tables are only ever added; no row is rewritten, and every added column starts NULL
-(absent) on existing rows (or takes its declared default). Any version other than 0 (new) through 9 is refused with exit 3 (a file from a newer
+(absent) on existing rows (or takes its declared default). Any version other than 0 (new) through 10 is refused with exit 3 (a file from a newer
 Dowser included). The steps:
 
 - 2 (forge-mcp-2): `proposals.issue_ref` and `proposals.issue_url` (`ALTER TABLE proposals ADD COLUMN ... TEXT`).
@@ -40,6 +40,10 @@ Dowser included). The steps:
 - 9: `rules.kind` (`exclude`, the default every older rule takes, `later` or `focus`) and `rules.until` (the date a
   `later` rule stops holding on). A column added to an existing table after v8 is written in the fresh DDL as one
   line that starts with its comma and names its version (`store-core.mjs` `ADDED_COLUMN_LINE`).
+- 10: `proposals.held_by` (the rule, or `exclude:<line>` of the team's direction, that held a new card at `propose`),
+  `rules.match_json` (`{lens, tokens}`, the cards a rule holds) and the append-only `rule_events` table (`rule_id`,
+  `kind` `overrule` | `retired`, `fp`, `by`, `at`, `note`; UNIQUE (`rule_id`, `fp`, `kind`)). `rules.state` gains
+  `retired` through the CHECK widening (`store-core.mjs` `RULE_STATES`), not through the step.
 
 Each step ends by setting `PRAGMA user_version` to its number.
 

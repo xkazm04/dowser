@@ -4,7 +4,10 @@
 // `move`. Data only; the wording the runner sees lives in SKILL.md and references/.
 //
 // Numbering: every card the run's verify allocated (band set, last_run_id = the run), in pretriage's for_person
-// order (lens, score desc, fp): ranked cards for the person first, then the reserve, then the machine pre-triaged.
+// order (lens, score desc, fp): ranked cards for the person first, then the reserve, then the machine pre-triaged,
+// then the cards a team rule held back at propose (`held`, lens then fp; never allocated). A `keep` on a held card
+// is an overrule: one append-only rule_events row, and the card goes out with the next outbox. `rest keep` never
+// overrules: only a keep the person names does.
 // It does not depend on a card's current status, so a sheet's numbers still name the same cards after moves.
 //
 // apply's guarantee: (1) every line is validated (row number, verb, and the move path's own input rules, via
@@ -13,7 +16,7 @@
 // rolls every move back; (3) a card whose status is no longer `verified` (decided elsewhere after the sheet was
 // read) is refused by the CAS and reported with its current status, and the other lines still apply (exit 1).
 import { DowserError, MoveRefused } from './model.mjs';
-import { clean, move, moveProblem, tx } from './store.mjs';
+import { clean, move, moveProblem, now, tx } from './store.mjs';
 import { similar } from './memory.mjs';
 import { syncTrust } from './trust.mjs';
 
@@ -32,10 +35,15 @@ function numbered(db, runId) {
   const all = /** @type {Row[]} */ (db.prepare(`SELECT fp, lens, title, score, effort_json, confidence, mvp, band, predicted_verdict,
       predicted_why, pretriaged_by, status FROM proposals WHERE last_run_id = ? AND band IS NOT NULL ORDER BY lens, score DESC, fp`).all(runId));
   const person = all.filter((r) => r.pretriaged_by !== MACHINE);
+  const held = /** @type {Row[]} */ (db.prepare(`SELECT p.fp, p.lens, p.title, p.score, p.effort_json, p.confidence, p.status, p.held_by,
+      EXISTS (SELECT 1 FROM rule_events re WHERE re.rule_id = p.held_by AND re.fp = p.fp AND re.kind = 'overrule') AS overruled
+    FROM proposals p WHERE p.last_run_id = ? AND p.held_by IS NOT NULL AND p.band IS NULL AND p.status NOT IN ('candidate', 'dropped')
+    ORDER BY p.lens, p.fp`).all(runId));
   const sections = {
     rows: person.filter((r) => r.band === 'ranked'),
     reserve: person.filter((r) => r.band !== 'ranked'),
     pretriaged: all.filter((r) => r.pretriaged_by === MACHINE),
+    held,
   };
   let n = 0;
   /** @type {Map<number, Row>} */
@@ -58,8 +66,9 @@ function lookalike(db, fp) {
 }
 
 /**
- * `triage sheet --run <id>` (read-only): `{run_id, rows, reserve, pretriaged}`, each row
- * `{n, fp, lens, mvp?, title, score?, size, confidence, predicted_verdict?, predicted_why?, status, lookalike?}`.
+ * `triage sheet --run <id>` (read-only): `{run_id, rows, reserve, pretriaged, held?}`, each row
+ * `{n, fp, lens, mvp?, title, score?, size, confidence, predicted_verdict?, predicted_why?, status, lookalike?}`; a held
+ * row is `{n, fp, lens, title, status, held_by, overruled?}` (`held` omitted when the rules held nothing).
  * @param {Db} db
  * @param {string} runId
  * @returns {Row}
@@ -72,7 +81,8 @@ export function triageSheet(db, runId) {
     size: JSON.parse(String(r.effort_json)).size, confidence: r.confidence, predicted_verdict: r.predicted_verdict ?? undefined,
     predicted_why: r.predicted_why ?? undefined, status: r.status, lookalike: lookalike(db, String(r.fp)),
   });
-  return { run_id: runId, rows: sections.rows.map(row), reserve: sections.reserve.map(row), pretriaged: sections.pretriaged.map(row) };
+  const held = sections.held.map(({ n, row: r }) => clean({ n, fp: r.fp, lens: r.lens, title: r.title, status: r.status, held_by: r.held_by, overruled: r.overruled ? true : undefined }));
+  return { run_id: runId, rows: sections.rows.map(row), reserve: sections.reserve.map(row), pretriaged: sections.pretriaged.map(row), ...(held.length ? { held } : {}) };
 }
 
 /**
@@ -156,6 +166,8 @@ export function applyDecisions(db, runId, { by, decisions, dryRun = false, today
   const seen = new Map();
   /** @type {{n: number, fp: string, to: string, reason?: string, note?: string, until?: string, into?: string}[]} */
   const moves = [];
+  /** @type {{n: number, fp: string, rule: string}[]} */
+  const overrules = [];
   const exists = db.prepare('SELECT 1 FROM proposals WHERE fp = ?');
   for (const d of parsed.decisions) {
     const bad = (/** @type {string} */ problem) => problems.push({ line: d.line, text: d.text, problem });
@@ -164,6 +176,8 @@ export function applyDecisions(db, runId, { by, decisions, dryRun = false, today
       if (!row) { bad(`no card numbered ${n} on this run's sheet (1-${byN.size})`); continue; }
       if (seen.has(n)) { bad(`card ${n} is decided twice (line ${seen.get(n)} and line ${d.line})`); continue; }
       seen.set(n, d.line);
+      // a named keep of a card a rule held is the person overruling the rule (rest keep is not: it names no card)
+      if (!d.to && row.held_by && !row.overruled) overrules.push({ n, fp: String(row.fp), rule: String(row.held_by) });
       if (!d.to) continue;
       const fp = String(row.fp);
       /** @type {string | undefined} */
@@ -192,13 +206,17 @@ export function applyDecisions(db, runId, { by, decisions, dryRun = false, today
     const current = (/** @type {string} */ fp) => String(/** @type {Row} */ (status.get(fp)).status);
     const wouldRefuse = moves.filter((m) => current(m.fp) !== 'verified').map((m) => ({ n: m.n, fp: m.fp, to: m.to, current: current(m.fp) }));
     const wouldApply = moves.filter((m) => current(m.fp) === 'verified');
-    return { code: wouldRefuse.length ? 1 : 0, out: { run_id: runId, by, dry_run: true, would_apply: wouldApply, would_refuse: wouldRefuse, kept } };
+    return { code: wouldRefuse.length ? 1 : 0, out: { run_id: runId, by, dry_run: true, would_apply: wouldApply, would_refuse: wouldRefuse, kept,
+      ...(overrules.length ? { would_overrule: overrules } : {}) } };
   }
   /** @type {Row[]} */
   const applied = [];
   /** @type {Row[]} */
   const refused = [];
   tx(db, () => {
+    const at = now();
+    const ins = db.prepare("INSERT OR IGNORE INTO rule_events (rule_id, kind, fp, by, at, note) VALUES (?, 'overrule', ?, ?, ?, ?)");
+    for (const o of overrules) ins.run(o.rule, o.fp, by, at, `kept on the sheet of ${runId}`);
     for (const m of moves) {
       try {
         const row = move(db, m.fp, m.to, { from: 'verified', by, reason: m.reason, note: m.note, into: m.into, until: m.until, runId, today });
@@ -210,5 +228,6 @@ export function applyDecisions(db, runId, { by, decisions, dryRun = false, today
     }
   });
   const events = syncTrust(db);
-  return { code: refused.length ? 1 : 0, out: { run_id: runId, by, applied, refused, kept, ...(events.length ? { trust_events: events } : {}) } };
+  return { code: refused.length ? 1 : 0, out: { run_id: runId, by, applied, refused, kept, ...(overrules.length ? { overruled: overrules } : {}),
+    ...(events.length ? { trust_events: events } : {}) } };
 }

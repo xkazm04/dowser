@@ -66,10 +66,28 @@ function checkOffer(raw, i) {
   if (raw.kind !== undefined && !isOneOf(RULE_KINDS, raw.kind)) throw new AppError('bad-input', `${at}.kind must be one of ${RULE_KINDS.join(', ')} (omit it for exclude)`);
   if (raw.until !== undefined && !(typeof raw.until === 'string' && DATE_RE.test(raw.until))) throw new AppError('bad-input', `${at}.until must be a date YYYY-MM-DD`);
   if (raw.until !== undefined && raw.kind !== 'later') throw new AppError('bad-input', `${at}.until goes only with kind later`);
-  return /** @type {RuleOffer} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text.trim(), titles, until: raw.until, offered_at: raw.offered_at }));
+  /** @type {import('./types.mjs').RuleMatch | undefined} */
+  let match;
+  if (raw.match !== undefined) {
+    const m = raw.match;
+    if (!isObj(m) || m.lens !== raw.lens || !Array.isArray(m.tokens) || m.tokens.length < 1 || m.tokens.length > RULE_MATCH_TOKENS_MAX
+      || !m.tokens.every((t) => str(t) && t.length <= 64)) {
+      throw new AppError('bad-input', `${at}.match must be {lens (the rule's), tokens: 1-${RULE_MATCH_TOKENS_MAX} strings}`);
+    }
+    match = { lens: m.lens, tokens: m.tokens };
+  }
+  return /** @type {RuleOffer} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text.trim(), titles, until: raw.until, match, offered_at: raw.offered_at }));
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** At most this many tokens in a rule's match predicate. */
+const RULE_MATCH_TOKENS_MAX = 10;
+
+/** A rule row's stored match predicate, or undefined. @param {Row} r @returns {import('./types.mjs').RuleMatch | undefined} */
+function matchOf(r) {
+  if (typeof r.match_json !== 'string' || !r.match_json) return undefined;
+  try { const m = JSON.parse(r.match_json); return isObj(m) && Array.isArray(m.tokens) ? { lens: String(m.lens), tokens: m.tokens.map(String) } : undefined; } catch { return undefined; }
+}
 
 /**
  * A rule row's kind and until as the wire carries them (an absent kind is an exclude, and is sent so).
@@ -104,11 +122,11 @@ export async function reflectSync(deps, args, o = {}) {
   for (const o of offers) await upsertOffer(db, projectKey, o);
   if (trust) await putTrust(db, projectKey, trust, deps.now().toISOString());
 
-  const rules = (await db.query("SELECT * FROM rules WHERE project_key = ? AND state IN ('accepted', 'declined') ORDER BY decided_at, id", [projectKey]))
-    .map((r) => /** @type {RuleDecision} */ ({
-      id: String(r.id), lens: String(r.lens), ...kindOf(r), state: r.state, text: String(r.text),
+  const rules = (await db.query("SELECT * FROM rules WHERE project_key = ? AND state IN ('accepted', 'declined', 'retired') ORDER BY decided_at, id", [projectKey]))
+    .map((r) => /** @type {RuleDecision} */ (omitAbsent({
+      id: String(r.id), lens: String(r.lens), ...kindOf(r), state: r.state, text: String(r.text), match: matchOf(r),
       decided_by: String(r.decided_by ?? ''), decided_at: String(r.decided_at ?? ''),
-    }));
+    })));
   const since = args.outcomes_since;
   if (since === undefined || since === null || since === '') {
     const outcomes = (await db.query(`SELECT * FROM outcomes WHERE project_key = ? ORDER BY recorded_at DESC, ref DESC LIMIT ${OUTCOMES_MAX}`, [projectKey])).map(toOutcome);
@@ -132,16 +150,16 @@ async function upsertOffer(db, projectKey, o) {
   if (have.length === 0) {
     try {
       await db.exec(
-        "INSERT INTO rules (project_key, id, lens, text, titles_json, state, offered_at, kind, until_date) VALUES (?, ?, ?, ?, ?, 'offered', ?, ?, ?)",
-        [projectKey, o.id, o.lens, o.text, titles, o.offered_at, sqlv(o.kind), sqlv(o.until)],
+        "INSERT INTO rules (project_key, id, lens, text, titles_json, state, offered_at, kind, until_date, match_json) VALUES (?, ?, ?, ?, ?, 'offered', ?, ?, ?, ?)",
+        [projectKey, o.id, o.lens, o.text, titles, o.offered_at, sqlv(o.kind), sqlv(o.until), o.match ? JSON.stringify(o.match) : null],
       );
       return;
     } catch (e) {
       if (!(e instanceof DuplicateKey)) throw e; // a concurrent sync inserted it first; refresh below
     }
   }
-  await db.exec("UPDATE rules SET lens = ?, text = ?, titles_json = ?, offered_at = ?, kind = ?, until_date = ? WHERE project_key = ? AND id = ? AND state = 'offered'",
-    [o.lens, o.text, titles, o.offered_at, sqlv(o.kind), sqlv(o.until), projectKey, o.id]);
+  await db.exec("UPDATE rules SET lens = ?, text = ?, titles_json = ?, offered_at = ?, kind = ?, until_date = ?, match_json = ? WHERE project_key = ? AND id = ? AND state = 'offered'",
+    [o.lens, o.text, titles, o.offered_at, sqlv(o.kind), sqlv(o.until), o.match ? JSON.stringify(o.match) : null, projectKey, o.id]);
 }
 
 /**
@@ -474,8 +492,9 @@ const lensRank = (lens) => { const i = /** @type {readonly string[]} */ (LENSES)
 // --------------------------------------------------------------------------------------------- rule.decide
 
 /**
- * `rule.decide`: offered -> accepted|declined by the caller (compare-and-set). `text` (accept only) replaces
- * the draft wording. A rule that is no longer offered is refused with its current state.
+ * `rule.decide`: offered -> accepted|declined by the caller (compare-and-set), or accepted -> retired (a rule people
+ * keep overruling, retired by a person; one statement, CAS on the state). `text` (accept only) replaces the draft
+ * wording. A rule not in the state the move starts from is refused with its current state.
  * @param {Deps} deps
  * @param {Record<string, any>} p
  * @param {string} accountId
@@ -486,7 +505,7 @@ export async function ruleDecide(deps, p, accountId) {
   const projectKey = needStr(p, 'project_key');
   const id = needStr(p, 'id');
   const state = p.state;
-  if (state !== 'accepted' && state !== 'declined') throw new AppError('bad-input', 'state must be accepted or declined');
+  if (state !== 'accepted' && state !== 'declined' && state !== 'retired') throw new AppError('bad-input', 'state must be accepted, declined or retired');
   const text = optStr(p, 'text');
   if (text !== undefined && state !== 'accepted') throw new AppError('bad-input', 'text goes only with accepting a rule');
   if (text !== undefined && text.length > RULE_TEXT_MAX) throw new AppError('bad-input', `text is longer than ${RULE_TEXT_MAX} characters`);
@@ -495,13 +514,14 @@ export async function ruleDecide(deps, p, accountId) {
   if (cur.length === 0) throw new AppError('bad-input', `no rule ${id} in ${projectKey}`);
   const by = deciderOf(accountId);
   const at = deps.now().toISOString();
+  const from = state === 'retired' ? 'accepted' : 'offered';
   const r = await db.exec(
-    "UPDATE rules SET state = ?, text = ?, decided_by = ?, decided_at = ? WHERE project_key = ? AND id = ? AND state = 'offered'",
-    [state, text ?? String(cur[0].text), by, at, projectKey, id],
+    'UPDATE rules SET state = ?, text = ?, decided_by = ?, decided_at = ? WHERE project_key = ? AND id = ? AND state = ?',
+    [state, text ?? String(cur[0].text), by, at, projectKey, id, from],
   );
   if (r.affectedRows !== 1) {
     const now = (await db.query('SELECT state FROM rules WHERE project_key = ? AND id = ?', [projectKey, id]))[0];
-    throw new AppError('bad-input', `rule ${id} is ${now?.state ?? 'gone'}, not offered; reload it`);
+    throw new AppError('bad-input', `rule ${id} is ${now?.state ?? 'gone'}, not ${from}; reload it`);
   }
   const row = (await db.query('SELECT * FROM rules WHERE project_key = ? AND id = ?', [projectKey, id]))[0];
   const names = await namesOf(deps, [by]);

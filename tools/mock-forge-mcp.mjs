@@ -66,8 +66,9 @@ import { LENSES, STORE_OWNED, resurfaces, validateCandidate } from '../skill/scr
  * @typedef {{seq: number, fp: string, status: string, reason?: string, note?: string, merged_into?: string, decided_by: string,
  *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string}} Verdict
  * @typedef {{path: string, files: number, churn_90d: number, authors_90d?: number, last_change?: string}} Area
- * @typedef {{id: string, lens: string, kind?: string, text: string, titles?: string[], until?: string, offered_at: string, state: 'offered' | 'accepted' | 'declined',
- * decided_by?: string, decided_at?: string}} RuleRecord  kind: exclude | later | focus (absent = exclude); until only on later
+ * @typedef {{id: string, lens: string, kind?: string, text: string, titles?: string[], until?: string, match?: Obj, offered_at: string,
+ * state: 'offered' | 'accepted' | 'declined' | 'retired', decided_by?: string, decided_at?: string}} RuleRecord  kind: exclude | later | focus
+ * (absent = exclude); until only on later; match = {lens, tokens}, the cards the rule holds
  * @typedef {{ref: string, fp: string, rating: string, note?: string, issue_ref: string, decided_by: string, recorded_at: string}} OutcomeRecord
  * @typedef {{items: Record<string, Item>, verdicts: Verdict[], areas: Area[], areas_run_id?: string,
  *   rules?: Record<string, RuleRecord>, outcomes?: OutcomeRecord[], trust?: Obj, deliveries?: unknown[],
@@ -153,7 +154,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { project_key: S, until: S, accepts_per_day: { type: 'integer', minimum: 0 }, rejects_per_day: { type: 'integer', minimum: 0 } }, required: ['project_key', 'until'], additionalProperties: false } },
   { name: 'mock_decide', description: 'TEST ONLY: simulate a person\'s verdict in the inbox on a pushed fp (status accepted|rejected|merged|snoozed; snooze_until = YYYY-MM-DD with snoozed, a past date allowed so tests reach the skill\'s wake path).',
     inputSchema: { type: 'object', properties: { fp: S, status: S, reason: S, note: S, merged_into: S, decided_by: S, project_key: S, snooze_until: S }, required: ['fp', 'status'], additionalProperties: false } },
-  { name: 'mock_decide_rule', description: 'TEST ONLY: simulate a person accepting or declining an offered rule in Forge (state accepted|declined, text = the edited wording).',
+  { name: 'mock_decide_rule', description: 'TEST ONLY: simulate a person accepting or declining an offered rule in Forge, or retiring an accepted one (state accepted|declined|retired, text = the edited wording).',
     inputSchema: { type: 'object', properties: { project_key: S, id: S, state: S, text: S, decided_by: S }, required: ['project_key', 'id', 'state'], additionalProperties: false } },
   { name: 'mock_outcome', description: 'TEST ONLY: simulate a person rating the built result of an accepted item (ref = its inbox ref DW-n; rating right|partly|wrong).',
     inputSchema: { type: 'object', properties: { ref: S, rating: S, note: S, project_key: S, decided_by: S }, required: ['ref', 'rating'], additionalProperties: false } },
@@ -404,7 +405,7 @@ function dowserMemoryPull(b, args) {
   if (after === 0) {
     out.rules = Object.values(/** @type {Record<string, RuleRecord>} */ (p.rules)).filter((r) => r.state !== 'offered')
       .sort((x, y) => String(x.decided_at).localeCompare(String(y.decided_at)) || x.id.localeCompare(y.id))
-      .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until, offered_at: r.offered_at,
+      .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until, match: r.match, offered_at: r.offered_at,
         decided_by: r.decided_by, decided_at: r.decided_at }));
   }
   return out;
@@ -540,16 +541,18 @@ function dowserReflectSync(b, args) {
     }
     // as Forge: kind is exclude | later | focus (absent = exclude); until (YYYY-MM-DD) goes only with later
     if (raw.kind !== undefined && !RULE_KINDS.includes(raw.kind)) throw new ToolError('bad-input', `${at}.kind must be one of ${RULE_KINDS.join(', ')}`);
+    if (raw.match !== undefined && (!isObj(raw.match) || raw.match.lens !== raw.lens || !Array.isArray(raw.match.tokens) || raw.match.tokens.length < 1
+      || raw.match.tokens.some((/** @type {unknown} */ t) => !str(t)))) throw new ToolError('bad-input', `${at}.match must be {lens (the rule's), tokens: [...]}`);
     if (raw.until !== undefined && (raw.kind !== 'later' || !/^\d{4}-\d{2}-\d{2}$/.test(String(raw.until)))) throw new ToolError('bad-input', `${at}.until is a date YYYY-MM-DD and goes only with kind later`);
   });
   for (const raw of /** @type {Obj[]} */ (offers)) {
     const cur = rules[raw.id];
     if (cur && cur.state !== 'offered') continue; // a decided rule is never reverted
-    rules[raw.id] = /** @type {RuleRecord} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text, titles: raw.titles, until: raw.until, offered_at: raw.offered_at, state: 'offered' }));
+    rules[raw.id] = /** @type {RuleRecord} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text, titles: raw.titles, until: raw.until, match: raw.match, offered_at: raw.offered_at, state: 'offered' }));
   }
   const decided = Object.values(rules).filter((r) => r.state !== 'offered')
     .sort((x, y) => String(x.decided_at).localeCompare(String(y.decided_at)) || x.id.localeCompare(y.id))
-    .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until, decided_by: r.decided_by, decided_at: r.decided_at }));
+    .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until, match: r.match, decided_by: r.decided_by, decided_at: r.decided_at }));
   if (args.outcomes_since === undefined) {
     const outcomes = /** @type {OutcomeRecord[]} */ (p.outcomes).slice(-OUTCOMES_MAX).map((o) => omitAbsent(o));
     return { rules: decided, outcomes };
@@ -576,11 +579,12 @@ function dowserDirectionGet(b, args) {
 /** `mock_decide_rule`. @param {Backend} b @param {Obj} args @returns {Obj} */
 function mockDecideRule(b, args) {
   if (!str(args.project_key) || !str(args.id)) throw new ToolError('bad-input', 'project_key and id are required');
-  if (args.state !== 'accepted' && args.state !== 'declined') throw new ToolError('bad-input', 'state is accepted|declined');
+  if (args.state !== 'accepted' && args.state !== 'declined' && args.state !== 'retired') throw new ToolError('bad-input', 'state is accepted|declined|retired');
   const p = project(b, args.project_key);
   const rule = /** @type {Record<string, RuleRecord>} */ (p.rules)[args.id];
   if (!rule) throw new ToolError('bad-input', `no rule ${args.id} offered in ${args.project_key}`);
-  if (rule.state !== 'offered') throw new ToolError('bad-input', `rule ${args.id} is already ${rule.state}`);
+  // as Forge rule.decide: offered -> accepted|declined, accepted -> retired
+  if (rule.state !== (args.state === 'retired' ? 'accepted' : 'offered')) throw new ToolError('bad-input', `rule ${args.id} is already ${rule.state}`);
   rule.state = args.state;
   if (args.state === 'accepted' && str(args.text)) rule.text = args.text.trim();
   rule.decided_by = str(args.decided_by) ? args.decided_by : 'forge:mock-user';
