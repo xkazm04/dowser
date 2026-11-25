@@ -1,12 +1,14 @@
 // @ts-check
 // Dowser reflection (WP2 of the learning loop): the skill's side of the `dowser_reflect_sync` Forge tool
 // (docs/contracts/forge-mcp-2.md, additive tool 7; wire types in forge/src/core/types.mjs).
-//   exportOffers   -> the tool's arguments {project_key, rules_json, trust_json?, more?}: the rules in state
-//                     `offered` (oldest first, at most RULES_MAX, titles at most TITLES_MAX) and the per-slice trust
-//                     (trust.mjs trustReport, the newest TRUST_EVENTS_MAX events) for the Learning tab; read-only
-//   ingestReflect  <- the tool's response {rules: RuleDecision[], outcomes: Outcome[]}: each decided rule is a
-//                     compare-and-set offered -> accepted|declined (a rule not `offered` is skipped, so a replay
-//                     is a no-op); each outcome is an append-only row in `outcomes`, unique (fp, recorded_at)
+//   exportOffers   -> the tool's arguments {project_key, rules_json, trust_json?, retired_json?, more?}: the rules in
+//                     state `offered` (oldest first, at most RULES_MAX, titles at most TITLES_MAX), the per-slice trust
+//                     (trust.mjs trustReport, the newest TRUST_EVENTS_MAX events) for the Learning tab, and the rules a
+//                     person retired here that Forge has not answered yet; read-only
+//   ingestReflect  <- the tool's response {rules: RuleDecision[], outcomes: Outcome[], retired?}: each decided rule is
+//                     a compare-and-set offered -> accepted|declined (a rule not `offered` is skipped, so a replay
+//                     is a no-op); each outcome is an append-only row in `outcomes`, unique (fp, recorded_at); each
+//                     answered retirement is marked sent, so it goes once
 //   outcomeCounts / outcomesOf   what `context` and `show` read back
 // Offers are created by `rules offer` (memory.mjs); nothing here creates one.
 import { DECIDER_RE, DowserError, isOneOf } from './model.mjs';
@@ -27,6 +29,11 @@ export const TITLES_MAX = 10;
 export const TRUST_EVENTS_MAX = 50;
 /** At most this many locally decided records per `dowser_reflect_sync` call (`decided_json`, C2). */
 export const DECIDED_MAX = 50;
+/** The sync_state key that marks a local retirement as answered by Forge (sent once). @param {string} id */
+const retireSentKey = (id) => `retire-sent:${id}`;
+/** The Forge answers to a local retirement after which it is not sent again (`conflict` only on a terminal state). */
+const RETIRE_DONE = ['retired', 'present'];
+
 /** The decider kind for a Forge decision whose `decided_by` carries no `<kind>:` of its own. */
 const FORGE_KIND = 'forge';
 
@@ -60,6 +67,10 @@ function decider(v) {
  * filed yet, as records with their decision, oldest decision first, at most DECIDED_MAX (`decided_more: true` when
  * more wait). `quotes: 'omit'` withholds their quotes as outbox does. An offline accept is never sent: acceptance
  * creates a Jira issue, which is the inbox's act.
+ * `retired_json` (follow-up 2026-11-25): the rules a person retired on this machine (`rules retire --by human:`, the
+ * `retired` rule_events row) that Forge has not answered yet, `[{id, retired_by, retired_at, note?}]`, oldest first,
+ * at most RULES_MAX. Forge applies each as a compare-and-set accepted -> retired; a retirement that came from Forge
+ * is never sent back.
  * @param {Db} db
  * @param {string} projectKey
  * @param {{shareDecisions?: boolean, quotes?: 'send' | 'omit'}} [o]
@@ -84,6 +95,12 @@ export function exportOffers(db, projectKey, { shareDecisions = false, quotes } 
   // the share of output that was known work, per lens (S2): rides in trust_json, the skill's record for the Learning tab
   const known = knownWorkAll(db);
   if (Object.keys(known).length) trust.known_work = known;
+  // the overrules of each accepted rule (distinct cards a person kept over its hold), for the Learning tab's retire list
+  const overrules = Object.fromEntries((/** @type {Row[]} */ (db.prepare(
+    `SELECT e.rule_id, COUNT(DISTINCT e.fp) AS n FROM rule_events e JOIN rules r ON r.id = e.rule_id
+     WHERE e.kind = 'overrule' AND r.state = 'accepted' GROUP BY e.rule_id ORDER BY e.rule_id`,
+  ).all())).map((r) => [String(r.rule_id), Number(r.n)]));
+  if (Object.keys(overrules).length) trust.overrules = overrules;
   const newest = /** @type {Row} */ (db.prepare('SELECT MAX(recorded_at) AS at FROM outcomes').get()).at;
   // S3: Forge pages the Jira fates of accepted cards forward from the newest one this store holds
   const newestFate = /** @type {Row} */ (db.prepare('SELECT MAX(at) AS at FROM fates').get()).at;
@@ -110,10 +127,16 @@ export function exportOffers(db, projectKey, { shareDecisions = false, quotes } 
       return quotes === 'omit' ? withheldQuotes(out) : out;
     });
   }
+  // the rules people retired here, not yet answered by Forge (a Forge retirement is marked sent when it is applied)
+  const retired = /** @type {Row[]} */ (db.prepare(
+    `SELECT e.rule_id, e.by, e.at, e.note FROM rule_events e JOIN rules r ON r.id = e.rule_id
+     WHERE e.kind = 'retired' AND r.state = 'retired' AND e.by LIKE 'human:%'
+       AND NOT EXISTS (SELECT 1 FROM sync_state s WHERE s.key = 'retire-sent:' || e.rule_id) ORDER BY e.at, e.rule_id LIMIT ?`,
+  ).all(RULES_MAX)).map((e) => clean({ id: e.rule_id, retired_by: e.by, retired_at: e.at, note: e.note ?? undefined }));
   return /** @type {Row} */ (clean({
-    project_key: projectKey, rules_json: JSON.stringify(offers),
+    project_key: projectKey, rules_json: JSON.stringify(offers), retired_json: retired.length ? JSON.stringify(retired) : undefined,
     decided_json: decided.length ? JSON.stringify(decided) : undefined, decided_more: decidedMore ? true : undefined,
-    trust_json: trust.slices.length || trust.events.length || trust.known_work ? JSON.stringify(trust) : undefined,
+    trust_json: trust.slices.length || trust.events.length || trust.known_work || trust.overrules ? JSON.stringify(trust) : undefined,
     outcomes_since: typeof newest === 'string' && newest ? newest : undefined,
     fates_since: typeof newestFate === 'string' && newestFate ? newestFate : undefined,
     deliveries_json: deliveries.length ? JSON.stringify(deliveries) : undefined,
@@ -146,6 +169,8 @@ function applyDecision(db, raw) {
       const row = db.prepare("UPDATE rules SET state = 'retired' WHERE id = ? AND state = 'accepted' RETURNING id").get(id);
       if (!row) return { outcome: 'skipped', id, why: 'changed under us' };
       db.prepare("INSERT OR IGNORE INTO rule_events (rule_id, kind, fp, by, at) VALUES (?, 'retired', '', ?, ?)").run(id, by, str(raw.decided_at) ? String(raw.decided_at) : now());
+      // Forge already holds it retired: never sent back as a local retirement
+      db.prepare('INSERT OR IGNORE INTO sync_state (key, value) VALUES (?, ?)').run(retireSentKey(id), JSON.stringify({ result: 'present', at: now() }));
       return { outcome: 'applied', id };
     }
     if (cur.state !== 'offered') return { outcome: 'skipped', id, why: `rule is ${cur.state}, not offered` };
@@ -246,9 +271,31 @@ export function ingestReflect(db, doc) {
     decided[result] = (decided[result] ?? 0) + 1;
     if (result === 'conflict' || result === 'refused') conflicts.push(/** @type {Row} */ (clean({ fp, result, current: raw.current, why: raw.why })));
   }
+  // what Forge did with the local retirements sent (`retired_json`): retired (the CAS moved it), present (Forge holds it
+  // retired already), conflict (Forge holds it otherwise, `current`; a terminal `declined` is not sent again, an
+  // `offered` or unknown one goes again, since a person may still accept it there) or refused (malformed or not a human)
+  /** @type {Record<string, number>} */
+  const retiredOut = {};
+  /** @type {Row[]} */
+  const retiredConflicts = [];
+  for (const [i, raw] of (Array.isArray(doc.retired) ? doc.retired : []).entries()) {
+    if (!isObj(raw) || !str(raw.id) || !['retired', 'present', 'conflict', 'refused'].includes(String(raw.result))) {
+      invalid.push({ kind: 'retired', index: i, why: 'a retired answer needs id and result retired|present|conflict|refused' });
+      continue;
+    }
+    const id = String(raw.id);
+    const result = String(raw.result);
+    if (RETIRE_DONE.includes(result) || (result === 'conflict' && raw.current === 'declined')) {
+      db.prepare('INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
+        .run(retireSentKey(id), JSON.stringify(clean({ result, current: raw.current, at: now() })));
+    }
+    retiredOut[result] = (retiredOut[result] ?? 0) + 1;
+    if (result === 'conflict' || result === 'refused') retiredConflicts.push(/** @type {Row} */ (clean({ id, result, current: raw.current, why: raw.why })));
+  }
   return {
     code: invalid.length ? 1 : 0,
     out: /** @type {Row} */ (clean({
+      retired: Object.keys(retiredOut).length ? retiredOut : undefined, retired_conflicts: retiredConflicts.length ? retiredConflicts : undefined,
       rules_applied: rulesApplied, rules_skipped: rulesSkipped, outcomes_added: outcomesAdded, outcomes_seen: doc.outcomes.length,
       invalid: invalid.length ? invalid : undefined,
       outcomes_more: doc.outcomes_more === true ? true : undefined,

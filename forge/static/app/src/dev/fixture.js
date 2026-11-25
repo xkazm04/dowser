@@ -381,7 +381,9 @@ export const REFLECT = {
     rules: [
       { id: 'r-opp-loyalty', lens: 'opportunity', text: 'Do not propose features that the CRM vendor owns (loyalty, referrals, customer segments).', titles: ['Add a loyalty points ledger', 'Referral codes at checkout', 'Segment customers by spend'], state: 'offered', offered_at: '2026-10-27T09:14:10.000Z' },
       { id: 'r-ux-known', lens: 'ux-friction', text: 'Skip friction already tracked under the SHOP-UX epic; link to it instead.', titles: ['Remember the last used address', 'Bigger tap targets on the cart'], state: 'offered', offered_at: '2026-10-20T16:43:02.000Z' },
-      { id: 'r-sec-dev', lens: 'security-cra', text: 'Ignore findings in devDependencies that never ship in the bundle.', state: 'accepted', offered_at: '2026-10-06T07:58:12.000Z', decided_by_name: 'Tom Berger', decided_at: '2026-10-08T12:30:00.000Z' },
+      { id: 'r-sec-dev', lens: 'security-cra', text: 'Ignore findings in devDependencies that never ship in the bundle.', state: 'accepted', offered_at: '2026-10-06T07:58:12.000Z', decided_by_name: 'Tom Berger', decided_at: '2026-10-08T12:30:00.000Z', overrules: 1 },
+      // overruled on three cards since it was accepted: listed first under Rules in force, flagged for retirement
+      { id: 'r-opp-telemetry', lens: 'opportunity', kind: 'exclude', text: 'Do not propose opportunity items about telemetry (rejected 1x as not-our-direction)', state: 'accepted', offered_at: '2026-10-02T07:58:12.000Z', decided_by_name: 'Priya Natarajan', decided_at: '2026-10-03T09:00:00.000Z', overrules: 3, retire: true },
       { id: 'r-doc-size', lens: 'doc-drift', text: 'Bundle typo-level doc fixes into one proposal per page.', state: 'declined', offered_at: '2026-10-06T07:58:12.000Z', decided_by_name: 'Priya Natarajan', decided_at: '2026-10-09T09:00:00.000Z' },
     ],
     candidates: [

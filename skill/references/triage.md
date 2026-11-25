@@ -154,7 +154,7 @@ latest decision only; generic words (`docs`, `md`, `lens`, ...) never make a clu
 | Kind | Formed when | Draft text |
 | --- | --- | --- |
 | `exclude` | three items of one lens were rejected with the same reason code and share a topic token, or **one** item was rejected as `not-our-direction` | "Do not propose ux-friction items about onboarding (rejected 3x as not-worth-it)" |
-| `later` | two items of one lens that are still snoozed share a topic token, and at least one snooze has a date | "Hold opportunity items about dark mode until 2026-12-15 (snoozed 2x)". It holds until the latest snooze date, then expires on its own. Snoozes with no date make no offer |
+| `later` | two items of one lens that are still snoozed share a topic token | "Hold opportunity items about dark mode until 2026-12-15 (snoozed 2x)". It holds until the latest snooze date, then expires on its own. A snooze with no date counts as 30 days after the day it was made (`UNDATED_SNOOZE_DAYS`) |
 | `focus` | three accepted items of one lens share a topic token, decided on at least two different days | "Look for more opportunity work like webhook (accepted 3x over 2 days)" |
 
 A fourth path forms rules from the runner's own same-work calls (**shadow rules**). After a single
@@ -196,7 +196,8 @@ rule drops out of both on its date.
 - A named `keep` on a held row is an **overrule**: one append-only `rule_events` row, and the card
   goes out with the next outbox. A rule overruled on two different cards is listed under `retire`
   by `rules offer`. Only a person retires it: `rules retire <id> --by human:<name>` (a compare-and-
-  set accepted -> retired); a retirement in Forge reaches the store through `reflect ingest`. A
+  set accepted -> retired); a retirement in Forge reaches the store through `reflect ingest`, and a
+  local one reaches the inbox through `reflect export` (`retired_json`, the same compare-and-set there). A
   retired rule holds nothing and leaves `context`.
 - `run finish` counts what the rules held per lens (`held: {n, by: [{id, n, about}]}`).
 - When the runner asks which rules Dowser follows, run `rules list` (add `--lens <id>` for one

@@ -149,7 +149,7 @@ each new offer once, in section 7 step 5. So `rules offer` runs there and **not*
 in this section starts at `reflect export`, and the one in section 8 comes after the offers were
 presented.
 
-1. `reflect export`. It prints the tool arguments `{project_key, rules_json, trust_json?, outcomes_since?, decided_json?, decided_more?, more?}`:
+1. `reflect export`. It prints the tool arguments `{project_key, rules_json, trust_json?, outcomes_since?, decided_json?, decided_more?, retired_json?, more?}`:
    the rules still `offered` (oldest first, at most 50, each with up to 10 titles of the items
    behind it), and the per-slice trust with its newest 50 events for the inbox's Learning tab.
    `rules_json` is `"[]"` when nothing is offered (always sent, so a transport with no tool name still routes the call
@@ -161,6 +161,9 @@ presented.
    never sent). Ask once, the first time such cards exist and the preference is unset: "Share the
    decisions you made here with your team's inbox, so teammates do not see these cards again?"
    Set it to `on` or `off` by the answer; never set it yourself.
+   `retired_json` carries the rules a person retired here (`rules retire --by human:`) that the inbox has
+   not answered yet, so the team's inbox retires them too (a compare-and-set from accepted; a retirement
+   made in Forge is never sent back).
 2. Call `dowser_reflect_sync` with every field except `more`, exactly as printed. Save the
    response verbatim to `<work>/reflect.json`.
 3. `reflect ingest --file <work>/reflect.json`. It prints

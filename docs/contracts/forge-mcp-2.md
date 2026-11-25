@@ -391,7 +391,7 @@ propose `csv` items for the opportunity lens again") and offers them for a perso
 Forge is where the person decides. This tool is one idempotent round trip: the skill pushes its `offered`
 rules and reads back every rule decided in Forge and the recorded outcomes of accepted items.
 
-Input: `{project_key, rules_json?, trust_json?, outcomes_since?, deliveries_json?}`.
+Input: `{project_key, rules_json?, trust_json?, outcomes_since?, deliveries_json?, decided_json?, retired_json?, fates_since?}`.
 
 | field | type | rule |
 |---|---|---|
@@ -413,6 +413,8 @@ Input: `{project_key, rules_json?, trust_json?, outcomes_since?, deliveries_json
 | `trust_json.slices[].precision`, `explicit`, `coverage` | number | optional, additive (skill S1): the window's accept precision 0-1 (predicted accepts kept or accepted), its explicit signals (>= 0), and the share of decided items that carried a prediction 0-1. Kept as sent |
 | `trust_json.known_work` | object | optional, additive (skill S2): per lens `{emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}`, counts >= 0: the share of the skill's output that was known work. Kept as sent |
 | `decided_json` | string | optional, additive (skill C2, sent only when the runner set `share_decisions=on`). A JSON array of at most 50 records the runner rejected, snoozed or merged on their machine before the card was ever pushed: the dowser-proposal record (quotes withheld as `quote_sha` under `quotes=omit`) with `status` `rejected`, `snoozed` or `merged`, `reason?`, `note?`, `merged_into?` (required with merged), `snooze_until?` (YYYY-MM-DD, snoozed only), `decided_by` (`<kind>:<name>`), `decided_at` (ISO). Never an accept. Each new fp is filed as ONE proposals row already decided (never open, no Jira issue, `decided_before_push = 1`, migration v048; verdict `via: local`) with its evidence and one verdict row, so the verdict pull carries it. An fp the inbox holds is never overwritten |
+| `retired_json` | string | optional, additive (follow-up 2026-11-25). A JSON array of at most 50 `{id, retired_by, retired_at, note?}`: the rules a person retired on their machine (`rules retire --by human:<name>`) that Forge has not answered yet. Each is ONE compare-and-set `accepted` -> `retired` on `(project_key, id)`, recorded with `decided_by = retired_by` and `decided_at = retired_at`, as a retirement in the Learning tab is. Only a person retires a team's rule: a `retired_by` that is not `human:<name>` (an `agent:` or `delegate:` decider) is `refused` and changes nothing. A retirement Forge made is never sent back. No migration: the rule's existing `state`, `decided_by` and `decided_at` hold it |
+| `trust_json.overrules` | object | optional, additive (follow-up 2026-11-25): per accepted rule id, the distinct cards a person kept over its hold (counts >= 1). Kept as sent; `reflect.data` shows the count on each accepted rule and flags `retire: true` at 2 or more (`RETIRE_OVERRULES`, shared `model.mjs`) |
 
 A single invalid rule refuses the whole call with `bad-input` (the message names its index) and stores nothing.
 
@@ -442,6 +444,7 @@ Output:
 | `fates_since` (input) | string | optional ISO timestamp, additive (skill S3): the newest fate `at` the caller holds (`reflect export` sends it). With it, `fates` are the OLDEST 200 at or after it, oldest first, and `fates_more: true` says more follow. Not an ISO time is `bad-input` |
 | `fates[]` | object | additive (skill S3), absent when there are none: what became of accepted items in Jira, from the delivery rows, `{ref, fp, fate, status?, at}`: `fate` `abandoned` (the issue closed with a resolution such as Won't Do, Duplicate, Obsolete, or deleted; `status` the Jira status or resolution) or `recurred` (a later push found a delivered card again). Without `fates_since`, the newest 200. The skill stores them append-only, unique (fp, at); they never move a status or trust, and a person's rating outranks them |
 | `decided[]` | object | only when `decided_json` was sent: per record `{fp, result, external_ref?, external_url?, current?, why?}`, `result` `filed` (a new decided item), `present` (the inbox already holds it with that status), `conflict` (it holds the fp otherwise, `current` names its status; nothing changed) or `refused` (malformed, `why`). Additive |
+| `retired[]` | object | only when `retired_json` was sent: per entry `{id, result, current?, why?}`, `result` `retired` (the CAS moved it), `present` (Forge holds it retired already: a replay, or a teammate retired it first), `conflict` (Forge holds it in another state, `current` `offered`, `declined` or `not-found`; nothing changed) or `refused` (malformed, or not a person's, `why`). The skill marks `retired` and `present`, and a `conflict` on `declined`, as sent; an `offered` or unknown rule goes again, since a person may still accept it in Forge. Additive |
 
 **Idempotency and precedence.** Rules upsert by `(project_key, id)`. A rule that is still offered has its
 `lens`, `kind`, `text`, `titles`, `until` and `offered_at` refreshed by a later push. A rule a person has decided in Forge
@@ -607,3 +610,7 @@ Additive amendments:
   refuses the sample key too. A pulled verdict's `decided_by` may now be `delegate:temper`. A skill that does not
   know the `delegate` kind reports such a reject or snooze as a `conflict`; this skill applies it and keeps it out
   of trust.
+- **Local retirements (2026-11-25).** `dowser_reflect_sync` takes an optional `retired_json` and answers it under
+  `retired[]`: a rule a person retired with the skill (`rules retire --by human:`) is retired in Forge too, by the same
+  compare-and-set from `accepted`; an agent's or delegate's retirement is refused. `trust_json` may carry `overrules`.
+  A skill that sends neither behaves as before.

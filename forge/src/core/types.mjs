@@ -115,13 +115,17 @@ export const RECORD_MAX = 50;
  *   (kept or accepted / predicted accepts) and explicit over the current window; agreement from skills before S1; coverage = predicted share
  * @typedef {{by_name?: string, verb: string, ref?: string, title?: string}} TrustReversal  a reversal's reason, resolved for reading (reflect.data only)
  * @typedef {{slice: string, from: number, to: number, reason: string, agreement?: number, n: number, item_id?: string, at: string, reversal?: TrustReversal}} TrustEvent
- * @typedef {{slices: TrustSlice[], events: TrustEvent[], known_work?: Record<string, Record<string, number>>}} Trust  known_work: per lens, the share of the
- *   skill's output that was known work {emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}
+ * @typedef {{slices: TrustSlice[], events: TrustEvent[], known_work?: Record<string, Record<string, number>>, overrules?: Record<string, number>}} Trust  known_work: per lens, the share of the
+ *   skill's output that was known work {emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}; overrules: per accepted
+ *   rule id, the distinct cards a person kept over its hold (the Learning tab lists a rule with RETIRE_OVERRULES or more first)
  * @typedef {{id: string, lens: string, kind?: RuleKind, state: 'accepted' | 'declined' | 'retired', text: string, until?: string, match?: RuleMatch, decided_by: string, decided_at: string}} RuleDecision
+ * @typedef {{id: string, result: 'retired' | 'present' | 'conflict' | 'refused', current?: string, why?: string}} RetireAnswer  a local retirement
+ *   (`retired_json`): retired (the CAS accepted -> retired ran), present (already retired), conflict (`current` names the rule's state, or
+ *   not-found) or refused (malformed, or not a human's)
  * @typedef {{ref: string, fp: string, rating: OutcomeRating, note?: string, issue_ref: string, decided_by: string, recorded_at: string}} Outcome
  * @typedef {{ref: string, fp: string, fate: 'abandoned' | 'recurred', status?: string, at: string}} Fate  what became of an accepted item in Jira (S3)
  * @typedef {{rules: RuleDecision[], outcomes: Outcome[], outcomes_more?: true, decided?: {fp: string, result: string, external_ref?: string, external_url?: string,
- *   current?: string, why?: string}[], fates?: Fate[], fates_more?: true}} ReflectOutput  decided: C2's filing answers; fates: S3, paged by fates_since; outcomes: newest OUTCOMES_MAX, or with outcomes_since the oldest OUTCOMES_MAX at or after it (outcomes_more when more follow)
+ *   current?: string, why?: string}[], fates?: Fate[], fates_more?: true, retired?: RetireAnswer[]}} ReflectOutput  decided: C2's filing answers; retired: the answers to retired_json; fates: S3, paged by fates_since; outcomes: newest OUTCOMES_MAX, or with outcomes_since the oldest OUTCOMES_MAX at or after it (outcomes_more when more follow)
  *
  * Lens direction (additive to forge-mcp-2; tool 8). What a team set in Settings, per inbox and per lens: what the
  * lens should focus on and leave out, the team's intent, and (doc-drift only) the Confluence spaces to search.
@@ -213,7 +217,8 @@ export const RECORD_MAX = 50;
  *   at least one is accepted, rejected or snoozed (a push of merged items only has none of them).
  * @typedef {{lens: string, proposed: number, accepted: number, rejected: number, snoozed: number, open: number}} LensYield
  * @typedef {{id: string, lens: string, kind?: RuleKind, text: string, titles?: string[], state: RuleState, until?: string, offered_at: string,
- *   decided_by_name?: string, decided_at?: string}} RuleRow
+ *   decided_by_name?: string, decided_at?: string, overrules?: number, retire?: true}} RuleRow  overrules / retire (reflect.data, an accepted
+ *   rule only): the skill's overrule count as last synced, and `retire: true` at RETIRE_OVERRULES or more
  * @typedef {{ref: string, title: string, issue_ref: string, issue_url: string, issue_status: string, done: boolean,
  *   delivery?: 'open' | 'in_progress' | 'delivered' | 'abandoned', code_state?: 'present' | 'partly' | 'resolved',
  *   still_in_code?: true, recurred?: true}} OutcomeCandidate  accepted, no outcome yet; `done` = delivered in Jira (an

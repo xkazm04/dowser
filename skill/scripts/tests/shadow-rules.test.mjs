@@ -48,7 +48,11 @@ test('a snooze, then two confirmed re-wordings: one shadow rule narrowing to wha
     const rule = /** @type {any} */ (s.db.prepare('SELECT * FROM rules WHERE id = ?').get(shadowId(seed.fp)));
     assert.equal(rule.state, 'shadow');
     assert.deepEqual(JSON.parse(rule.match_json), { lens: 'opportunity', tokens: ['capability', 'api'], anchors: ['src/api.js#list'] });
-    assert.deepEqual(offerRules(s.db), { offers: [] }, 'one support is not a record: today {offers: []}');
+    // two undated snoozes on one lens and token make the C4 `later` offer (30 days after the latest snooze, the
+    // operator's default since the 2026-11-25 follow-up); the shadow rule itself is not offered on one support
+    const two = offerRules(s.db);
+    assert.deepEqual(two.offers.map((/** @type {any} */ o) => o.kind), ['later'], 'one support is not a record: only the later offer');
+    assert.equal(s.db.prepare("SELECT state FROM rules WHERE id = ?").get(shadowId(seed.fp))?.state, 'shadow');
 
     const r3 = s.runWith('capability-api-listing', 'src/api.js#list');
     s.answer(r3.run, 'snooze');

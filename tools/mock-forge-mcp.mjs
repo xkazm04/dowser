@@ -19,6 +19,8 @@
 // {id, lens, text, titles?(<=10), offered_at}) is upserted - a new id is stored `offered`, an `offered` one takes
 // the new text and titles, a decided one is never reverted - and the reply is {rules, outcomes}: every rule a
 // person decided (RuleDecision) and the newest 200 outcomes (oldest first). Idempotent both ways.
+// retired_json (rules a person retired locally, {id, retired_by: human:<name>, retired_at, note?}) is a CAS accepted ->
+// retired per rule, answered under `retired` as retired | present | conflict (with current) | refused, as in Forge.
 //
 // `dowser_direction_get` {project_key, lens?}: the lens direction a team set in Settings, from the seed's
 // `directions` - {lenses: {[lens]: {focus?, exclude?, notes?, spaces?}}}; `lens` (one id, or `all`) narrows it.
@@ -145,8 +147,8 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { ref: S, status: S, note: S, url: S }, required: ['ref', 'status'], additionalProperties: false } },
   { name: 'dowser_areas_push', description: 'Replace the project\'s area stats (areas_json, a JSON array of at most 200 {path,files,churn_90d,authors_90d?,last_change?}). Returns {stored}.',
     inputSchema: { type: 'object', properties: { project_key: S, run_id: S, areas_json: S }, required: ['project_key', 'run_id', 'areas_json'], additionalProperties: false } },
-  { name: 'dowser_reflect_sync', description: 'Offer rules (rules_json, a JSON array of at most 50 {id,lens,kind?,text,titles?,until?,offered_at}; kind exclude|later|focus, until YYYY-MM-DD only on later) and read back every rule a person decided plus the newest 200 outcomes (with outcomes_since, an ISO time: the oldest 200 at or after it, and outcomes_more when more follow). Idempotent. Returns {rules:[{id,lens,kind,state,text,until?,decided_by,decided_at}], outcomes:[{ref,fp,rating,note?,issue_ref,decided_by,recorded_at}], outcomes_more?}.',
-    inputSchema: { type: 'object', properties: { project_key: S, rules_json: S, trust_json: S, outcomes_since: S, deliveries_json: S, decided_json: S, fates_since: S }, required: ['project_key'], additionalProperties: false } },
+  { name: 'dowser_reflect_sync', description: 'Offer rules (rules_json, a JSON array of at most 50 {id,lens,kind?,text,titles?,until?,offered_at}; kind exclude|later|focus, until YYYY-MM-DD only on later), retire rules a person retired locally (retired_json, at most 50 {id,retired_by: human:<name>,retired_at,note?}; answered under retired[] as retired|present|conflict|refused) and read back every rule a person decided plus the newest 200 outcomes (with outcomes_since, an ISO time: the oldest 200 at or after it, and outcomes_more when more follow). Idempotent. Returns {rules:[{id,lens,kind,state,text,until?,decided_by,decided_at}], outcomes:[{ref,fp,rating,note?,issue_ref,decided_by,recorded_at}], outcomes_more?}.',
+    inputSchema: { type: 'object', properties: { project_key: S, rules_json: S, trust_json: S, outcomes_since: S, deliveries_json: S, decided_json: S, retired_json: S, fates_since: S }, required: ['project_key'], additionalProperties: false } },
   { name: 'dowser_direction_get', description: 'What the team set in Settings for each lens of this inbox (lens = one lens id, or all). Returns {lenses:{[lens]:{focus?,exclude?,notes?,spaces?}}}.',
     inputSchema: { type: 'object', properties: { project_key: S, lens: S }, required: ['project_key'], additionalProperties: false } },
   { name: 'dowser_verdicts_record', description: 'Record verdicts as the inbox\'s delegate (delegate:temper) while a person has switched on delegated triage in Settings, within its daily caps (verdicts_json, a JSON array of at most 50 {ref, verdict: accept|reject|snooze|merge, reason?, note?, into?, until?}). Returns {results:[{ref,result: recorded|refused,why?,issue_ref?}], more?}.',
@@ -599,6 +601,8 @@ function dowserReflectSync(b, args) {
   if (trust) p.trust = trust; // stored whole, as Forge does; the levels are the skill's
   const decided = args.decided_json === undefined || args.decided_json === '' ? undefined : fileDecided(b, p, jsonArray(args.decided_json, 'decided_json', 50));
   const rules = /** @type {Record<string, RuleRecord>} */ (p.rules);
+  // as Forge (reflect.mjs retireLocal): each local retirement is a CAS accepted -> retired, by a human only
+  const retiredList = args.retired_json === undefined || args.retired_json === '' ? undefined : jsonArray(args.retired_json, 'retired_json', RULES_MAX);
   offers.forEach((raw, i) => {
     const at = `rules_json[${i}]`;
     if (!isObj(raw)) throw new ToolError('bad-input', `${at} is an object`);
@@ -617,11 +621,13 @@ function dowserReflectSync(b, args) {
     if (cur && cur.state !== 'offered') continue; // a decided rule is never reverted
     rules[raw.id] = /** @type {RuleRecord} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text, titles: raw.titles, until: raw.until, match: raw.match, offered_at: raw.offered_at, state: 'offered' }));
   }
+  // offers are upserted first, so a retirement in the same call meets the rule as Forge stores it
+  const retiredOut = retiredList?.map((raw) => retireLocal(rules, raw));
   const decidedOut = decided;
   // as Forge (reflect.mjs fatesOf, S3): the Jira fates, paged forward from fates_since; absent when none
   const allFates = /** @type {Obj[]} */ (p.fates ?? []);
   const fatesPage = str(args.fates_since) ? allFates.filter((f) => String(f.at) >= String(args.fates_since)).sort((x, y) => String(x.at).localeCompare(String(y.at))) : allFates.slice(-200);
-  const fatesExtra = fatesPage.length ? { fates: fatesPage.slice(0, 200), ...(fatesPage.length > 200 ? { fates_more: true } : {}) } : {};
+  const fatesExtra = { ...(fatesPage.length ? { fates: fatesPage.slice(0, 200), ...(fatesPage.length > 200 ? { fates_more: true } : {}) } : {}), ...(retiredOut ? { retired: retiredOut } : {}) };
   const decidedRules = Object.values(rules).filter((r) => r.state !== 'offered')
     .sort((x, y) => String(x.decided_at).localeCompare(String(y.decided_at)) || x.id.localeCompare(y.id))
     .map((r) => omitAbsent({ id: r.id, lens: r.lens, kind: r.kind ?? 'exclude', state: r.state, text: r.text, until: r.until, match: r.match, decided_by: r.decided_by, decided_at: r.decided_at }));
@@ -635,6 +641,27 @@ function dowserReflectSync(b, args) {
   const outcomes = page.slice(0, OUTCOMES_MAX).map((o) => omitAbsent(o));
   const more = page.length > OUTCOMES_MAX ? { outcomes_more: true } : {};
   return decidedOut ? { rules: decidedRules, outcomes, ...more, decided: decidedOut, ...fatesExtra } : { rules: decidedRules, outcomes, ...more, ...fatesExtra };
+}
+
+/**
+ * One local retirement, as Forge's reflect.mjs retireLocal: `retired_by` must be `human:<name>` (else refused); a CAS
+ * accepted -> retired answers `retired`, an already retired rule `present`, any other state (or none) `conflict`.
+ * @param {Record<string, RuleRecord>} rules @param {unknown} raw @returns {Obj}
+ */
+function retireLocal(rules, raw) {
+  const r = isObj(raw) ? raw : {};
+  const id = str(r.id) ? String(r.id) : '';
+  if (!id) return { id, result: 'refused', why: 'id is required' };
+  if (!str(r.retired_by) || !/^[a-z][a-z-]*:[A-Za-z0-9._@:-]+$/.test(String(r.retired_by))) return { id, result: 'refused', why: 'retired_by is a decider <kind>:<name>' };
+  if (!String(r.retired_by).startsWith('human:')) return { id, result: 'refused', why: `a rule is retired by a person (human:<name>), got ${r.retired_by}` };
+  if (!str(r.retired_at) || Number.isNaN(Date.parse(String(r.retired_at)))) return { id, result: 'refused', why: 'retired_at must be an ISO 8601 timestamp' };
+  const rule = rules[id];
+  if (rule?.state === 'accepted') {
+    Object.assign(rule, { state: 'retired', decided_by: String(r.retired_by), decided_at: String(r.retired_at) });
+    return { id, result: 'retired' };
+  }
+  if (rule?.state === 'retired') return { id, result: 'present' };
+  return { id, result: 'conflict', current: rule ? rule.state : 'not-found', why: `rule ${id} is ${rule ? rule.state : 'not in this inbox'}, not accepted` };
 }
 
 /**

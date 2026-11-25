@@ -5,7 +5,7 @@
 //
 // Everything the Learning tab shows is derived from proposals, pushes, the verdict log and the two new tables
 // (`rules`, `outcomes`); nothing is stored twice.
-import { LENSES, VERDICTS, isOneOf } from '../shared/model.mjs';
+import { LENSES, RETIRE_OVERRULES, VERDICTS, isOneOf } from '../shared/model.mjs';
 import { namesOf } from './names.mjs';
 import { logLine } from './observe.mjs';
 import { counterValue, findProposal, needInbox, refuseSampleKey, toProposal } from './store.mjs';
@@ -128,6 +128,8 @@ export async function reflectSync(deps, args, o = {}) {
   if (trust) await putTrust(db, projectKey, trust, deps.now().toISOString());
   const decided = args.decided_json === undefined || args.decided_json === null || args.decided_json === ''
     ? undefined : await fileDecided(deps, projectKey, parseJsonArray(args, 'decided_json', DECIDED_MAX));
+  const retired = args.retired_json === undefined || args.retired_json === null || args.retired_json === ''
+    ? undefined : await retireLocal(deps, projectKey, parseJsonArray(args, 'retired_json', RULES_MAX));
 
   const rules = (await db.query("SELECT * FROM rules WHERE project_key = ? AND state IN ('accepted', 'declined', 'retired') ORDER BY decided_at, id", [projectKey]))
     .map((r) => /** @type {RuleDecision} */ (omitAbsent({
@@ -136,7 +138,7 @@ export async function reflectSync(deps, args, o = {}) {
     })));
   const since = args.outcomes_since;
   const fatesOut = await fatesOf(db, projectKey, args.fates_since);
-  const extra = { ...(decided ? { decided } : {}), ...fatesOut };
+  const extra = { ...(decided ? { decided } : {}), ...(retired ? { retired } : {}), ...fatesOut };
   if (since === undefined || since === null || since === '') {
     const outcomes = (await db.query(`SELECT * FROM outcomes WHERE project_key = ? ORDER BY recorded_at DESC, ref DESC LIMIT ${OUTCOMES_MAX}`, [projectKey])).map(toOutcome);
     return { rules, outcomes, ...extra };
@@ -145,6 +147,43 @@ export async function reflectSync(deps, args, o = {}) {
   const page = await db.query(`SELECT * FROM outcomes WHERE project_key = ? AND recorded_at >= ? ORDER BY recorded_at, ref LIMIT ${OUTCOMES_MAX + 1}`, [projectKey, since]);
   const outcomes = page.slice(0, OUTCOMES_MAX).map(toOutcome);
   return page.length > OUTCOMES_MAX ? { rules, outcomes, outcomes_more: true, ...extra } : { rules, outcomes, ...extra };
+}
+
+/**
+ * Applies the runner's local retirements (`retired_json`, follow-up 2026-11-25): each `{id, retired_by, retired_at,
+ * note?}` is ONE compare-and-set accepted -> retired, recorded with the person who retired it on their machine. Only a
+ * person retires a team's rule, as in the skill: `retired_by` must be `human:<name>`, else `refused`. A rule already
+ * retired answers `present` (a replay, or a teammate retired it first); a rule in any other state, or unknown,
+ * answers `conflict` with `current` and nothing changes.
+ * @param {Deps} deps
+ * @param {string} projectKey
+ * @param {unknown[]} records
+ * @returns {Promise<import('./types.mjs').RetireAnswer[]>}
+ */
+async function retireLocal(deps, projectKey, records) {
+  const { db } = deps;
+  /** @type {import('./types.mjs').RetireAnswer[]} */
+  const out = [];
+  for (const raw of records) {
+    const r = /** @type {Record<string, any>} */ (isObj(raw) ? raw : {});
+    const id = typeof r.id === 'string' ? r.id : '';
+    /** @param {string} why */
+    const refuse = (why) => out.push({ id, result: 'refused', why });
+    if (!RULE_ID_RE.test(id)) { refuse('id must be 1-64 characters of letters, digits and . _ : -'); continue; }
+    if (typeof r.retired_by !== 'string' || !DECIDER_RE.test(r.retired_by)) { refuse('retired_by is a decider <kind>:<name>'); continue; }
+    if (!r.retired_by.startsWith('human:')) { refuse(`a rule is retired by a person (human:<name>), got ${r.retired_by}`); continue; }
+    if (!isIso(r.retired_at)) { refuse('retired_at must be an ISO 8601 timestamp'); continue; }
+    if (r.note !== undefined && (typeof r.note !== 'string' || r.note.length > NOTE_MAX)) { refuse(`note is a string of at most ${NOTE_MAX} characters`); continue; }
+    const res = await db.exec(
+      "UPDATE rules SET state = 'retired', decided_by = ?, decided_at = ? WHERE project_key = ? AND id = ? AND state = 'accepted'",
+      [r.retired_by, r.retired_at, projectKey, id],
+    );
+    if (res.affectedRows === 1) { out.push({ id, result: 'retired' }); continue; }
+    const now = (await db.query('SELECT state FROM rules WHERE project_key = ? AND id = ?', [projectKey, id]))[0];
+    if (now?.state === 'retired') out.push({ id, result: 'present' });
+    else out.push({ id, result: 'conflict', current: now ? String(now.state) : 'not-found', why: `rule ${id} is ${now ? now.state : 'not in this inbox'}, not accepted` });
+  }
+  return out;
 }
 
 /** Fates per `dowser_reflect_sync` answer. */
@@ -336,7 +375,17 @@ export function checkTrust(raw) {
     }
     known = /** @type {Record<string, Record<string, number>>} */ (t.known_work);
   }
-  return /** @type {import('./types.mjs').Trust} */ (known ? { slices, events, known_work: known } : { slices, events });
+  // the overrules of each accepted rule (follow-up 2026-11-25): rule id -> distinct cards kept over its hold (>= 1)
+  /** @type {Record<string, number> | undefined} */
+  let overrules;
+  if (t.overrules !== undefined) {
+    if (!isObj(t.overrules) || Object.keys(t.overrules).length > RULES_MAX * 10
+      || !Object.entries(t.overrules).every(([id, n]) => RULE_ID_RE.test(id) && Number.isInteger(n) && /** @type {number} */ (n) >= 1)) {
+      throw new AppError('bad-input', `trust_json.overrules must map at most ${RULES_MAX * 10} rule ids to counts >= 1`);
+    }
+    overrules = /** @type {Record<string, number>} */ (t.overrules);
+  }
+  return /** @type {import('./types.mjs').Trust} */ (omitAbsent({ slices, events, known_work: known, overrules }));
 }
 
 /**
@@ -618,7 +667,12 @@ export async function reflectData(deps, p) {
     })),
     pushes: await pushRetros(db, projectKey),
     lens_yield,
-    rules: ruleRows.map((r) => omitAbsent({ ...toRuleRow(r), decided_by_name: r.decided_by ? names[String(r.decided_by)] : undefined })),
+    rules: ruleRows.map((r) => {
+      // an accepted rule carries the skill's overrule count as last synced; RETIRE_OVERRULES or more flags it for retirement
+      const n = r.state === 'accepted' ? stored?.overrules?.[String(r.id)] : undefined;
+      return omitAbsent({ ...toRuleRow(r), decided_by_name: r.decided_by ? names[String(r.decided_by)] : undefined,
+        overrules: n, retire: n !== undefined && n >= RETIRE_OVERRULES ? true : undefined });
+    }),
     candidates: await candidatesOf(deps, projectKey),
     outcomes: outcomeRows.map((r) => omitAbsent({ ...toOutcome(r), title: String(r.title), decided_by_name: names[String(r.decided_by)] })),
     ...(trust ? { trust } : {}),
