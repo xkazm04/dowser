@@ -11,7 +11,10 @@
 // A `ticket`, `page`, `goal` or `dep` ref must have been fetched THIS run: it is looked up in the run's
 // sources_cache (same type and ref, written by `ingest-sources` / `deps`); one that is not there drops the card
 // with note `ref-not-ingested:<type>:<ref>` - an unconnected run never ingested any, so such a card was never
-// valid. `git` and `sarif` evidence is passed through unchecked and reported as such - the agent judges it - but a
+// valid. A `ticket`, `page` or `goal` row that carries a `quote` must also hold those words: the quote, whitespace-
+// squashed, is a literal substring of the fetched title or body (store.sourceQuote), else the card drops with note
+// `verify-failed:<type>:<ref>`; propose checks it first, so a wrong first quote never takes the evidence key (a bare
+// ref keeps the identity check alone). `git` and `sarif` evidence is passed through unchecked and reported as such - the agent judges it - but a
 // card whose evidence is ONLY git/sarif has nothing verify could check and drops with note `no-checkable-evidence`.
 // When several refs fail, the first in evidence order names the note.
 // A `verified` or `pushed` card the run grew (a re-propose with new evidence) is not moved: only its unchecked rows
@@ -29,7 +32,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { QUOTED_TYPES, isOneOf } from './model.mjs';
 import { parseRef, squash } from './fingerprint.mjs';
-import { assertedEvidence, candidatesOfRun, checkedEvidence, grownOfRun, markRechecked, move, requireRunning } from './store.mjs';
+import { QUOTED_SOURCE_TYPES, assertedEvidence, candidatesOfRun, checkedEvidence, grownOfRun, markRechecked, move, requireRunning, sourceQuote } from './store.mjs';
 import { allocateRun } from './budget.mjs';
 import { loadLensPack } from './memory.mjs';
 import { commitDate, commitsSince, fileAt, hasCommit } from './git.mjs';
@@ -48,7 +51,8 @@ export const INGESTED_TYPES = /** @type {const} */ (['ticket', 'page', 'goal', '
 /**
  * @typedef {{found: 'near-line' | 'in-file' | false, why?: string, line?: number, claimed_line?: number, drift?: number}} Found
  * @typedef {{type: string, ref: string} & Found} Check
- * @typedef {{type: string, ref: string, ingested: boolean}} SourceCheck
+ * @typedef {{type: string, ref: string, ingested: boolean, quote?: 'found' | 'not-found'}} SourceCheck
+ *   `quote`: a ticket/page/goal row's quote checked against the text this run fetched (absent for a bare ref).
  * @typedef {{type: string, ref: string, checked: false}} Unchecked
  * @typedef {{value: number, source: 'git-90d' | 'card', claimed?: number}} BusFactor
  * @typedef {{fp: string, result: 'verified' | 'dropped', note?: string, checks: Check[], sources: SourceCheck[], unchecked: Unchecked[], bus_factor?: BusFactor}} FpResult
@@ -230,8 +234,13 @@ export function verifyRun(db, root, runId, budget = {}) {
         if (f.found === false) { ok = false; note ??= `verify-failed:${ref}`; }
       } else if (isOneOf(INGESTED_TYPES, e.type)) {
         const ingested = cached.get(runId, e.type, ref.trim()) !== undefined;
-        sources.push({ type: e.type, ref, ingested });
-        if (!ingested) { ok = false; note ??= `ref-not-ingested:${e.type}:${ref}`; }
+        // a quoted ticket/page/goal row: the words must be in the text this run fetched (propose already refused a
+        // quote that was not, `quote_failed`); a bare ref keeps the identity check alone
+        const quoted = isOneOf(QUOTED_SOURCE_TYPES, e.type) && (e.quote_failed === true || typeof e.quote === 'string');
+        const q = !quoted || !ingested ? undefined
+          : e.quote_failed === true || sourceQuote(db, runId, e.type, ref, String(e.quote)) !== 'found' ? 'not-found' : 'found';
+        sources.push({ type: e.type, ref, ingested, ...(q ? { quote: q } : {}) });
+        if (!ingested) { ok = false; note ??= `ref-not-ingested:${e.type}:${ref}`; } else if (q === 'not-found') { ok = false; note ??= `verify-failed:${e.type}:${ref}`; }
       } else {
         unchecked.push({ type: e.type, ref, checked: false });
       }

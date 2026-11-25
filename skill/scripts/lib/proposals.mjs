@@ -6,7 +6,7 @@ import {
   DECIDER_RE, DowserError, MoveRefused, STATUSES,
   canMove, deciderAllowed, decisionProblem, isOneOf, resurfaces, validateCandidate,
 } from './model.mjs';
-import { evidenceKey, fingerprint, normalizeAnchor, normalizeTopic } from './fingerprint.mjs';
+import { evidenceKey, fingerprint, normalizeAnchor, normalizeTopic, squash } from './fingerprint.mjs';
 import { SYSTEM_DECIDER, clean, localDate, now, requireRunning, sql, tx } from './store-core.mjs';
 import { closestPrecedent, predictionOf, scoreOf } from './predict.mjs';
 
@@ -123,10 +123,33 @@ export function assertedEvidence(db, fp) {
   /** @type {Row[]} */
   const out = [];
   for (const a of /** @type {Row[]} */ (JSON.parse(p.asserted_json))) {
+    // a source quote propose refused (not in the fetched text) has no row: it comes back marked, so verify drops the card
+    if (a.quote_failed === true) { out.push({ type: a.type, ref: a.ref, key: a.key, quote_failed: true }); continue; }
     const row = /** @type {Row | undefined} */ (get.get(fp, a.type, a.key));
     if (row) out.push(/** @type {Row} */ (clean({ ...row, ref: a.ref, line: a.line ?? null })));
   }
   return out;
+}
+
+/** The source types whose `quote` is checked against the text the run fetched (sourceQuote). */
+export const QUOTED_SOURCE_TYPES = /** @type {const} */ (['ticket', 'page', 'goal']);
+
+/**
+ * Whether a ticket, page or goal quote is in the text this run fetched for that ref (`sources_cache` title or body,
+ * both whitespace-squashed, the quote a literal substring of one): `found`, `not-found`, or `not-cached` when the
+ * run holds no row for the ref (verify reports that as ref-not-ingested).
+ * @param {Db} db
+ * @param {string} runId
+ * @param {string} type
+ * @param {string} ref
+ * @param {string} quote
+ * @returns {'found' | 'not-found' | 'not-cached'}
+ */
+export function sourceQuote(db, runId, type, ref, quote) {
+  const row = /** @type {Row | undefined} */ (db.prepare('SELECT title, body FROM sources_cache WHERE run_id = ? AND type = ? AND ref = ?').get(runId, type, ref.trim()));
+  if (!row) return 'not-cached';
+  const q = squash(quote);
+  return [row.title, row.body].some((t) => typeof t === 'string' && squash(t).includes(q)) ? 'found' : 'not-found';
 }
 
 /**
@@ -250,6 +273,12 @@ export function propose(db, runId, input, { kinds, versions, roles }) {
       for (const e of c.evidence) {
         const k = evidenceKey(e);
         const id = `${e.type}\u0000${k.key}`;
+        // a ticket/page/goal quote not in the text this run fetched is not appended, so it cannot hold the evidence key
+        // against a corrected re-propose; it is asserted as failed and verify drops the card (verify-failed:<type>:<ref>)
+        if (e.quote !== undefined && isOneOf(QUOTED_SOURCE_TYPES, e.type) && sourceQuote(db, runId, e.type, e.ref, e.quote) === 'not-found') {
+          asserted.set(id, { type: e.type, key: k.key, ref: e.ref.trim(), quote_failed: true });
+          continue;
+        }
         const role = e.role ?? roles?.[c.lens]?.[e.type];
         asserted.set(id, clean({ type: e.type, key: k.key, ref: e.ref.trim(), line: k.line, role, role_by: role === undefined ? undefined : e.role !== undefined ? 'judge' : 'pack' }) ?? {});
         if (known.has(id)) continue;

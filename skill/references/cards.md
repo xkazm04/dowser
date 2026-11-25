@@ -122,9 +122,9 @@ decorate. A view with nothing to compare is noise, and noise counts against the 
 | `code` | `path:line`, repo-relative | **required**, one line copied verbatim | `verify` re-reads it. A wrong quote drops the card. |
 | `doc` | `path:line` of an in-repo doc | **required**, verbatim | Same as code. |
 | `git` | a commit id, or `path` with a short log summary | optional | For "changed in", "removed in" and ownership claims. Never alone: a card whose evidence is only `git`/`sarif` drops (`no-checkable-evidence`). |
-| `ticket` | the `ref` `ingest-sources` returned | optional, a short phrase | Add `url`. Cite only refs this run ingested: `verify` drops any other (`ref-not-ingested:ticket:<ref>`). |
-| `page` | the `ref` `ingest-sources` returned | optional, the contradicted sentence | Add `url`. Same ingested-only rule. |
-| `goal` | the `ref` `ingest-sources` returned | optional | Add `url`. Same ingested-only rule. |
+| `ticket` | the `ref` `ingest-sources` returned | optional, a short phrase copied from its title or body | Add `url`. Cite only refs this run ingested: `verify` drops any other (`ref-not-ingested:ticket:<ref>`). A `quote` must be words the fetched title or body holds (whitespace aside): a paraphrase drops the card (`verify-failed:ticket:<ref>`). |
+| `page` | the `ref` `ingest-sources` returned | optional, the contradicted sentence, copied | Add `url`. Same ingested-only and copied-quote rules. |
+| `goal` | the `ref` `ingest-sources` returned | optional, copied | Add `url`. Same ingested-only and copied-quote rules. |
 | `dep` | the `ref` `deps` returned: `<manifest or lockfile>#<package>@<version>` | optional, the advisory id | Cite only refs `deps` returned this run; `verify` drops any other. Pair it with a `code` quote of the manifest or lockfile line. |
 | `sarif` | `<file>#<ruleId>@<location>` | optional | Only from a SARIF or CycloneDX file the runner supplied. |
 
