@@ -128,6 +128,9 @@ export default function Inbox({ context }) {
   // No inbox at all: the first-run panel, never the "all decided" empty state.
   const firstRun = ready && data.inboxes.length === 0;
   const sample = sampleShown(data.inboxes, data.projectKey);
+  // the sample's last open card was decided on this page and no undo window is still open: the strip reads the score
+  const sampleDecided = Boolean(sample) && ready && !hasRows && !next && data.status === 'open' && tally.total > 0
+    && !cw.toasts.some((t) => t.kind === 'undo');
   /** Select the inbox (here: the sample, after it loaded or was removed) and load it; a same-key pick reloads. */
   const showInbox = (key) => { if (key === data.projectKey) data.reload(); else data.setProjectKey(key); };
   return (
@@ -138,7 +141,7 @@ export default function Inbox({ context }) {
       />
       <h1 className="dwr-visually-hidden">Dowser inbox</h1>
       {sample && (
-        <SampleStrip inbox={sample} context={context} notify={cw.notify} onBeforeRemove={cw.flush} onRemoved={() => showInbox('')} />
+        <SampleStrip inbox={sample} context={context} notify={cw.notify} onBeforeRemove={cw.flush} onRemoved={() => showInbox('')} decided={sampleDecided} />
       )}
 
       {load.status === 'loading' && <LoadingBody wide={wide} />}

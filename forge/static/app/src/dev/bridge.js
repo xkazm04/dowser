@@ -41,6 +41,25 @@ const surface = () => (location.hash.slice(1).match(/^[a-z-]+/) ?? ['inbox'])[0]
 let nextIssue = 102;
 
 let cards = structuredClone(CARDS);
+/** As the server's reflect.mjs predictionOf: the sample cards decided here, scored against their predicted verdict. */
+function samplePrediction() {
+  const RANK = { accept: 2, defer: 1, reject: 0, accepted: 2, snoozed: 1, rejected: 0 };
+  const scored = cards.filter((c) => c.sample && c.predicted_verdict && ['accepted', 'rejected', 'snoozed'].includes(c.status));
+  if (!scored.length) return {};
+  const count = (list) => {
+    const n = list.length;
+    const agreed = list.filter((c) => RANK[c.predicted_verdict] === RANK[c.status]).length;
+    const over = list.filter((c) => RANK[c.predicted_verdict] > RANK[c.status]).length;
+    return { n, agreed, overrated: over, underrated: n - agreed - over, ...(n >= 5 ? { rate: Math.round((agreed / n) * 100) / 100 } : {}) };
+  };
+  const lenses = [...new Set(scored.map((c) => c.lens))].map((lens) => ({ lens, ...count(scored.filter((c) => c.lens === lens)) }));
+  const misses = scored.filter((c) => RANK[c.predicted_verdict] !== RANK[c.status]).reverse().slice(0, 5).map((c) => ({
+    ref: c.ref, title: c.title, lens: c.lens, predicted: c.predicted_verdict, ...(c.predicted_why ? { predicted_why: c.predicted_why } : {}), status: c.status,
+    ...(c.reason ? { reason: c.reason } : {}), ...(c.note ? { note: c.note } : {}), decided_at: c.decided_at ?? new Date().toISOString(),
+  }));
+  return { prediction: { ...count(scored), lenses, misses } };
+}
+
 // The sample inbox: absent until sample.load (or &sample), as on a fresh site. &empty hides the acme inboxes only.
 const sampleInbox = structuredClone(SAMPLE_INBOX);
 let sampleLoaded = false;
@@ -261,7 +280,7 @@ const handlers = {
   'reflect.data'({ project_key }) {
     if (!project_key) throw err('bad-input', 'project_key is required.');
     if (!known(project_key)) throw err('unknown-project', `No inbox ${project_key}.`);
-    if (project_key === SAMPLE_KEY) return SAMPLE_REFLECT;
+    if (project_key === SAMPLE_KEY) return { ...SAMPLE_REFLECT, ...samplePrediction() };
     if (empty()) return EMPTY_REFLECT;
     let out = reflect[project_key] ?? EMPTY_REFLECT;
     const latest = params().get('latest');

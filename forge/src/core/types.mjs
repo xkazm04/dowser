@@ -192,9 +192,19 @@ export const RECORD_MAX = 50;
  *   still_in_code?: true, recurred?: true}} OutcomeCandidate  accepted, no outcome yet; `done` = delivered in Jira (an
  *   issue event, else the polled status category); `delivery` from issue events, `code_state` from the skill's
  *   re-check (core/delivery.mjs); `still_in_code` = done in Jira while the quoted problem is still present
+ * @typedef {{n: number, agreed: number, overrated: number, underrated: number, rate?: number}} PredictionCount
+ *   "Did Dowser call it?" over n scored decisions: `agreed` matched the predicted verdict (accept = accepted, reject =
+ *   rejected, defer = snoozed); `overrated` = predicted above the decision, `underrated` = below. `rate` (agreed / n, two
+ *   decimals) only from n = 5: below that the figure is counts only.
+ * @typedef {{ref: string, title: string, lens: string, predicted: 'accept' | 'reject' | 'defer', predicted_why?: string,
+ *   status: 'accepted' | 'rejected' | 'snoozed', reason?: string, note?: string, decided_at: string}} PredictionMiss
+ * @typedef {PredictionCount & {lenses: (PredictionCount & {lens: string})[], misses: PredictionMiss[]}} Prediction
+ *   scored on people's accept / reject / snooze verdicts of cards that carried a prediction, as stamped at decision time
+ *   (merges and a delegate's verdicts apart); misses = the newest 5. Omitted from ReflectData until one is scored.
  * @typedef {{totals: Record<InboxStatus, number>, rejects: RejectCount[], notes: DecisionNote[], pushes: PushRetro[],
  *   lens_yield: LensYield[], rules: RuleRow[], candidates: OutcomeCandidate[], outcomes: (Outcome & {title: string, decided_by_name?: string})[],
- *   trust?: Trust & {updated_at: string}, verdicts_by: {human: Record<VerdictStatus, number>, delegate: Record<VerdictStatus, number>}}} ReflectData
+ *   trust?: Trust & {updated_at: string}, verdicts_by: {human: Record<VerdictStatus, number>, delegate: Record<VerdictStatus, number>},
+ *   prediction?: Prediction}} ReflectData
  *   verdicts_by: every verdict in the inbox's log, counted apart for people and for a delegate (`delegate:` decider).
  *   pushes: newest 8. notes: newest 10 that carry a note. candidates: done ones first, at most 20. trust: as the
  *   skill last synced it (omitted until it sends one).

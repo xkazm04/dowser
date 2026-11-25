@@ -4,14 +4,17 @@
 // card carry `sample: true`; nothing here derives it from the key.
 // The strip sits under the toolbar on the inbox, the Opportunity map and Learning whenever the sample is the selected
 // inbox. It names the scanned commit, says Accept creates real issues, points to Settings while the sample has no
-// Jira project, and removes the sample (confirm -> `sample.remove` -> a toast -> the page reloads).
-import React, { useState } from 'react';
+// Jira project, and removes the sample (confirm -> `sample.remove` -> a toast -> the page reloads). Once the judge has
+// decided the sample's cards it adds one line: how many of those decisions Dowser's predicted verdict matched
+// ("Did Dowser call it?", `reflect.data` prediction).
+import React, { useEffect, useState } from 'react';
 import { router } from '@forge/bridge';
 import { call } from '../api.js';
 import { Button, Dialog, Lozenge, SectionMessage } from './ui.jsx';
 import { formatDay, plural } from './labels.js';
 import { pageUrl } from './deeplink.js';
 import { safeHref } from '../safeHref.js';
+import { predictionLine } from '../routes/reflect/readouts.js';
 
 /** The sample's name in an inbox picker. */
 export const SAMPLE_NAME = 'Sample - Dowser self-scan';
@@ -57,12 +60,28 @@ export function SampleChip() {
  *   notify: (message: string, kind?: 'info' | 'error') => void,
  *   onRemoved: () => void,
  *   onBeforeRemove?: () => void,
+ *   prediction?: any,
+ *   decided?: boolean,
  * }} props
  *   `context` is the Forge context (the Settings link is built from its location); `notify` shows the toast after the
  *   removal; `onRemoved` reloads the page; `onBeforeRemove` commits pending undo windows first (the inbox).
+ *   `prediction` = the "Did Dowser call it?" figure when the page has it (Learning); `decided` = every sample card on
+ *   the page is decided and committed (the inbox), so the strip reads the figure itself, once.
  */
-export function SampleStrip({ inbox, context, notify, onRemoved, onBeforeRemove }) {
+export function SampleStrip({ inbox, context, notify, onRemoved, onBeforeRemove, prediction, decided = false }) {
   const [confirm, setConfirm] = useState(false);
+  const [read, setRead] = useState(/** @type {any} */ (undefined));
+  useEffect(() => {
+    if (prediction !== undefined || !decided) return undefined;
+    let live = true;
+    // the last decision's call has just left its undo window; give it a moment to land before reading the score
+    const t = setTimeout(() => {
+      call('reflect.data', { project_key: inbox.project_key }).then((d) => { if (live) setRead(d?.prediction ?? null); }, () => {});
+    }, 1500);
+    return () => { live = false; clearTimeout(t); };
+  }, [prediction, decided, inbox.project_key]);
+  const calls = predictionLine(prediction ?? read ?? undefined);
+  const learning = decided ? pageUrl(context?.extension?.location, 'reflect') : undefined;
   const [state, setState] = useState(/** @type {'idle'|'removing'|string} */ ('idle'));
   const src = inbox.source ?? {};
   const sha = src.head_sha ? src.head_sha.slice(0, 7) : '';
@@ -95,6 +114,12 @@ export function SampleStrip({ inbox, context, notify, onRemoved, onBeforeRemove 
         {bits.length > 0 && <> ({bits.map((b, i) => <React.Fragment key={i}>{i > 0 && ', '}{b}</React.Fragment>)})</>}.
         {' '}Accept creates real Jira issues labelled <code>dowser-sample</code>.
       </p>
+      {calls && (
+        <p className="dw-sample__calls">
+          {calls}
+          {learning && <> <a href={learning} onClick={(e) => { e.preventDefault(); router.navigate(learning).catch(() => {}); }}>See the misses on Learning</a></>}
+        </p>
+      )}
       <span className="dw-sample__act">
         {!inbox.jira_project_key && settings && (
           <a href={settings} className="dw-sample__link" onClick={(e) => { e.preventDefault(); router.navigate(settings).catch(() => {}); }}>Choose a Jira project</a>

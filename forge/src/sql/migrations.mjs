@@ -304,4 +304,9 @@ export const MIGRATIONS = Object.freeze([
   { name: 'v034_inboxes_delegate_rejects', statement: 'ALTER TABLE inboxes ADD COLUMN delegate_rejects_per_day INT' },
   // The Jira issue a merge of this open item already commented on, so a retry after a failed record posts no second copy.
   { name: 'v035_proposals_merge_comment_on', statement: 'ALTER TABLE proposals ADD COLUMN merge_comment_on VARCHAR(255)' },
+  // "Did Dowser call it?" (core/reflect.mjs predictionOf): the card's predicted verdict (accept | reject | defer) and its
+  // why, stamped on the verdict at decision time, so a later re-push that changes the card's prediction cannot change
+  // what was scored. NULL = the card carried no prediction then (or a verdict from before v036 the backfill could not read).
+  { name: 'v036_verdicts_predicted_verdict', statement: 'ALTER TABLE verdicts ADD COLUMN predicted_verdict VARCHAR(8)' },
+  { name: 'v037_verdicts_predicted_why', statement: 'ALTER TABLE verdicts ADD COLUMN predicted_why TEXT' },
 ]);

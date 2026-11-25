@@ -5,10 +5,10 @@
 //
 // Everything the Learning tab shows is derived from proposals, pushes, the verdict log and the two new tables
 // (`rules`, `outcomes`); nothing is stored twice.
-import { LENSES, isOneOf } from '../shared/model.mjs';
+import { LENSES, VERDICTS, isOneOf } from '../shared/model.mjs';
 import { namesOf } from './names.mjs';
 import { logLine } from './observe.mjs';
-import { findProposal, needInbox, refuseSampleKey, toProposal } from './store.mjs';
+import { counterValue, findProposal, needInbox, nextCounter, refuseSampleKey, toProposal } from './store.mjs';
 import { DELEGATE_KIND, INBOX_STATUSES, NOTE_MAX, OUTCOMES_MAX, OUTCOME_RATINGS, RULES_MAX, RULE_TEXT_MAX, RULE_TITLES_MAX, TRUST_EVENTS_MAX, TRUST_SLICES_MAX, VERDICT_STATUSES } from './types.mjs';
 import { AppError, DuplicateKey, errTag, isIso, isObj, needStr, omitAbsent, optStr, sqlv, str } from './util.mjs';
 import { deciderOf } from './verdicts.mjs';
@@ -436,6 +436,11 @@ export async function reflectData(deps, p) {
     const s = String(r.status);
     if (isOneOf(VERDICT_STATUSES, s)) side[/** @type {VerdictStatus} */ (s)] += Number(r.n);
   }
+  // verdicts from before v036 get their prediction once, so an existing inbox has a figure on its first read
+  try { await backfillPredictions(deps, { budgetMs: 3000 }); } catch (e) {
+    logLine(deps, { dowser: 'warn', what: 'prediction backfill', error: errTag(e) });
+  }
+  const prediction = await predictionOf(db, projectKey);
 
   return {
     totals: /** @type {ReflectData['totals']} */ (totals),
@@ -451,7 +456,127 @@ export async function reflectData(deps, p) {
     outcomes: outcomeRows.map((r) => omitAbsent({ ...toOutcome(r), title: String(r.title), decided_by_name: names[String(r.decided_by)] })),
     ...(trust ? { trust } : {}),
     verdicts_by,
+    ...(prediction ? { prediction } : {}),
   };
+}
+
+// --------------------------------------------------------------------------------- "Did Dowser call it?"
+
+/** Below this many scored decisions a figure is counts only, never a percentage. */
+export const PREDICTION_RATE_MIN = 5;
+/** The newest misses shown with Dowser's why beside the person's reason. */
+export const PREDICTION_MISSES = 5;
+/** What each predicted verdict means as a decision; the order ranks them (overrated = predicted above the decision). */
+const CALL_RANK = /** @type {const} */ ({ accept: 2, defer: 1, reject: 0 });
+const STATUS_RANK = /** @type {const} */ ({ accepted: 2, snoozed: 1, rejected: 0 });
+/** The verdict rows a prediction is scored on: a person's accept, reject or snooze of a card that carried one. Merges
+ * are not an answer to "should we do this", and a delegate's verdicts never pass for a person's (`?` = the delegate kind). */
+const SCORED = `v.project_key = ? AND v.predicted_verdict IS NOT NULL AND v.status IN ('accepted', 'rejected', 'snoozed') AND v.decided_by NOT LIKE ?`;
+const AGREES = `((v.predicted_verdict = 'accept' AND v.status = 'accepted') OR (v.predicted_verdict = 'reject' AND v.status = 'rejected')
+  OR (v.predicted_verdict = 'defer' AND v.status = 'snoozed'))`;
+
+/**
+ * @param {number} n @param {number} agreed @param {number} over @param {number} under
+ * @returns {import('./types.mjs').PredictionCount}
+ */
+const countOf = (n, agreed, over, under) => /** @type {import('./types.mjs').PredictionCount} */ (omitAbsent({
+  n, agreed, overrated: over, underrated: under, rate: n >= PREDICTION_RATE_MIN ? Math.round((agreed / n) * 100) / 100 : undefined,
+}));
+
+/**
+ * "Did Dowser call it?": how often the card's predicted verdict, as stamped on each verdict at decision time
+ * (verdicts.mjs predictionOf), matched the person's decision, per lens and overall, split into overrated (Dowser
+ * called it higher than the person: accept over snooze or reject, defer over reject) and underrated; plus the newest
+ * misses with Dowser's why beside the person's reason. Every verdict row counts once: a card reopened and decided again
+ * is scored on each decision, against the prediction it carried at that moment. One grouped read and one read of the
+ * misses. Undefined when no decision has been scored (unmeasured, not zero).
+ * @param {Db} db
+ * @param {string} projectKey
+ * @returns {Promise<import('./types.mjs').Prediction | undefined>}
+ */
+export async function predictionOf(db, projectKey) {
+  const groups = await db.query(
+    `SELECT p.lens, v.predicted_verdict AS pv, v.status, COUNT(*) AS n FROM verdicts v
+      JOIN proposals p ON p.project_key = v.project_key AND p.fp = v.fp
+      WHERE ${SCORED} GROUP BY p.lens, v.predicted_verdict, v.status`,
+    [projectKey, `${DELEGATE_KIND}:%`],
+  );
+  /** @type {Map<string, [number, number, number, number]>} */
+  const byLens = new Map();
+  const all = [0, 0, 0, 0];
+  for (const g of groups) {
+    const pv = String(g.pv);
+    const st = String(g.status);
+    if (!isOneOf(VERDICTS, pv) || !(st in STATUS_RANK)) continue;
+    const n = Number(g.n);
+    const d = CALL_RANK[/** @type {keyof typeof CALL_RANK} */ (pv)] - STATUS_RANK[/** @type {keyof typeof STATUS_RANK} */ (st)];
+    const row = byLens.get(String(g.lens)) ?? [0, 0, 0, 0];
+    byLens.set(String(g.lens), row);
+    for (const r of [row, all]) { r[0] += n; if (d === 0) r[1] += n; else if (d > 0) r[2] += n; else r[3] += n; }
+  }
+  if (all[0] === 0) return undefined;
+  const missRows = await db.query(
+    `SELECT v.external_ref, v.status, v.reason, v.note, v.predicted_verdict, v.predicted_why, v.decided_at, p.title, p.lens FROM verdicts v
+      JOIN proposals p ON p.project_key = v.project_key AND p.fp = v.fp
+      WHERE ${SCORED} AND NOT ${AGREES} ORDER BY v.decided_at DESC, v.seq DESC LIMIT ${PREDICTION_MISSES}`,
+    [projectKey, `${DELEGATE_KIND}:%`],
+  );
+  return {
+    ...countOf(all[0], all[1], all[2], all[3]),
+    lenses: [...byLens.entries()].sort(([a], [b]) => lensRank(a) - lensRank(b) || a.localeCompare(b))
+      .map(([lens, r]) => ({ lens, ...countOf(r[0], r[1], r[2], r[3]) })),
+    misses: missRows.map((r) => /** @type {import('./types.mjs').PredictionMiss} */ (omitAbsent({
+      ref: String(r.external_ref), title: String(r.title), lens: String(r.lens), predicted: r.predicted_verdict, predicted_why: r.predicted_why,
+      status: r.status, reason: r.reason, note: r.note, decided_at: String(r.decided_at),
+    }))),
+  };
+}
+
+/** Marks the one-time backfill of predictions on verdicts from before v036 as done. */
+const PREDICTION_BACKFILL = 'predictions_backfill_v1';
+/** Verdict rows the backfill reads a page. */
+const PREDICTION_BACKFILL_PAGE = 200;
+
+/**
+ * Once per installation: stamps the prediction on verdicts logged before v036 from the card as it is stored now
+ * (`proposals.record_json`), so existing inboxes have a "Did Dowser call it?" figure on day one. Only rows whose card
+ * carries a prediction are read (a portable LIKE; the JSON is checked in code). Runs from the migrate trigger and, until
+ * it has finished once, from `reflect.data` within `budgetMs`; an unfinished run resumes on the next call (stamped rows
+ * no longer match). A verdict decided after v036 is stamped at decision time and never touched here.
+ * @param {Deps} deps
+ * @param {{budgetMs?: number, page?: number}} [o]
+ * @returns {Promise<{stamped: number, more?: true}>}
+ */
+export async function backfillPredictions(deps, { budgetMs = 5000, page = PREDICTION_BACKFILL_PAGE } = {}) {
+  const { db } = deps;
+  if (await counterValue(db, PREDICTION_BACKFILL) > 0) return { stamped: 0 };
+  const start = deps.now().getTime();
+  let stamped = 0;
+  let after = { key: '', seq: 0 };
+  for (;;) {
+    const rows = await db.query(
+      `SELECT v.project_key, v.seq, p.record_json FROM verdicts v JOIN proposals p ON p.project_key = v.project_key AND p.fp = v.fp
+        WHERE v.predicted_verdict IS NULL AND p.record_json LIKE '%"predicted_verdict"%' AND (v.project_key > ? OR (v.project_key = ? AND v.seq > ?))
+        ORDER BY v.project_key, v.seq LIMIT ${page}`,
+      [after.key, after.key, after.seq],
+    );
+    for (const r of rows) {
+      if (deps.now().getTime() - start >= budgetMs) return { stamped, more: true };
+      /** @type {any} */
+      let rec;
+      try { rec = JSON.parse(String(r.record_json)); } catch { continue; }
+      if (!isOneOf(VERDICTS, rec?.predicted_verdict)) continue;
+      const why = typeof rec.predicted_why === 'string' && rec.predicted_why.trim() ? rec.predicted_why : null;
+      const u = await db.exec('UPDATE verdicts SET predicted_verdict = ?, predicted_why = ? WHERE project_key = ? AND seq = ? AND predicted_verdict IS NULL',
+        [rec.predicted_verdict, why, String(r.project_key), Number(r.seq)]);
+      stamped += u.affectedRows;
+    }
+    if (rows.length < page) break;
+    const last = rows[rows.length - 1];
+    after = { key: String(last.project_key), seq: Number(last.seq) };
+  }
+  await nextCounter(db, PREDICTION_BACKFILL);
+  return { stamped };
 }
 
 /** @param {string} lens */

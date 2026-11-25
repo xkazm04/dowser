@@ -379,6 +379,8 @@
 :root .dw-sample__text code { font-size: 12px; }
 :root .dw-sample__act { display: inline-flex; align-items: center; gap: 12px; flex: none; }
 :root .dw-sample__link { font-weight: 500; }
+/* "Did Dowser call it?" after the sample is decided: its own full-width line, under the text and actions */
+:root .dw-sample__calls { margin: 0; flex: 1 1 100%; order: 3; font-weight: 500; }
 :root .dw-sample .dw-sample__remove { background: var(--ds-background-neutral, #0515240F); }
 :root .dw-sample .dw-sample__remove:hover { background: var(--ds-background-neutral-hovered, #0B120E24); }
 

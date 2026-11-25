@@ -7,7 +7,7 @@
 // appended. Forge SQL has no multi-statement transaction (ports.mjs), so if the append is lost the stamp is
 // the record: `repairVerdicts` rebuilds the missing row before every pull. An accept creates the Jira issue
 // FIRST; a Jira failure writes nothing and the item stays open.
-import { REASONS, decisionProblem, isOneOf } from '../shared/model.mjs';
+import { REASONS, VERDICTS, decisionProblem, isOneOf } from '../shared/model.mjs';
 import { issueDescription, mergeComment } from './adf.mjs';
 import { cardOf, toCard, toVerdict } from './cards.mjs';
 import { delegateName } from './names.mjs';
@@ -67,6 +67,20 @@ function noteOf(v) {
 const seqName = (projectKey) => `seq:${projectKey}`;
 
 /**
+ * The card's predicted verdict and its why as the row holds them now (the decision's moment): stamped on the verdict
+ * row so a later re-push cannot change what "Did Dowser call it?" scores (core/reflect.mjs). SQL NULL when the card
+ * carries no prediction.
+ * @param {ProposalRow} p
+ * @returns {[string | null, string | null]}
+ */
+export function predictionOf(p) {
+  const v = p.record?.predicted_verdict;
+  if (!isOneOf(VERDICTS, v)) return [null, null];
+  const why = p.record?.predicted_why;
+  return [v, typeof why === 'string' && why.trim() ? why : null];
+}
+
+/**
  * Appends the verdict row for a decision stamped on `p`, unless that decision is already logged.
  * @param {Db} db
  * @param {ProposalRow} p  the row after the decision CAS (status, stamp, issue fields)
@@ -79,11 +93,12 @@ async function appendVerdict(db, p) {
   const seq = await nextCounter(db, seqName(p.project_key));
   try {
     await db.exec(
-      `INSERT INTO verdicts (seq, project_key, fp, status, reason, note, merged_into, decided_by, decided_at, external_ref, issue_ref, issue_url, via, snooze_until)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO verdicts (seq, project_key, fp, status, reason, note, merged_into, decided_by, decided_at, external_ref, issue_ref, issue_url, via, snooze_until,
+        predicted_verdict, predicted_why)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [seq, p.project_key, p.fp, p.status, sqlv(p.reason), sqlv(p.note), sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref,
         p.status === 'accepted' ? sqlv(p.issue_ref) : null, p.status === 'accepted' ? sqlv(p.issue_url) : null, p.via ?? 'inbox',
-        p.status === 'snoozed' ? sqlv(p.snooze_until) : null],
+        p.status === 'snoozed' ? sqlv(p.snooze_until) : null, ...predictionOf(p)],
     );
   } catch (e) {
     if (!(e instanceof DuplicateKey)) throw e; // logged concurrently; this seq stays a gap the pull steps over
@@ -262,7 +277,7 @@ async function openItems(db, refs) {
 
 /** The verdicts table's columns, in the order `appendVerdicts` writes them. */
 const VERDICT_COLS = ['seq', 'project_key', 'fp', 'status', 'reason', 'note', 'merged_into', 'decided_by', 'decided_at', 'external_ref',
-  'issue_ref', 'issue_url', 'via', 'snooze_until'];
+  'issue_ref', 'issue_url', 'via', 'snooze_until', 'predicted_verdict', 'predicted_why'];
 
 /**
  * Appends the verdict rows of decisions just stamped on `after` (one decision, so one `decided_at`): per inbox, one
@@ -284,7 +299,8 @@ async function appendVerdicts(db, after) {
       if (!todo.length) continue;
       const first = await nextCounterBlock(db, seqName(projectKey), todo.length);
       await insertMany(db, 'verdicts', VERDICT_COLS, todo.map((p, i) => [first + i, p.project_key, p.fp, p.status, sqlv(p.reason), sqlv(p.note),
-        sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref, null, null, p.via ?? 'inbox', p.status === 'snoozed' ? sqlv(p.snooze_until) : null]));
+        sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref, null, null, p.via ?? 'inbox', p.status === 'snoozed' ? sqlv(p.snooze_until) : null,
+        ...predictionOf(p)]));
     } catch (e) {
       console.warn(`dowser: ${ps.length} verdicts of one inbox not logged yet (${errTag(e)}); the next pull repairs them`);
     }
