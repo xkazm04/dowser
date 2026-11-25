@@ -4,7 +4,7 @@
 import { parseRef } from '../shared/fingerprint.mjs';
 import { areasOfProposal } from './areas.mjs';
 import { withNames } from './names.mjs';
-import { evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, isSampleKey, itemScope, listInboxRows, toProposal } from './store.mjs';
+import { evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, inboxRowsByKey, isSampleKey, itemScope, listInboxRows, toProposal } from './store.mjs';
 import { AppError, omitAbsent } from './util.mjs';
 import { INBOX_STATUSES, PAGE_SIZE } from './types.mjs';
 import { LENSES, isOneOf } from '../shared/model.mjs';
@@ -339,17 +339,38 @@ async function inArea(db, projectKey, area, rows) {
 }
 
 /**
- * `panel.forIssue`: the accepted proposal behind a Jira issue, and its history.
+ * `panel.forIssue`: the accepted proposal behind a Jira issue and its history, plus every finding a person merged into
+ * that issue (`merged`, oldest first): a merge into an existing Jira key stores the key in `merged_into`, and later scans
+ * keep adding evidence to the merged item. Evidence added after the merge is marked `new`. `visible` (core/access.mjs)
+ * filters by inbox access before any title, evidence or count is read into the answer: one read of the rows, then one
+ * permission answer per inbox they sit in. An issue nobody can see answers `{history: []}`.
  * @param {import('./ports.mjs').Deps} deps
  * @param {string} issueKey
- * @returns {Promise<{card?: Card, history: import('./types.mjs').HistoryRow[]}>}
+ * @param {(keys: string[]) => Promise<string[]>} [visible]  the caller's visible inbox keys among those named
+ * @returns {Promise<{card?: Card, history: import('./types.mjs').HistoryRow[], merged?: Card[]}>}
  */
-export async function panelForIssue(deps, issueKey) {
+export async function panelForIssue(deps, issueKey, visible) {
   const { db } = deps;
-  const rows = await db.query('SELECT * FROM proposals WHERE issue_ref = ? ORDER BY id', [issueKey]);
+  const rows = (await db.query("SELECT * FROM proposals WHERE issue_ref = ? OR (merged_into = ? AND status = 'merged') ORDER BY id", [issueKey, issueKey])).map(toProposal);
   if (rows.length === 0) return { history: [] };
-  const p = toProposal(rows[0]);
-  return { card: await cardOf(db, p), history: await withNames(deps, await historyOf(db, p)) };
+  const keys = [...new Set(rows.map((p) => p.project_key))];
+  const seen = new Set(visible ? await visible(keys) : keys);
+  const mine = rows.filter((p) => seen.has(p.project_key));
+  const owner = mine.find((p) => p.issue_ref === issueKey);
+  const merged = mine.filter((p) => p !== owner && p.status === 'merged' && p.merged_into === issueKey);
+  /** @type {{card?: Card, history: import('./types.mjs').HistoryRow[], merged?: Card[]}} */
+  const out = owner ? { card: await cardOf(db, owner), history: await withNames(deps, await historyOf(db, owner)) } : { history: [] };
+  if (merged.length) {
+    const evidence = await evidenceOfMany(db, merged);
+    const repos = await inboxRowsByKey(db, merged.map((p) => p.project_key));
+    out.merged = merged.map((p) => {
+      const card = toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key)?.repo_url);
+      const after = p.decided_at;
+      const ev = evidence.get(p.id) ?? [];
+      return { ...card, evidence: card.evidence.map((e, i) => (after && ev[i] && ev[i].added_at > after ? { ...e, new: /** @type {const} */ (true) } : e)) };
+    });
+  }
+  return out;
 }
 
 /**

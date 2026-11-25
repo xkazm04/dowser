@@ -223,7 +223,7 @@ export const RECORD_MAX = 50;
  *   'settings.set': [{project_key: string, jira_project_key?: string, issue_type_id?: string, delegate_until?: string,
  *     delegate_accepts_per_day?: number, delegate_rejects_per_day?: number}, {inbox: InboxSummary}],
  *   'jira.projects': [{}, {projects: {key: string, name: string, issue_types: {id: string, name: string}[]}[]}],
- *   'panel.forIssue': [{issue_key: string}, {card?: Card, history: HistoryRow[]}],
+ *   'panel.forIssue': [{issue_key: string}, {card?: Card, history: HistoryRow[], merged?: Card[]}],
  *   'map.data': [{project_key: string}, {areas: (Area & {proposals: {lens: string, open: number, accepted: number}[]})[], points: {ref: string, lens: string, effort: string, confidence: string, blast?: string}[]}],
  *   'byline.forPage': [{page_id: string}, {count: number, cards: Card[], page_edited_at?: string}],
  *   'byline.draftFix': [{page_id: string, ref: string}, {comment: {page_id: string, id: string, ref: string}}],
@@ -236,6 +236,8 @@ export const RECORD_MAX = 50;
  *   'sample.remove': [{}, SampleRemoveOutput],
  *   'setup.status': [{}, SetupStatus],
  * }} ResolverContract
+ *   `panel.forIssue` `merged`: the findings merged into the issue that the caller may open, oldest first; evidence added
+ *   after the merge carries `new`. Omitted when there are none.
  *   `direction.set` replaces the lens's direction whole; all four fields absent or empty clears it (`direction` omitted).
  *   `settings.set` sets the accept target (`jira_project_key` with `issue_type_id`), the delegation (`delegate_until`
  *   with both caps; `delegate_until: ''` alone switches it off), or both in one call.

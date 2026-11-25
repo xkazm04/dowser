@@ -309,4 +309,6 @@ export const MIGRATIONS = Object.freeze([
   // what was scored. NULL = the card carried no prediction then (or a verdict from before v036 the backfill could not read).
   { name: 'v036_verdicts_predicted_verdict', statement: 'ALTER TABLE verdicts ADD COLUMN predicted_verdict VARCHAR(8)' },
   { name: 'v037_verdicts_predicted_why', statement: 'ALTER TABLE verdicts ADD COLUMN predicted_why TEXT' },
+  // The issue panel (core/cards.mjs panelForIssue) reads the findings merged into a Jira key by `merged_into` on every view.
+  { name: 'v038_proposals_merged_ix', statement: 'CREATE INDEX ix_proposals_merged ON proposals (merged_into)' },
 ]);

@@ -289,13 +289,12 @@ export const RESOLVERS = {
       throw new AppError('unavailable', `Jira did not list projects (${errTag(e)})`);
     }
   },
-  // The panel shows an item only to someone who may open its inbox; anyone else sees the empty panel.
+  // The panel shows an item, and each finding merged into the issue, only to someone who may open its inbox (filtered
+  // before anything is read into the answer); anyone who may open none of them sees the empty panel.
   'panel.forIssue': async (d, p, _, __, acc) => {
     const key = needStr(p, 'issue_key');
     if (!ISSUE_KEY_RE.test(key)) throw new AppError('bad-input', `${key} is not a Jira issue key`);
-    const out = await panelForIssue(d, key);
-    if (out.card && !(await acc.visibleAmong([out.card.project_key])).length) return { history: [] };
-    return out;
+    return panelForIssue(d, key, (keys) => acc.visibleAmong(keys));
   },
   'map.data': async (d, p, _, __, acc) => { await openProject(acc, p); return mapData(d.db, needStr(p, 'project_key')); },
   // Permissions are asked only for the inboxes the page's items sit in. The sample stays out of a byline unless it is

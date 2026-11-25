@@ -4,6 +4,7 @@
 //
 // URL hash picks the surface and test conditions:
 //   #inbox (default) | #settings | #map | #panel (accepted issue SHOP-101) | #panel-none (not from Dowser)
+//   &merged               #panel: one more finding merged into SHOP-101, with evidence added after the merge
 //   &ref=DW-n             deep link: the inbox focuses that card (or opens it when it is not on the page)
 //   #byline (Confluence page 90211, two proposals)   &page=<id> another page (48213: one; 1: none)
 //   &project=&lens=&area=  deep link: the inbox opens filtered (the map's heat cells link this way)
@@ -41,6 +42,16 @@ const surface = () => (location.hash.slice(1).match(/^[a-z-]+/) ?? ['inbox'])[0]
 let nextIssue = 102;
 
 let cards = structuredClone(CARDS);
+/** A finding a person merged into SHOP-101, whose evidence grew by one item after the merge (`#panel&merged`). */
+const MERGED_INTO_101 = (() => {
+  const base = structuredClone(CARDS.find((c) => c.ref === 'DW-2') ?? CARDS[1]);
+  return {
+    ...base, ref: 'DW-40', fp: '4040404040404040', status: 'merged', merged_into: 'SHOP-101', title: 'Show the shipping cost on the cart page',
+    decided_at: '2026-10-20T09:00:00.000Z',
+    evidence: [...(base.evidence ?? []).slice(0, 1), { type: 'ticket', ref: 'SHOP-120', url: 'https://acme.atlassian.net/browse/SHOP-120', quote: 'Why is shipping only shown at payment?', new: true }],
+  };
+})();
+
 /** As the server's reflect.mjs predictionOf: the sample cards decided here, scored against their predicted verdict. */
 function samplePrediction() {
   const RANK = { accept: 2, defer: 1, reject: 0, accepted: 2, snoozed: 1, rejected: 0 };
@@ -250,7 +261,11 @@ const handlers = {
   },
   'panel.forIssue'({ issue_key }) {
     const card = cards.find((c) => c.issue_ref === issue_key);
-    return card ? { card, history: history[card.ref] ?? [] } : { history: [] };
+    // findings merged into the issue (in this session, or one seeded by &merged): evidence after the merge is New
+    const merged = cards.filter((c) => c.status === 'merged' && c.merged_into === issue_key);
+    if (params().has('merged') && issue_key === 'SHOP-101') merged.push(MERGED_INTO_101);
+    const out = card ? { card, history: history[card.ref] ?? [] } : { history: [] };
+    return merged.length ? { ...out, merged } : out;
   },
   'map.data'({ project_key }) {
     if (!project_key) throw err('bad-input', 'project_key is required.');
