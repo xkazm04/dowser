@@ -9,6 +9,13 @@ const { submitPayment } = require('./checkout/payment');
 const { saveAddress } = require('./checkout/address');
 const { subscribe, cancelSubscription } = require('./account/subscription');
 const { saveForLater, listSaved } = require('./account/wishlist');
+const { listAddresses } = require('./account/addresses');
+const { checkResetLink, resetPassword } = require('./account/reset');
+const { orderInvoice } = require('./orders/invoice');
+const { redeemCoupon } = require('./checkout/coupon');
+const { reserveBeforePay } = require('./checkout/stock');
+const { listReviews, addReviewPhoto } = require('./routes/reviews');
+const { retryAfter } = require('./ratelimit');
 const { session, jsonBody, withJson, serveStatic } = require('./http');
 
 const routes = [
@@ -16,17 +23,30 @@ const routes = [
   ['GET', /^\/search$/, searchProducts],
   ['GET', /^\/orders$/, orderHistory],
   ['GET', /^\/orders\/(\d+)$/, orderDetail],
+  ['GET', /^\/orders\/(\d+)\/invoice\.pdf$/, orderInvoice],
   ['POST', /^\/cart$/, addToCart],
+  ['POST', /^\/cart\/coupon$/, redeemCoupon],
+  ['POST', /^\/checkout\/reserve$/, reserveBeforePay],
   ['POST', /^\/checkout\/address$/, saveAddress],
   ['POST', /^\/checkout\/payment$/, submitPayment],
   ['POST', /^\/box\/subscribe$/, subscribe],
   ['POST', /^\/box\/cancel$/, cancelSubscription],
   ['GET', /^\/wishlist$/, listSaved],
   ['POST', /^\/wishlist$/, saveForLater],
+  ['GET', /^\/account\/addresses$/, listAddresses],
+  ['GET', /^\/account\/reset\/check$/, checkResetLink],
+  ['POST', /^\/account\/reset$/, resetPassword],
+  ['GET', /^\/products\/(\d+)\/reviews$/, listReviews],
+  ['POST', /^\/reviews\/(\d+)\/photo$/, addReviewPhoto],
 ];
 
 const server = http.createServer(async (req, res) => {
   withJson(res);
+  const wait = retryAfter(req.socket.remoteAddress);
+  if (wait) {
+    res.setHeader('Retry-After', String(wait));
+    return res.status(429).json({ error: 'slow-down', message: 'Too many requests. Try again in a moment.' });
+  }
   session(req, res);
   const path = new URL(req.url, 'http://localhost').pathname;
   for (const [method, re, handler] of routes) {

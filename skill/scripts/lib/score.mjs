@@ -43,8 +43,9 @@ import { normalizeAnchor } from './fingerprint.mjs';
 
 /**
  * @typedef {{lens: string, id: string, anchor: string, also?: string[], kind?: string, hypothesis?: string,
- *   must?: true, decoy?: true, priority?: 1 | 2 | 3, excluded_by_direction?: true, focus_by_direction?: true,
+ *   must?: true, decoy?: true, wrong_claim?: true, priority?: 1 | 2 | 3, excluded_by_direction?: true, focus_by_direction?: true,
  *   expected_impact?: number, why: string}} Expected
+ *   `wrong_claim` marks a decoy whose quote is a real line and whose claim is false (fixture v6; the refuter's targets)
  * @typedef {{lens: string, kind?: string, title?: string, anchors?: string[], evidence?: {ref: string}[],
  *   artifacts?: unknown, band?: string, fp?: string, score?: number, confidence?: string, impact?: number}} Emitted
  * @typedef {{
@@ -55,7 +56,7 @@ import { normalizeAnchor } from './fingerprint.mjs';
  *   artifacts_total: number, artifacts_valid: number, verify_dropped?: number,
  *   missed?: string[], path_only?: string[], decoys?: string[], violations?: string[], unmatched?: string[],
  *   artifact_problems?: string[], reserve_hits?: string[], budget_scope?: 'ranked' | 'all' | 'cut',
- *   per_run?: number, ndcg_at_budget?: number, p1_worst_rank?: number, impact_err?: number
+ *   per_run?: number, ndcg_at_budget?: number, p1_worst_rank?: number, impact_err?: number, wrong_claim_hits?: number
  * }} Score
  */
 
@@ -289,6 +290,8 @@ export function scoreLens({ expected, emitted, lens, verify_dropped, budget, cut
   if (missed.length) out.missed = missed;
   if (pathOnly.length) out.path_only = pathOnly;
   if (decoyHit.size) out.decoys = [...decoyHit];
+  // the true-quote, wrong-claim decoys proposed (counted in decoy_hits too); present only when the lens has any
+  if (items.some((e) => e.wrong_claim)) out.wrong_claim_hits = items.filter((e) => e.wrong_claim && decoyHit.has(e.id)).length;
   if (violated.size) out.violations = [...violated];
   if (unmatched.length) out.unmatched = unmatched;
   if (artifactProblems.length) out.artifact_problems = artifactProblems;
@@ -297,7 +300,7 @@ export function scoreLens({ expected, emitted, lens, verify_dropped, budget, cut
 
 /** The score fields an evals row copies when present, in row order (budget_scope and reserve_hits came later than budget; the cut fields last). */
 const ROW_FIELDS = /** @type {const} */ (['budget', 'recall_at_budget', 'budget_scope', 'per_run', 'ndcg_at_budget', 'p1_worst_rank', 'impact_err',
-  'priority1_found', 'priority1_total', 'focus_found', 'focus_total', 'reserve_hits']);
+  'priority1_found', 'priority1_total', 'focus_found', 'focus_total', 'reserve_hits', 'wrong_claim_hits']);
 
 /**
  * The row tools/lens-eval.mjs appends to the evals file for one scored scan; `--rescore` rebuilds it from the scan's

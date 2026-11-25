@@ -54,7 +54,9 @@ test('cut: order is the store\'s (score, then confidence, evidence count, fp), w
 });
 
 test('cut: P14\'s five-seed replay reads nDCG@4 1.000 in ideal order and 0.674 reversed, band recall 1.0 in both', () => {
-  const seeds = expectedFor(expected, 'opportunity').filter((e) => !e.decoy && !e.excluded_by_direction);
+  // P14's five seeds are the in-scope opportunity items of fixture v4/v5 (v6 added two more, left out of this replay)
+  const P14 = ['opp-order-tracking-link', 'opp-orders-csv-export', 'opp-guest-checkout-default', 'opp-receipt-self-resend', 'opp-orders-status-filter'];
+  const seeds = expectedFor(expected, 'opportunity').filter((e) => P14.includes(e.id));
   assert.equal(seeds.length, 5);
   const ideal = [...seeds].sort((x, y) => (x.priority ?? 9) - (y.priority ?? 9));
   /** @param {typeof seeds} order */
@@ -120,7 +122,7 @@ test('--rescore reproduces a capture\'s row exactly at $0, and --per-run 2 gives
 });
 
 test('fixture v5: every in-scope seeded item carries an expected_impact from its pack\'s Impact table (1-10)', () => {
-  assert.equal(expected.fixture_version, 5);
+  assert.equal(expected.fixture_version, 6);
   const seeded = expected.items.filter((/** @type {any} */ i) => !i.decoy && !i.excluded_by_direction);
   for (const i of seeded) assert.ok(Number.isInteger(i.expected_impact) && i.expected_impact >= 1 && i.expected_impact <= 10, i.id);
   assert.ok(!expected.items.some((/** @type {any} */ i) => (i.decoy || i.excluded_by_direction) && i.expected_impact !== undefined), 'decoys and excluded items carry none');

@@ -29,3 +29,13 @@ Saves a product for later (signed-in customers): `{"sku": "MUG-01"}`. Answers
 ## `GET /wishlist`
 
 The signed-in customer's saved products, newest first: `{"items": [{"sku", "saved_at"}]}`.
+
+## `GET /orders/<id>/invoice.pdf`
+
+The invoice for one of the signed-in customer's orders, as a PDF. Answers `404` for an order that
+is not theirs.
+
+## `GET /account/addresses`
+
+Every delivery address the signed-in customer saved, newest first: `{"addresses": [...]}`. Checkout
+fills in the default one and lets the customer pick another.
