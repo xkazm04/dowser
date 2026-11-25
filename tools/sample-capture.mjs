@@ -12,6 +12,10 @@
 //     --run       the run to capture (default: the newest done run)
 //     --repo-url  the public web URL the evidence links point at (forced: a dogfood clone's origin is a local path)
 //     --out       where the file goes; never inside --repo
+//     --repo-only drop every evidence row that does not live in the repository (keeps code, doc and git; drops
+//                 ticket, page, goal and anything else, quote and link with it), in the new run and in --base, and
+//                 drop a card left with no evidence (and its delivery entry). The sample is public: a dogfood world's
+//                 tickets and pages link to a site nobody else can open. A flag, takes no value.
 //     --base      an existing sample file (dowser-sample/1 or /2): the captured scan is APPENDED to it as a later run
 //                 (`dowser-sample/2` `runs`), for the sample's second act (`sample.next`). The new run carries
 //                 `deliveries_json`: the skill's quote re-check (lib/verify.mjs findQuote) of every card of the earlier
@@ -51,6 +55,7 @@ export function parseArgs(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '--repo-only') { o['repo-only'] = 'yes'; continue; }
     if (!['--home', '--repo', '--run', '--repo-url', '--out', '--base'].includes(a)) throw new Error(`unknown argument ${a}`);
     const v = argv[i + 1];
     if (v === undefined || v.startsWith('--')) throw new Error(`${a} needs a value`);
@@ -59,7 +64,8 @@ export function parseArgs(argv) {
   }
   for (const k of ['home', 'repo', 'repo-url', 'out']) if (!o[k]) throw new Error(`--${k} is required`);
   if (/\/\/[^/]*@/.test(o['repo-url']) || !webRepoUrl(o['repo-url'])) throw new Error('--repo-url must be an https:// (or http://) web URL without credentials');
-  return { home: resolve(o.home), repo: resolve(o.repo), run: o.run, repoUrl: o['repo-url'], out: resolve(o.out), ...(o.base ? { base: resolve(o.base) } : {}) };
+  return { home: resolve(o.home), repo: resolve(o.repo), run: o.run, repoUrl: o['repo-url'], out: resolve(o.out), ...(o.base ? { base: resolve(o.base) } : {}),
+    ...(o['repo-only'] ? { repoOnly: true } : {}) };
 }
 
 /** @param {unknown} lens @returns {number} */
@@ -168,13 +174,48 @@ export async function appendRun(base, doc, root) {
   return { doc: { ...base, schema: SAMPLE_SCHEMA_2, runs: [...runs, next] }, overlap, states };
 }
 
+/** Evidence types that live in the scanned repository: the only ones a public sample keeps under --repo-only. */
+export const REPO_EVIDENCE = Object.freeze(['code', 'doc', 'git']);
+
+/**
+ * Strips every non-repo evidence row (ticket, page, goal, ...) from a sample document's cards, the base run and every
+ * later run, and drops a card left with none, with its entry in any run's deliveries_json. Pure: returns a new document.
+ * @param {Obj} doc  a dowser-sample/1 or /2 document
+ * @returns {{doc: Obj, removed: {fp: string, type: string, ref: string}[], dropped: string[]}}
+ */
+export function repoOnly(doc) {
+  /** @type {{fp: string, type: string, ref: string}[]} */
+  const removed = [];
+  /** @type {string[]} */
+  const dropped = [];
+  const strip = (/** @type {Obj[]} */ cards) => cards.flatMap((p) => {
+    const evidence = (p.evidence ?? []).filter((/** @type {Obj} */ e) => {
+      const keep = REPO_EVIDENCE.includes(e.type);
+      if (!keep) removed.push({ fp: String(p.fp), type: String(e.type), ref: String(e.ref) });
+      return keep;
+    });
+    if (!evidence.length) { dropped.push(String(p.fp)); return []; }
+    return [{ ...p, evidence }];
+  });
+  const proposals = strip(doc.proposals ?? []);
+  /** @type {Obj[] | undefined} */
+  const runs = Array.isArray(doc.runs) ? doc.runs.map((/** @type {Obj} */ r) => ({ ...r, proposals: strip(r.proposals ?? []) })) : undefined;
+  if (runs && dropped.length) {
+    for (const r of runs) {
+      if (typeof r.deliveries_json !== 'string') continue;
+      r.deliveries_json = JSON.stringify(JSON.parse(r.deliveries_json).filter((/** @type {Obj} */ d) => !dropped.includes(String(d.fp))));
+    }
+  }
+  return { doc: { ...doc, proposals, ...(runs ? { runs } : {}) }, removed, dropped };
+}
+
 /** @param {string[]} argv */
 async function main(argv) {
   /** @type {ReturnType<typeof parseArgs>} */
   let o;
   try { o = parseArgs(argv); } catch (e) {
     console.error(`sample-capture: ${/** @type {Error} */ (e).message}`);
-    console.error('usage: sample-capture.mjs --home <DOWSER_HOME> --repo <scanned checkout> [--run <id>] --repo-url <https or http url> --out <file> [--base <sample file>]');
+    console.error('usage: sample-capture.mjs --home <DOWSER_HOME> --repo <scanned checkout> [--run <id>] --repo-url <https or http url> --out <file> [--base <sample file>] [--repo-only]');
     process.exit(2);
   }
   if (isInside(o.repo, o.out)) { console.error(`sample-capture: --out ${o.out} is inside the scanned checkout ${o.repo}; write it elsewhere`); process.exit(2); }
@@ -185,6 +226,11 @@ async function main(argv) {
       console.error(`sample-capture: later run ${doc.source.run_id}: ${doc.proposals.length} cards, ${added.overlap.length} re-found from earlier runs (${added.overlap.join(', ') || 'none'}); `
         + `earlier cards at ${doc.source.head_sha.slice(0, 7)}: ${JSON.stringify(added.states)}`);
       doc = added.doc;
+    }
+    if (o.repoOnly) {
+      const r = repoOnly(doc);
+      console.error(`sample-capture: --repo-only removed ${r.removed.length} non-repo evidence row(s)${r.dropped.length ? `, dropped ${r.dropped.length} card(s) left with none (${r.dropped.join(', ')})` : ''}`);
+      doc = r.doc;
     }
     mkdirSync(dirname(o.out), { recursive: true });
     writeFileSync(o.out, `${JSON.stringify(doc, null, 2)}\n`);

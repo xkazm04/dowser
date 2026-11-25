@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { appendRun } from '../../../tools/sample-capture.mjs';
+import { REPO_EVIDENCE, appendRun, parseArgs, repoOnly } from '../../../tools/sample-capture.mjs';
 import { checkSample } from '../../../forge/src/core/sample.mjs';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -32,4 +32,41 @@ test('appendRun: the re-check of every earlier card at the later head, gone keys
   await assert.rejects(appendRun(doc, later, ROOT), /already in --base/);
   const noQuote = { ...one, proposals: [{ ...one.proposals[0], evidence: one.proposals[0].evidence.filter((/** @type {any} */ e) => e.type !== 'code' && e.type !== 'doc') }] };
   await assert.rejects(appendRun(noQuote, { ...later, source: { ...later.source, run_id: 'r-x' } }, ROOT), /no quoted code or doc line/);
+});
+
+test('the bundled sample is public: every card, in every run, cites only repository evidence and links nowhere else', () => {
+  const doc = bundled();
+  for (const run of [doc, ...(doc.runs ?? [])]) {
+    for (const p of run.proposals) {
+      assert.ok(p.evidence.length > 0, `${p.fp} keeps evidence`);
+      for (const e of p.evidence) {
+        assert.ok(REPO_EVIDENCE.includes(e.type), `${p.fp}: ${e.type} ${e.ref} is not repository evidence`);
+        if (e.url !== undefined) assert.match(e.url, /^https:\/\/github\.com\/xkazm04\/dowser\//, `${p.fp}: ${e.url}`);
+      }
+    }
+  }
+  assert.doesNotMatch(JSON.stringify(doc), /atlassian\.net/, 'no link into a dogfood world');
+});
+
+test('repoOnly: strips ticket and page rows in the base and later runs, drops a card left with none and its delivery entry', () => {
+  const card = (/** @type {string} */ fp, /** @type {any[]} */ evidence) => ({ fp, lens: 'opportunity', evidence });
+  const code = { type: 'code', ref: 'a.mjs:1', quote: 'x', url: 'https://github.com/o/r/blob/abc/a.mjs#L1' };
+  const ticket = { type: 'ticket', ref: 'DOW-1', url: 'https://example.atlassian.net/browse/DOW-1' };
+  const page = { type: 'page', ref: 'PAGE-1', quote: 'p', url: 'https://example.atlassian.net/wiki/pages/1' };
+  const doc = {
+    schema: 'dowser-sample/2', proposals: [card('a', [code, ticket]), card('b', [page])],
+    runs: [{ proposals: [card('c', [ticket, code, { type: 'git', ref: 'abc1234' }])],
+      deliveries_json: JSON.stringify([{ fp: 'a', state: 'present' }, { fp: 'b', state: 'present' }]) }],
+  };
+  const before = JSON.stringify(doc);
+  const r = repoOnly(doc);
+  assert.equal(JSON.stringify(doc), before, 'pure: the input is unchanged');
+  assert.deepEqual(r.dropped, ['b']);
+  assert.deepEqual(r.removed.map((x) => `${x.fp}:${x.ref}`), ['a:DOW-1', 'b:PAGE-1', 'c:DOW-1']);
+  assert.deepEqual(r.doc.proposals.map((/** @type {any} */ p) => [p.fp, p.evidence.map((/** @type {any} */ e) => e.type)]), [['a', ['code']]]);
+  assert.deepEqual(r.doc.runs[0].proposals[0].evidence.map((/** @type {any} */ e) => e.type), ['code', 'git']);
+  assert.deepEqual(JSON.parse(r.doc.runs[0].deliveries_json).map((/** @type {any} */ d) => d.fp), ['a']);
+  const args = ['--home', 'h', '--repo', 'r', '--repo-url', 'https://github.com/o/r', '--out', 'o.json'];
+  assert.equal(parseArgs(args).repoOnly, undefined);
+  assert.equal(parseArgs([...args, '--repo-only']).repoOnly, true, 'a flag without a value');
 });

@@ -304,11 +304,13 @@ first-run screen (resolver `sample.load`) files a real Dowser scan of Dowser's o
 
   ```
   node tools/sample-capture.mjs --home <the scan's DOWSER_HOME> --repo <the kept clone> \
-    --repo-url https://github.com/xkazm04/dowser --out forge/src/sample/self-scan.json
+    --repo-url https://github.com/xkazm04/dowser --out forge/src/sample/self-scan.json --repo-only
   ```
 
   It reads the newest done run (or `--run <id>`) through the skill's own modules, checks every card and area as
-  the Forge push would, and writes a deterministic file. Commit it and deploy.
+  the Forge push would, and writes a deterministic file. `--repo-only` keeps only repository evidence (code, doc,
+  git) and drops a card left with none: the sample is public, and a dogfood world's tickets and pages link to a site
+  nobody else can open. Commit it and deploy.
 
 ### Setup checklist (`setup.status`)
 

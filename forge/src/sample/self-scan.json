@@ -926,21 +926,6 @@
               "ref": "skill/scripts/lib/budget.mjs:17",
               "quote": "export const PER_LENS = 4;",
               "role": "keep"
-            },
-            {
-              "type": "ticket",
-              "ref": "DOW-60",
-              "url": "https://dowser-beta.atlassian.net/browse/DOW-60"
-            },
-            {
-              "type": "ticket",
-              "ref": "DOW-67",
-              "url": "https://dowser-beta.atlassian.net/browse/DOW-67"
-            },
-            {
-              "type": "ticket",
-              "ref": "DOW-57",
-              "url": "https://dowser-beta.atlassian.net/browse/DOW-57"
             }
           ],
           "effort": {
@@ -1010,26 +995,6 @@
               "ref": "skill/scripts/lib/memory.mjs:481",
               "quote": "export const PREFS = Object.freeze({ mode: ['dev', 'guided'], verbosity: ['short', 'full'], quotes: ['send', 'omit'] });",
               "role": "keep"
-            },
-            {
-              "type": "ticket",
-              "ref": "DOW-79",
-              "url": "https://dowser-beta.atlassian.net/browse/DOW-79"
-            },
-            {
-              "type": "ticket",
-              "ref": "DOW-43",
-              "url": "https://dowser-beta.atlassian.net/browse/DOW-43"
-            },
-            {
-              "type": "ticket",
-              "ref": "DOW-68",
-              "url": "https://dowser-beta.atlassian.net/browse/DOW-68"
-            },
-            {
-              "type": "ticket",
-              "ref": "DOW-54",
-              "url": "https://dowser-beta.atlassian.net/browse/DOW-54"
             }
           ],
           "effort": {
@@ -1084,12 +1049,6 @@
           "rationale": "The beta getting-started page tells new users a scan shows at most 4 proposals per lens, but since 2026-10-30 free run slots go past that cap. Beta users already read the cap as a hard limit and filed tickets about it.",
           "body": "## Summary\nCorrect the getting-started page's budget sentence: a lens gets up to 4 ranked cards in the first pass, and any of the 16 run slots still free go to the best remaining cards of any lens.\n\n## Description\nPAGE-11 says \"Each scan shows at most 16 proposals, at most 4 per lens\". The allocator gives free run slots to the best remaining cards of any lens, past the per-lens cap (`skill/scripts/lib/budget.mjs:5`), so a lens can rank more than 4. The in-repo docs already say this (`skill/SKILL.md:332`); only the page lags. Step 7 checks: no flag or setting restores a hard 4-per-lens cap (the cap bounds the first pass only); the page is not scoped to an older version (updated 2026-10-30). Done: PAGE-11 states the first-pass cap and the free-slot rule, as SKILL.md does.\n\n## Flow\n- edit the budget sentence on PAGE-11\n- name that the rest is kept in reserve, never cut\n\n## Expected impact\nNew beta users stop reading the per-lens number as a hard limit; tickets like the ones on the cap stop. Nothing can break: a page edit.\n\n## Evaluation\nClaim: docs - the getting-started page matches the allocation rule\nBefore: 1 page sentence contradicts the allocator; in-repo docs agree with code\nAfter: 0 contradicting sentences on PAGE-11\nMethod: quote - read the page sentence, the allocator comment and SKILL.md\nFalsified if: the allocator enforces 4 per lens as a hard cap after the free-slot pass",
           "evidence": [
-            {
-              "type": "page",
-              "ref": "PAGE-11",
-              "quote": "Each scan shows at most 16 proposals, at most 4 per lens, starting with an overview table.",
-              "url": "https://dowser-beta.atlassian.net/wiki/spaces/DOW/pages/11"
-            },
             {
               "type": "code",
               "ref": "skill/scripts/lib/budget.mjs:5",
@@ -1177,12 +1136,6 @@
               "ref": "skill/lenses/security-cra.md:157",
               "quote": "H3: the `quote` never contains the secret (gather step 5); `blast` is `high`. Propose to",
               "role": "keep"
-            },
-            {
-              "type": "page",
-              "ref": "PAGE-13",
-              "quote": "including the quoted source and doc lines (at most one line each), which the inbox and the Jira issue show",
-              "url": "https://dowser-beta.atlassian.net/wiki/spaces/SEC/pages/13"
             }
           ],
           "effort": {
@@ -1258,12 +1211,6 @@
               "ref": "SECURITY.md:80",
               "quote": "them. The agent's work files (candidate lists, saved tool responses) go in the OS temp folder.",
               "role": "change"
-            },
-            {
-              "type": "page",
-              "ref": "PAGE-13",
-              "quote": "Jira and Confluence text a scan fetched is dropped when the scan finishes",
-              "url": "https://dowser-beta.atlassian.net/wiki/spaces/SEC/pages/13"
             }
           ],
           "effort": {
