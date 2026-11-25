@@ -389,6 +389,8 @@ export const REFLECT = {
     // "Did Dowser call it?" (reflect.data prediction): 9 of 12 people's decisions matched; a rate only from 5 per lens
     prediction: {
       n: 12, agreed: 9, overrated: 2, underrated: 1, rate: 0.75,
+      blind: { n: 5, agreed: 3, rate: 0.6 }, seen: { n: 4, agreed: 4 },
+      methods: [{ method: 'count', n: 5, agreed: 4, rate: 0.8 }, { method: 'quote', n: 7, agreed: 5, rate: 0.71 }],
       lenses: [
         { lens: 'opportunity', n: 6, agreed: 4, overrated: 2, underrated: 0, rate: 0.67 },
         { lens: 'ux-friction', n: 3, agreed: 3, overrated: 0, underrated: 0 },

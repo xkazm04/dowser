@@ -171,6 +171,7 @@ export const toVerdict = (r) => /** @type {Verdict} */ (omitAbsent({
   fp: String(r.fp), status: r.status, reason: r.reason, note: r.note, merged_into: r.merged_into,
   decided_by: String(r.decided_by), decided_at: String(r.decided_at), external_ref: String(r.external_ref),
   issue_ref: r.issue_ref, issue_url: r.issue_url, snooze_until: r.snooze_until, ask: r.ask,
+  blind: r.blind === null || r.blind === undefined ? undefined : Number(r.blind) === 1,
 }));
 
 /**
@@ -238,6 +239,8 @@ export async function inboxSummaries(db, visible, inboxRows) {
       by_status: counts.get(i.project_key) ?? zero(),
       last_push: push ? omitAbsent({ run_id: String(push.run_id), at: String(push.at), head_sha: push.head_sha, created: Number(push.created), updated: Number(push.updated) }) : undefined,
       sample: sample || undefined,
+      // blind verdicts (core/reflect.mjs): the inbox seals the predicted verdict until shown
+      blind_verdicts: i.blind_verdicts,
       // What the sample is a scan of: the repo and commit its evidence links point at, and when that scan ran.
       source: sample && push ? omitAbsent({ repo_url: push.repo_url ?? i.repo_url, head_sha: push.head_sha, scanned_at: push.scanned_at }) : undefined,
       // the delegation as set (core/delegate.mjs), all three keys or none

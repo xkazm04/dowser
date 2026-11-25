@@ -17,6 +17,9 @@ test('Learning: the score, a rate per lens only from 5 decisions, and the newest
   await expect(miss).toContainText('Rejected as Not our direction');
   await expect(miss).toContainText('Dowser said Accept: like the accepted shipping-cost card');
   await expect(miss).toContainText('Loyalty is owned by the CRM vendor');
+  // L2: blind and seen agreement apart, and by checking method
+  await expect(calls).toContainText('Decided with the prediction sealed: 3 of 5 called (60%). Decided with it shown: 4 of 4 called.');
+  await expect(calls).toContainText('By how the scan checked: count 4 of 5 called (80%); quote 5 of 7 called (71%).');
   await calls.scrollIntoViewIfNeeded();
   await screen(page, 'learning-calls');
 });

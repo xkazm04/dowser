@@ -177,8 +177,15 @@ const TOOLS = {
   dowser_verdicts_record: verdictsRecord,
 };
 
-/** @param {string} accountId @param {Via} via */
-const who = (accountId, via) => ({ by: deciderOf(accountId), via });
+/**
+ * The decider of an inbox resolver call. `blind` (optional, a boolean the inbox sends): whether the person decided with
+ * Dowser's prediction sealed; anything else is `bad-input`.
+ * @param {string} accountId @param {Via} via @param {unknown} [blind]
+ */
+const who = (accountId, via, blind = undefined) => {
+  if (blind !== undefined && typeof blind !== 'boolean') throw new AppError('bad-input', 'blind must be true or false');
+  return blind === undefined ? { by: deciderOf(accountId), via } : { by: deciderOf(accountId), via, blind };
+};
 
 /**
  * A missing user grant for an as-user call: @forge/api `NeedsAuthenticationError`, whose `name` is
@@ -277,11 +284,11 @@ export const RESOLVERS = {
   'proposal.get': async (d, p, _, __, acc) => getProposal(d, (await acc.proposal(needStr(p, 'ref'))).ref),
   'verdict.accept': async (d, p, id, via, acc) => {
     const ref = await openAccept(d, acc, needStr(p, 'ref'), optStr(p, 'jira_project_key'));
-    return accept(d, { ref, jira_project_key: optStr(p, 'jira_project_key'), issue_type_id: optStr(p, 'issue_type_id'), note: p.note, revision: p.revision }, who(id, via));
+    return accept(d, { ref, jira_project_key: optStr(p, 'jira_project_key'), issue_type_id: optStr(p, 'issue_type_id'), note: p.note, revision: p.revision }, who(id, via, p.blind));
   },
-  'verdict.reject': async (d, p, id, via, acc) => reject(d, { refs: await openRefs(acc, p.refs), reason: p.reason, note: p.note }, who(id, via)),
-  'verdict.snooze': async (d, p, id, via, acc) => snooze(d, { refs: await openRefs(acc, p.refs), note: p.note, until: p.until, ask: p.ask }, who(id, via)),
-  'verdict.merge': async (d, p, id, via, acc) => merge(d, await openMerge(acc, p.ref, p.into, p.target), who(id, via)),
+  'verdict.reject': async (d, p, id, via, acc) => reject(d, { refs: await openRefs(acc, p.refs), reason: p.reason, note: p.note }, who(id, via, p.blind)),
+  'verdict.snooze': async (d, p, id, via, acc) => snooze(d, { refs: await openRefs(acc, p.refs), note: p.note, until: p.until, ask: p.ask }, who(id, via, p.blind)),
+  'verdict.merge': async (d, p, id, via, acc) => merge(d, await openMerge(acc, p.ref, p.into, p.target), who(id, via, p.blind)),
   // "Possibly already in Jira" (core/sources.mjs): read-only; the search runs as the caller, in the inbox's Jira project
   'jira.related': async (d, p, _, __, acc) => {
     const item = await acc.proposal(needStr(p, 'ref'));
@@ -344,7 +351,9 @@ async function setSettings(d, p, acc) {
   const projectKey = needStr(p, 'project_key');
   const withTarget = p.jira_project_key !== undefined || p.issue_type_id !== undefined;
   const withDelegate = DELEGATE_KEYS.some((k) => p[k] !== undefined);
-  if (!withTarget && !withDelegate) throw new AppError('bad-input', 'settings.set takes jira_project_key and issue_type_id, the delegate_* fields, or both');
+  const withBlind = p.blind_verdicts !== undefined;
+  if (withBlind && typeof p.blind_verdicts !== 'boolean') throw new AppError('bad-input', 'blind_verdicts must be true or false');
+  if (!withTarget && !withDelegate && !withBlind) throw new AppError('bad-input', 'settings.set takes jira_project_key and issue_type_id, the delegate_* fields, or both; blind_verdicts may go alone or with either');
   const delegation = withDelegate ? delegationInput(p, d.now()) : undefined;
   if (delegation && isSampleKey(projectKey)) throw new AppError('bad-input', `${SAMPLE_KEY} takes no delegated triage`);
   /** @type {[string, string] | undefined} */
@@ -366,6 +375,8 @@ async function setSettings(d, p, acc) {
   if (delegation) {
     await d.db.exec('UPDATE inboxes SET delegate_until = ?, delegate_accepts_per_day = ?, delegate_rejects_per_day = ? WHERE project_key = ?', [...delegation, projectKey]);
   }
+  // blind verdicts (L2): the inbox seals Dowser's predicted verdict until the person shows it; off = NULL
+  if (withBlind) await d.db.exec('UPDATE inboxes SET blind_verdicts = ? WHERE project_key = ?', [p.blind_verdicts ? 1 : null, projectKey]);
   const inbox = (await inboxSummaries(d.db, [projectKey]))[0];
   return { inbox: /** @type {import('./types.mjs').InboxSummary} */ (inbox) };
 }

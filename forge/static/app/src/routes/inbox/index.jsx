@@ -80,10 +80,18 @@ export default function Inbox({ context }) {
   }, [context]);
   // the rows listed now, read when a decision moves the selection along them
   const order = useRef(/** @type {string[]} */ ([]));
-  const verdicts = useVerdicts({ cw, dispatch, order: () => order.current });
+  // Blind verdicts (Settings, per inbox): Dowser's predicted verdict is sealed until the person shows it (`p`) or decides;
+  // each decision then says whether it was made sealed. `inboxesRef` is read at decision time.
+  const [revealed, setRevealed] = useState(/** @type {Set<string>} */ (new Set()));
+  const inboxesRef = useRef(/** @type {any[]} */ ([]));
+  const sealsOf = (/** @type {any} */ card) => Boolean(card && inboxesRef.current.find((i) => i.project_key === card.project_key)?.blind_verdicts);
+  const blindOf = (/** @type {any} */ card) => (sealsOf(card) ? !revealed.has(card.ref) : undefined);
+  const reveal = (/** @type {string} */ ref) => setRevealed((s) => new Set(s).add(ref));
+  const verdicts = useVerdicts({ cw, dispatch, order: () => order.current, blindOf });
   const { leaving, removed } = useMemo(() => phaseSets(tri), [tri.decided]);
   const data = useInboxData({ cw, removed, leaving, onReset: verdicts.reset, link });
   const { load, visible, shown, flat, byRef, groupOf, next } = data;
+  inboxesRef.current = data.inboxes;
   order.current = flat.map((c) => c.ref);
   const { rowEls, paneScroll, focusIndex, moveFocus, loadMoreFromList } = useInboxFocus({
     linkRef: link === undefined ? undefined : (link.ref ?? ''), filters: data.filters, pin: data.pin, hasMore: Boolean(next), loadMore: data.loadMore, loadStatus: load.status, flat, byRef, tri, dispatch,
@@ -102,7 +110,7 @@ export default function Inbox({ context }) {
   /** @param {string} ref */
   const select = (ref) => dispatch({ type: 'select', ref, wide });
 
-  useInboxKeys({ tri, dispatch, flat, focusIndex, byRef, moveFocus, cw });
+  useInboxKeys({ tri, dispatch, flat, focusIndex, byRef, moveFocus, cw, onReveal: (c) => { if (sealsOf(c)) reveal(c.ref); } });
 
   const dialogCards = (dialog?.refs ?? []).map((r) => byRef.get(r)).filter(Boolean);
   const checked = checkedVisible(tri, byRef);
@@ -165,6 +173,7 @@ export default function Inbox({ context }) {
             <ReadingPane
               current={current} currentChange={currentChange} history={history} onHistoryRetry={retryHistory} paneScroll={paneScroll} snoozeFor={snoozeFor}
               errors={tri.errors} actions={actions} pageCleared={flat.length === 0 && Boolean(next)} related={related} onRelatedRetry={retryRelated}
+              sealed={Boolean(current && current.status === 'open' && blindOf(current))} onReveal={() => current && reveal(current.ref)}
             />
           )}
         </div>
@@ -172,7 +181,7 @@ export default function Inbox({ context }) {
 
       <InboxDialogs
         dialog={dialog} dialogCards={dialogCards} flat={flat} decided={new Set(tri.decided.keys())} closeDialog={closeDialog} fail={verdicts.fail} leave={verdicts.leave}
-        deferReject={verdicts.deferReject} deferAsk={verdicts.deferAsk} cw={cw}
+        deferReject={verdicts.deferReject} deferAsk={verdicts.deferAsk} cw={cw} blindOf={blindOf}
       />
       <ToastRegion cw={cw} />
     </main>

@@ -1,4 +1,4 @@
-// The inbox keyboard: j/k/x/a/m/r/s/q/u/? on the list (no dialog open, no text field focused), and inside a dialog
+// The inbox keyboard: j/k/x/a/m/r/s/q/p/u/? on the list (no dialog open, no text field focused), and inside a dialog
 // Ctrl/Cmd+Enter confirms and 1-6 pick the Reject reason. The help dialog lists the same keys.
 import { useEffect } from 'react';
 import { checkable, checkedVisible } from './triage.js';
@@ -15,9 +15,10 @@ function isTyping(target) {
 /**
  * @param {{tri: import('./triage.js').TriageState, dispatch: (ev: import('./triage.js').TriageEvent) => void,
  *   flat: any[], focusIndex: number, byRef: Map<string, any>, moveFocus: (delta: number) => void,
- *   cw: {undoLatest: () => boolean}}} page
+ *   cw: {undoLatest: () => boolean}, onReveal?: (card: any) => void}} page
+ *   `onReveal` shows the focused card's sealed prediction (`p`, blind verdicts).
  */
-export function useInboxKeys({ tri, dispatch, flat, focusIndex, byRef, moveFocus, cw }) {
+export function useInboxKeys({ tri, dispatch, flat, focusIndex, byRef, moveFocus, cw, onReveal }) {
   const dialog = tri.dialog;
   /** @param {string} kind @param {string[]} refs */
   const open = (kind, refs) => dispatch({ type: 'openDialog', kind, refs });
@@ -46,6 +47,7 @@ export function useInboxKeys({ tri, dispatch, flat, focusIndex, byRef, moveFocus
           else if (actionable) dispatch({ type: 'openSnooze', ref: focused.ref }); else return;
           break;
         case 'q': if (actionable && many.length === 0) open('ask', [focused.ref]); else return; break;
+        case 'p': if (focused && onReveal) onReveal(focused); else return; break;
         case 'u': if (!cw.undoLatest()) return; break;
         case '?': open('help', []); break;
         default: return;

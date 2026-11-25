@@ -35,9 +35,9 @@ const REVISED = 'changed since you opened the preview';
  * revision the preview was built from: when a push revised the card meanwhile, the server refuses it and names the
  * change, and the dialog reloads the card, shows what changed above the new preview and asks again, keeping the
  * project, issue type and note. An identical re-push keeps the revision, so it needs no second confirmation.
- * @param {{card: any, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void}} props
+ * @param {{card: any, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void, blind?: boolean}} props
  */
-export function AcceptDialog({ card: listed, onClose, onDone, onFailed, onBeforeSubmit }) {
+export function AcceptDialog({ card: listed, onClose, onDone, onFailed, onBeforeSubmit, blind }) {
   const [card, setCard] = useState(listed);
   const [changed, setChanged] = useState('');
   const [meta, setMeta] = useState(/** @type {{inbox?: any, projects?: any[], error?: string, settingsFailed?: boolean} | null} */ (null));
@@ -77,9 +77,10 @@ export function AcceptDialog({ card: listed, onClose, onDone, onFailed, onBefore
   async function submit() {
     setBusy(true); setError('');
     onBeforeSubmit?.();
-    /** @type {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string}} */
+    /** @type {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string, blind?: boolean}} */
     const payload = { ref: card.ref };
     if (card.revision) payload.revision = card.revision;
+    if (blind !== undefined) payload.blind = blind;
     if (note.trim()) payload.note = note.trim();
     if (meta?.projects && project && issueType) { payload.jira_project_key = project; payload.issue_type_id = issueType; }
     try {
@@ -215,9 +216,9 @@ export function AcceptDialog({ card: listed, onClose, onDone, onFailed, onBefore
  * Merge into another open/accepted item (by ref or title) or into a Jira issue key. Both lists follow every page of the
  * card's inbox, unfiltered; `openCards` (the rows on the page) stay listed while they load or when they fail, and `hidden`
  * holds what this page already decided, which the server may still list in its undo window.
- * @param {{card: any, openCards: any[], hidden: Set<string>, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void}} props
+ * @param {{card: any, openCards: any[], hidden: Set<string>, onClose: () => void, onDone: (card: any) => void, onFailed: (ref: string, message: string) => void, onBeforeSubmit?: () => void, blind?: boolean}} props
  */
-export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed, onBeforeSubmit }) {
+export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed, onBeforeSubmit, blind }) {
   // "Possibly already in Jira" (useRelated, already fetched for the selected card): numbered, `1`-`3` merges into one
   const lookAlikes = relatedCache.get(card.ref)?.issues ?? [];
   const [jiraPick, setJiraPick] = useState('');
@@ -265,7 +266,7 @@ export function MergeDialog({ card, openCards, hidden, onClose, onDone, onFailed
     onBeforeSubmit?.();
     const target = jiraKeyOverride ?? (!key && jiraPick ? jiraPick : undefined);
     try {
-      const res = await call('verdict.merge', target ? { ref: card.ref, into: target, target: 'jira' } : { ref: card.ref, into });
+      const res = await call('verdict.merge', { ...(target ? { ref: card.ref, into: target, target: 'jira' } : { ref: card.ref, into }), ...(blind !== undefined ? { blind } : {}) });
       onDone(res.card);
     } catch (e) {
       const msg = String(e?.message ?? 'The merge failed.');

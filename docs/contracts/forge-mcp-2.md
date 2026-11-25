@@ -486,7 +486,8 @@ item's status: delivery is what Jira and the code say.
 **Asks (additive, "Ask for proof").** A reviewer who doubts a card snoozes it in the inbox as an *ask*: one item, the
 snooze note is the question (pre-filled from the card's "Falsified if" line), and it is required. The question is
 stored on the item until its next decision and on the verdict (`dowser_verdicts_pull` verdicts gain an optional
-`ask`). Asks are not work; they have their own queue:
+`ask`). Verdicts also gain an optional `blind` (additive, blind verdicts): `true` when the person decided in the inbox
+with Dowser's predicted verdict sealed, `false` when it was shown; omitted for Rovo, a delegate and older verdicts. Asks are not work; they have their own queue:
 
 - `dowser_work_list {project_key, queue: 'questions'}`: the asks no report has answered, oldest first, each `{ref, fp,
   title, lens, status, question, falsified_if?, asked_at}`. `status` is `snoozed`, or `open` when a push reopened the

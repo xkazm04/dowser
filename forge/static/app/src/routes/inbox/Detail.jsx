@@ -14,7 +14,7 @@ import {
   CHANGE_LABELS, EVIDENCE_LABELS, LENS_LABELS, LEVEL_LABELS, MACHINE_DECIDER, STATUS_APPEARANCE, STATUS_LABELS, VERDICT_LABELS, comesBack,
   deltaLine, evaluationLines, evidenceStrength, plural, scoreBreakdown,
 } from '../../components/labels.js';
-import { LensDot, Meter, Pips, effortDays } from './parts.jsx';
+import { Kbd, LensDot, Meter, Pips, effortDays } from './parts.jsx';
 import { safeHref } from '../../safeHref.js';
 
 function Risk({ risk }) {
@@ -57,10 +57,11 @@ export function Evidence({ evidence }) {
 /**
  * @param {{
  *   card: any, change?: 'new'|'grew'|'reopened', history?: any[] | 'loading' | 'error', onHistoryRetry?: () => void, compact?: boolean,
- *   titleId?: string,
+ *   titleId?: string, sealed?: boolean, onReveal?: () => void,
  * }} props
+ *   `sealed` (blind verdicts): the inbox seals Dowser's predicted verdict on this open card until the person shows it.
  */
-export function Detail({ card, change, history, onHistoryRetry, compact = false, titleId }) {
+export function Detail({ card, change, history, onHistoryRetry, compact = false, titleId, sealed = false, onReveal }) {
   const isOpen = card.status === 'open';
   const marker = isOpen ? (card.reopened ? 'reopened' : change) : undefined;
   const strength = evidenceStrength(card);
@@ -115,7 +116,9 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
         {evaluation.falsified && <><dt>What would change this verdict</dt><dd className="dwr-eval">{evaluation.falsified}</dd></>}
         <dt>Predicted</dt>
         <dd>
-          {card.predicted_verdict
+          {sealed && card.predicted_verdict
+            ? <>Dowser has a call on this card. {onReveal && <Button compact onClick={onReveal} aria-keyshortcuts="p">Show <Kbd>p</Kbd></Button>}<div className="dwr-why">Sealed until you show it or decide, so your call is scored apart from Dowser&rsquo;s (Settings, Blind verdicts).</div></>
+            : card.predicted_verdict
             ? <>
               <strong>{VERDICT_LABELS[card.predicted_verdict] ?? card.predicted_verdict}</strong>
               {card.predicted_by && <span className="dwr-muted"> · by {card.predicted_by}</span>}

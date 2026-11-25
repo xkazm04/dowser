@@ -521,6 +521,9 @@ function WhyNo({ rejects, notes }) {
 /** How the person decided, in the misses list: "Rejected as False positive". */
 const decidedAs = (m) => `${STATUS_LABELS[m.status] ?? m.status}${m.status === 'rejected' && m.reason ? ` as ${REASON_LABELS[m.reason] ?? m.reason}` : ''}`;
 
+/** One axis of the score: "2 of 3 called", with the rate from 5 decisions; "none yet" when absent. */
+const axisText = (a) => (a ? `${a.agreed} of ${a.n} called${a.rate !== undefined ? ` (${Math.round(a.rate * 100)}%)` : ''}` : 'none yet');
+
 /** "Did Dowser call it?": the headline, the per-lens table (a rate only from 5 decisions) and the newest misses. */
 function Calls({ prediction: p }) {
   return (
@@ -539,6 +542,15 @@ function Calls({ prediction: p }) {
             ))}
           </tbody>
         </table>
+        {(p.blind || p.seen) && (
+          <p className="dwr-reading">
+            Decided with the prediction sealed: {axisText(p.blind)}. Decided with it shown: {axisText(p.seen)}.
+            <span className="dwr-muted"> Blind verdicts (Settings) separate calibration from following Dowser&rsquo;s call.</span>
+          </p>
+        )}
+        {(p.methods ?? []).length > 0 && (
+          <p className="dwr-muted">By how the scan checked: {p.methods.map((m) => `${m.method} ${axisText(m)}`).join('; ')}.</p>
+        )}
       </div>
       <div>
         <h4 className="dwr-h4 dwr-h4--first">Newest misses</h4>

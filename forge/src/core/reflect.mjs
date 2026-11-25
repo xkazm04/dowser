@@ -475,6 +475,10 @@ const SCORED = `v.project_key = ? AND v.predicted_verdict IS NOT NULL AND v.stat
 const AGREES = `((v.predicted_verdict = 'accept' AND v.status = 'accepted') OR (v.predicted_verdict = 'reject' AND v.status = 'rejected')
   OR (v.predicted_verdict = 'defer' AND v.status = 'snoozed'))`;
 
+/** The checking methods the scan's evaluation lines name ("Method: quote - ..."); anything else is `other`. */
+export const METHODS = /** @type {const} */ (['quote', 'count', 'run', 'test', 'measure']);
+const METHOD_CASE = `CASE ${METHODS.map((m) => `WHEN p.record_json LIKE '%Method: ${m}%' THEN '${m}'`).join(' ')} ELSE 'other' END`;
+
 /**
  * @param {number} n @param {number} agreed @param {number} over @param {number} under
  * @returns {import('./types.mjs').PredictionCount}
@@ -515,6 +519,28 @@ export async function predictionOf(db, projectKey) {
     for (const r of [row, all]) { r[0] += n; if (d === 0) r[1] += n; else if (d > 0) r[2] += n; else r[3] += n; }
   }
   if (all[0] === 0) return undefined;
+  // L2: the blind / seen axis (verdicts.blind: 1 decided with the prediction sealed, 0 seen; NULL = not known, in
+  // neither) and the checking-method axis (the card's "Method: <kind>" evaluation line, matched portably with LIKE)
+  const axes = await db.query(
+    `SELECT v.blind AS b, ${METHOD_CASE} AS m, CASE WHEN ${AGREES} THEN 1 ELSE 0 END AS ok, COUNT(*) AS n FROM verdicts v
+      JOIN proposals p ON p.project_key = v.project_key AND p.fp = v.fp
+      WHERE ${SCORED} GROUP BY v.blind, ${METHOD_CASE}, CASE WHEN ${AGREES} THEN 1 ELSE 0 END`,
+    [projectKey, `${DELEGATE_KIND}:%`],
+  );
+  /** @type {Record<string, [number, number]>} */
+  const seal = { blind: [0, 0], seen: [0, 0] };
+  /** @type {Map<string, [number, number]>} */
+  const byMethod = new Map();
+  for (const a of axes) {
+    const n = Number(a.n);
+    const ok = Number(a.ok) === 1 ? n : 0;
+    if (a.b !== null && a.b !== undefined) { const s = seal[Number(a.b) === 1 ? 'blind' : 'seen']; s[0] += n; s[1] += ok; }
+    const m = byMethod.get(String(a.m)) ?? [0, 0];
+    byMethod.set(String(a.m), m);
+    m[0] += n; m[1] += ok;
+  }
+  /** @param {[number, number]} c */
+  const rateOf = ([n, agreed]) => /** @type {import('./types.mjs').PredictionAxis} */ (omitAbsent({ n, agreed, rate: n >= PREDICTION_RATE_MIN ? Math.round((agreed / n) * 100) / 100 : undefined }));
   const missRows = await db.query(
     `SELECT v.external_ref, v.status, v.reason, v.note, v.predicted_verdict, v.predicted_why, v.decided_at, p.title, p.lens FROM verdicts v
       JOIN proposals p ON p.project_key = v.project_key AND p.fp = v.fp
@@ -525,6 +551,10 @@ export async function predictionOf(db, projectKey) {
     ...countOf(all[0], all[1], all[2], all[3]),
     lenses: [...byLens.entries()].sort(([a], [b]) => lensRank(a) - lensRank(b) || a.localeCompare(b))
       .map(([lens, r]) => ({ lens, ...countOf(r[0], r[1], r[2], r[3]) })),
+    ...(seal.blind[0] > 0 ? { blind: rateOf(seal.blind) } : {}),
+    ...(seal.seen[0] > 0 ? { seen: rateOf(seal.seen) } : {}),
+    methods: [...byMethod.entries()].sort(([a], [b]) => (a === 'other' ? 1 : 0) - (b === 'other' ? 1 : 0) || a.localeCompare(b))
+      .map(([method, c]) => ({ method, ...rateOf(c) })),
     misses: missRows.map((r) => /** @type {import('./types.mjs').PredictionMiss} */ (omitAbsent({
       ref: String(r.external_ref), title: String(r.title), lens: String(r.lens), predicted: r.predicted_verdict, predicted_why: r.predicted_why,
       status: r.status, reason: r.reason, note: r.note, decided_at: String(r.decided_at),

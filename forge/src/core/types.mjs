@@ -86,7 +86,7 @@ export const RECORD_MAX = 50;
  * @typedef {{results: PushResultRow[]}} PushOutput
  * @typedef {{project_key: string, cursor?: string}} PullInput
  * @typedef {{fp: string, status: VerdictStatus, reason?: string, note?: string, merged_into?: string, decided_by: string,
- *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string, ask?: string}} Verdict
+ *   decided_at: string, external_ref: string, issue_ref?: string, issue_url?: string, snooze_until?: string, ask?: string, blind?: boolean}} Verdict
  *   `snooze_until` (YYYY-MM-DD) only on a snoozed verdict decided with a date: the day it comes back.
  * @typedef {Verdict & {decided_by_name?: string}} HistoryRow  a Verdict as the Custom UI reads it (never sent to the skill)
  * @typedef {{verdicts: Verdict[], cursor: string}} PullOutput
@@ -157,7 +157,7 @@ export const RECORD_MAX = 50;
  * @typedef {{repo_url?: string, head_sha?: string, scanned_at?: string}} SampleSource  what the sample is a scan of
  * @typedef {{project_key: string, repo_url?: string, jira_project_key?: string, issue_type_id?: string, open: number,
  *   by_status: Record<InboxStatus, number>, last_push?: LastPush, sample?: true, source?: SampleSource,
- *   delegate_until?: string, delegate_accepts_per_day?: number, delegate_rejects_per_day?: number}} InboxSummary
+ *   delegate_until?: string, delegate_accepts_per_day?: number, delegate_rejects_per_day?: number, blind_verdicts?: true}} InboxSummary
  *   `sample` and `source` only on the sample inbox. The three `delegate_*` keys come together (the delegation as set,
  *   also once `delegate_until` has passed) or not at all.
  */
@@ -201,7 +201,12 @@ export const RECORD_MAX = 50;
  *   decimals) only from n = 5: below that the figure is counts only.
  * @typedef {{ref: string, title: string, lens: string, predicted: 'accept' | 'reject' | 'defer', predicted_why?: string,
  *   status: 'accepted' | 'rejected' | 'snoozed', reason?: string, note?: string, decided_at: string}} PredictionMiss
- * @typedef {PredictionCount & {lenses: (PredictionCount & {lens: string})[], misses: PredictionMiss[]}} Prediction
+ * @typedef {{n: number, agreed: number, rate?: number}} PredictionAxis  agreement on one axis (rate from n = 5)
+ * @typedef {PredictionCount & {lenses: (PredictionCount & {lens: string})[], misses: PredictionMiss[], blind?: PredictionAxis,
+ *   seen?: PredictionAxis, methods: (PredictionAxis & {method: string})[]}} Prediction
+ *   `blind` / `seen` (L2): decisions made with the prediction sealed / visible, each omitted until one exists (verdicts
+ *   from Rovo, a delegate or before v042 are in neither); `methods`: by the card's checking method (quote, count, run,
+ *   test, measure, other)
  *   scored on people's accept / reject / snooze verdicts of cards that carried a prediction, as stamped at decision time
  *   (merges and a delegate's verdicts apart); misses = the newest 5. Omitted from ReflectData until one is scored.
  * @typedef {{totals: Record<InboxStatus, number>, rejects: RejectCount[], notes: DecisionNote[], pushes: PushRetro[],
@@ -218,14 +223,14 @@ export const RECORD_MAX = 50;
  * @typedef {{
  *   'inbox.list': [{project_key?: string, status?: InboxStatus, lens?: string, area?: string, cursor?: string, pretriaged?: boolean}, {inboxes: InboxSummary[], groups: InboxGroup[], next?: string}],
  *   'proposal.get': [{ref: string}, {card: Card, history: HistoryRow[]}],
- *   'verdict.accept': [{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string}, {card: Card}],
- *   'verdict.reject': [{refs: string[], reason: string, note?: string}, {cards: Card[]}],
- *   'verdict.snooze': [{refs: string[], note?: string, until?: string, ask?: boolean}, {cards: Card[]}],
- *   'verdict.merge': [{ref: string, into: string, target?: 'jira' | 'item'}, {card: Card}],
+ *   'verdict.accept': [{ref: string, jira_project_key?: string, issue_type_id?: string, note?: string, revision?: string, blind?: boolean}, {card: Card}],
+ *   'verdict.reject': [{refs: string[], reason: string, note?: string, blind?: boolean}, {cards: Card[]}],
+ *   'verdict.snooze': [{refs: string[], note?: string, until?: string, ask?: boolean, blind?: boolean}, {cards: Card[]}],
+ *   'verdict.merge': [{ref: string, into: string, target?: 'jira' | 'item', blind?: boolean}, {card: Card}],
  *   'jira.related': [{ref: string}, {issues: {key: string, title: string, url: string, status?: string, shared: string[]}[], cited: {key: string, url?: string}[]}],
  *   'settings.get': [{}, {inboxes: InboxSummary[]}],
  *   'settings.set': [{project_key: string, jira_project_key?: string, issue_type_id?: string, delegate_until?: string,
- *     delegate_accepts_per_day?: number, delegate_rejects_per_day?: number}, {inbox: InboxSummary}],
+ *     delegate_accepts_per_day?: number, delegate_rejects_per_day?: number, blind_verdicts?: boolean}, {inbox: InboxSummary}],
  *   'jira.projects': [{}, {projects: {key: string, name: string, issue_types: {id: string, name: string}[]}[]}],
  *   'panel.forIssue': [{issue_key: string}, {card?: Card, history: HistoryRow[], merged?: Card[]}],
  *   'map.data': [{project_key: string}, {areas: (Area & {proposals: {lens: string, open: number, accepted: number}[]})[], points: {ref: string, lens: string, effort: string, confidence: string, blast?: string}[]}],

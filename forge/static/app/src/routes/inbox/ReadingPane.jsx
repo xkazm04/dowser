@@ -41,7 +41,7 @@ export function RelatedIssues({ related, onRetry }) {
   );
 }
 
-export function ReadingPane({ current, currentChange, history, onHistoryRetry, paneScroll, snoozeFor, errors, actions, pageCleared = false, related, onRelatedRetry = () => {} }) {
+export function ReadingPane({ current, currentChange, history, onHistoryRetry, paneScroll, snoozeFor, errors, actions, pageCleared = false, related, onRelatedRetry = () => {}, sealed = false, onReveal = () => {} }) {
   return (
     <section className="dwr-pane" aria-label="Selected proposal">
       {current ? (
@@ -49,7 +49,7 @@ export function ReadingPane({ current, currentChange, history, onHistoryRetry, p
           <div className="dwr-pane__scroll" ref={paneScroll}>
             <div className="dwr-pane__in">
               <RelatedIssues related={related} onRetry={onRelatedRetry} />
-              <Detail card={current} change={currentChange} history={history} onHistoryRetry={onHistoryRetry} titleId={`dwr-t-${current.ref}`} />
+              <Detail card={current} change={currentChange} history={history} onHistoryRetry={onHistoryRetry} titleId={`dwr-t-${current.ref}`} sealed={sealed} onReveal={onReveal} />
             </div>
           </div>
           <Decide card={current} snoozing={snoozeFor === current.ref} error={errors[current.ref]} actions={actions} />

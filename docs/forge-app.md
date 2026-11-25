@@ -110,6 +110,11 @@ Triage inbox additions (tiger triage-inbox, 2026-11-25):
   sharing at least 2 topic words with the card's title and topic. It is searched as the signed-in user and ranked in
   core. `cited` lists the card's own ticket evidence. `verdict.merge` takes `target: 'jira'`, so a key in a Jira
   project named DW is never read as an inbox ref.
+- Ask for proof: `verdict.snooze` takes `ask: true` (one ref, the note is the question); see "Asks" in
+  `contracts/forge-mcp-2.md` for the MCP side (queue `questions`, the answer through `dowser_work_report`).
+- Blind verdicts: `settings.set` takes `blind_verdicts` (per inbox, off by default; the summary carries
+  `blind_verdicts: true` when on). The four verdict resolvers take an optional `blind` boolean, stored on the verdict
+  (migrations v041-v042); `reflect.data` `prediction` gains `blind`, `seen` and `methods` (by the card's checking method).
 
 ### The Learning tab backend (reflection)
 

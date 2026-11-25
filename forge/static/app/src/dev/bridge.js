@@ -6,6 +6,7 @@
 //   #inbox (default) | #settings | #map | #panel (accepted issue SHOP-101) | #panel-none (not from Dowser)
 //   &merged               #panel: one more finding merged into SHOP-101, with evidence added after the merge
 //   &revised              the first verdict.accept of a card is refused: a push renamed it while the preview was open
+//   &blind                the shop inbox seals Dowser's predicted verdict (Settings, Blind verdicts) until p shows it
 //   &answered             the reopened DW-6 was an ask (Ask for proof) a coding agent answered: blocked, no evidence pushed
 //   &ref=DW-n             deep link: the inbox focuses that card (or opens it when it is not on the page)
 //   #byline (Confluence page 90211, two proposals)   &page=<id> another page (48213: one; 1: none)
@@ -44,6 +45,7 @@ const surface = () => (location.hash.slice(1).match(/^[a-z-]+/) ?? ['inbox'])[0]
 let nextIssue = 102;
 
 let cards = structuredClone(CARDS);
+if (params().has('blind')) { const shop = INBOXES.find((x) => x.project_key === 'github.com/acme/shop'); if (shop) shop.blind_verdicts = true; }
 // &answered: DW-6 was snoozed as an ask, and a coding agent answered it blocked with no evidence of its own
 if (params().has('answered')) {
   const c6 = cards.find((c) => c.ref === 'DW-6');
@@ -253,6 +255,12 @@ const handlers = {
     if (!i) throw err('unknown-project', `No inbox ${project_key}.`);
     const target = jira_project_key !== undefined || issue_type_id !== undefined;
     const delegate = ['delegate_until', 'delegate_accepts_per_day', 'delegate_rejects_per_day'].some((k) => p[k] !== undefined);
+    // blind verdicts (forge core/app.mjs setSettings): the inbox seals Dowser's prediction until shown
+    if (p.blind_verdicts !== undefined) {
+      if (typeof p.blind_verdicts !== 'boolean') throw err('bad-input', 'blind_verdicts must be true or false');
+      if (p.blind_verdicts) i.blind_verdicts = true; else delete i.blind_verdicts;
+      if (!target && !delegate) return { inbox: summary(i) };
+    }
     if (!target && !delegate) throw err('bad-input', 'settings.set takes jira_project_key and issue_type_id, the delegate_* fields, or both');
     // the delegation, as forge/src/core/delegate.mjs delegationInput checks it
     if (delegate) {
@@ -427,6 +435,8 @@ export async function invoke(key, payload = {}) {
   if (fails(key, payload)) return err('unavailable', `The ${key} resolver is unavailable (fixture).`);
   const h = handlers[key];
   if (!h) return err('bad-input', `Unknown resolver ${key}.`);
+  // the decisions this page sent, for specs that check a payload key the UI does not echo (blind verdicts)
+  if (key.startsWith('verdict.')) (/** @type {any} */ (globalThis).__dowserVerdicts ??= []).push({ key, payload: structuredClone(payload) });
   try {
     return structuredClone(h(payload));
   } catch (e) {

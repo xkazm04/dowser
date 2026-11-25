@@ -24,7 +24,9 @@ import { AppError, DuplicateKey, FP_RE, errTag, ISSUE_KEY_RE, isSchemaBehind, ne
  * @typedef {import('./types.mjs').Verdict} Verdict
  * @typedef {import('./types.mjs').Via} Via
  * @typedef {import('./types.mjs').VerdictStatus} VerdictStatus
- * @typedef {{by: string, via: Via}} Decider  `by` = `forge:<accountId>`, or `delegate:<name>` for a delegate (core/delegate.mjs)
+ * @typedef {{by: string, via: Via, blind?: boolean}} Decider  `by` = `forge:<accountId>`, or `delegate:<name>` for a delegate (core/delegate.mjs);
+ *   `blind` = the inbox said whether the person decided with Dowser's prediction sealed (true) or seen (false): only the
+ *   inbox's own resolvers set it, never Rovo or a delegate (stored on the verdict; NULL = not known)
  */
 
 /** Max verdicts per pull. */
@@ -63,6 +65,9 @@ function noteOf(v) {
   return n || undefined;
 }
 
+/** The verdicts.blind column value: 1 sealed, 0 seen, NULL not known. @param {boolean | undefined} b */
+const blindv = (b) => (b === undefined ? null : b ? 1 : 0);
+
 /** @param {string} projectKey */
 const seqName = (projectKey) => `seq:${projectKey}`;
 
@@ -84,9 +89,10 @@ export function predictionOf(p) {
  * Appends the verdict row for a decision stamped on `p`, unless that decision is already logged.
  * @param {Db} db
  * @param {ProposalRow} p  the row after the decision CAS (status, stamp, issue fields)
+ * @param {boolean} [blind]  decided with the prediction sealed (Decider.blind); undefined = not known
  * @returns {Promise<void>}
  */
-async function appendVerdict(db, p) {
+async function appendVerdict(db, p, blind = undefined) {
   if (!p.decided_at || !p.decided_by || !isOneOf(VERDICT_STATUSES, p.status)) return;
   const have = await db.query('SELECT seq FROM verdicts WHERE project_key = ? AND fp = ? AND decided_at = ?', [p.project_key, p.fp, p.decided_at]);
   if (have.length) return;
@@ -94,11 +100,11 @@ async function appendVerdict(db, p) {
   try {
     await db.exec(
       `INSERT INTO verdicts (seq, project_key, fp, status, reason, note, merged_into, decided_by, decided_at, external_ref, issue_ref, issue_url, via, snooze_until,
-        predicted_verdict, predicted_why, ask)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        predicted_verdict, predicted_why, ask, blind)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [seq, p.project_key, p.fp, p.status, sqlv(p.reason), sqlv(p.note), sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref,
         p.status === 'accepted' ? sqlv(p.issue_ref) : null, p.status === 'accepted' ? sqlv(p.issue_url) : null, p.via ?? 'inbox',
-        p.status === 'snoozed' ? sqlv(p.snooze_until) : null, ...predictionOf(p), p.status === 'snoozed' ? sqlv(p.ask) : null],
+        p.status === 'snoozed' ? sqlv(p.snooze_until) : null, ...predictionOf(p), p.status === 'snoozed' ? sqlv(p.ask) : null, blindv(blind)],
     );
   } catch (e) {
     if (!(e instanceof DuplicateKey)) throw e; // logged concurrently; this seq stays a gap the pull steps over
@@ -154,7 +160,7 @@ async function decide(deps, p, d, who) {
     }
     const after = toProposal((await db.query('SELECT * FROM proposals WHERE id = ?', [p.id]))[0]);
     try {
-      await appendVerdict(db, after);
+      await appendVerdict(db, after, who.blind);
     } catch (e) {
       // The decision is stamped on the row; repairVerdicts appends it before the next pull.
       console.warn(`dowser: verdict for ${p.ref} not logged yet (${errTag(e)}); the next pull repairs it`);
@@ -289,7 +295,7 @@ async function openItems(db, refs) {
 
 /** The verdicts table's columns, in the order `appendVerdicts` writes them. */
 const VERDICT_COLS = ['seq', 'project_key', 'fp', 'status', 'reason', 'note', 'merged_into', 'decided_by', 'decided_at', 'external_ref',
-  'issue_ref', 'issue_url', 'via', 'snooze_until', 'predicted_verdict', 'predicted_why', 'ask'];
+  'issue_ref', 'issue_url', 'via', 'snooze_until', 'predicted_verdict', 'predicted_why', 'ask', 'blind'];
 
 /**
  * Appends the verdict rows of decisions just stamped on `after` (one decision, so one `decided_at`): per inbox, one
@@ -297,8 +303,9 @@ const VERDICT_COLS = ['seq', 'project_key', 'fp', 'status', 'reason', 'note', 'm
  * is logged and `repairVerdicts` appends the missing rows before the next pull.
  * @param {Db} db
  * @param {ProposalRow[]} after
+ * @param {boolean} [blind]  decided with the prediction sealed (Decider.blind); undefined = not known
  */
-async function appendVerdicts(db, after) {
+async function appendVerdicts(db, after, blind = undefined) {
   /** @type {Map<string, ProposalRow[]>} */
   const byInbox = new Map();
   for (const p of after) byInbox.set(p.project_key, [...(byInbox.get(p.project_key) ?? []), p]);
@@ -312,7 +319,7 @@ async function appendVerdicts(db, after) {
       const first = await nextCounterBlock(db, seqName(projectKey), todo.length);
       await insertMany(db, 'verdicts', VERDICT_COLS, todo.map((p, i) => [first + i, p.project_key, p.fp, p.status, sqlv(p.reason), sqlv(p.note),
         sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref, null, null, p.via ?? 'inbox', p.status === 'snoozed' ? sqlv(p.snooze_until) : null,
-        ...predictionOf(p), p.status === 'snoozed' ? sqlv(p.ask) : null]));
+        ...predictionOf(p), p.status === 'snoozed' ? sqlv(p.ask) : null, blindv(blind)]));
     } catch (e) {
       console.warn(`dowser: ${ps.length} verdicts of one inbox not logged yet (${errTag(e)}); the next pull repairs them`);
     }
@@ -357,7 +364,7 @@ async function decideAll(deps, items, d, who) {
       if (n && n.status === d.to && n.decided_at === at && n.decided_by === who.by) mine.push(n);
       else lost ??= n ?? p;
     }
-    await appendVerdicts(db, mine);
+    await appendVerdicts(db, mine, who.blind);
     for (const n of mine) landed.set(n.id, n);
   }
   for (const p of tied) {

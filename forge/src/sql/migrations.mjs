@@ -315,4 +315,9 @@ export const MIGRATIONS = Object.freeze([
   // the ask stands (cleared by the next decision; kept through a reopen, so the card shows the answer), and on the verdict.
   { name: 'v039_proposals_ask', statement: 'ALTER TABLE proposals ADD COLUMN ask TEXT' },
   { name: 'v040_verdicts_ask', statement: 'ALTER TABLE verdicts ADD COLUMN ask TEXT' },
+  // Blind verdicts (core/reflect.mjs predictionOf): a per-inbox setting (1 = the inbox seals Dowser's predicted verdict
+  // until the person shows it or decides; NULL = off), and on each verdict whether it was made with the prediction sealed
+  // (1) or seen (0). NULL on a verdict = not known (Rovo, a delegate, older verdicts): in neither axis.
+  { name: 'v041_inboxes_blind_verdicts', statement: 'ALTER TABLE inboxes ADD COLUMN blind_verdicts TINYINT' },
+  { name: 'v042_verdicts_blind', statement: 'ALTER TABLE verdicts ADD COLUMN blind TINYINT' },
 ]);
