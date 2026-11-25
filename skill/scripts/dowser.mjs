@@ -242,6 +242,8 @@ export const COMMANDS = {
       const kinds = parseKinds(a);
       // the loaded packs' versions: propose stamps provenance.lens_version from them, as it stamps run_id
       const versions = Object.fromEntries(Object.keys(kinds).map((l) => [l, memory.loadLensPack(l).version]));
+      // the packs' default evidence roles (frontmatter `roles`): propose asserts them on rows that carry no role of their own
+      const roles = memory.packRoles();
       /** @type {string} */
       let text;
       try { text = readFileSync(file, 'utf8'); } catch (e) { throw new DowserError(`--file ${file} is not readable (${/** @type {Error} */ (e).message})`, 2); }
@@ -263,7 +265,7 @@ export const COMMANDS = {
           lines.push({ line: i + 1, result: `invalid:json (${/** @type {Error} */ (e).message})` });
           return;
         }
-        const r = store.propose(db, runId, obj, { kinds, versions });
+        const r = store.propose(db, runId, obj, { kinds, versions, roles });
         counts[r.result.startsWith('invalid:') ? 'invalid' : r.result]++;
         if (r.warning === 'no-predicted-verdict') unpredicted++;
         if (r.clamped) clamped++;
@@ -453,8 +455,10 @@ export const COMMANDS = {
   },
   delivery: {
     flags: { run: RUN_FLAG },
-    help: 're-check every accepted card at the run head: its quoted code/doc evidence present | partly | resolved, and the ' +
-      'commits since the decision that name its Jira issue or inbox ref -> {run, checked, states, changes:[{fp, title, issue_ref?, from?, to, found, total, commits?}], note?}',
+    help: 're-check every accepted card at the run head: its must-change quotes (role change, or no role) present | partly | resolved, ' +
+      'its must-stay quotes (role keep) kept or keep-lost, and the commits since the decision that name its Jira issue or inbox ref; ' +
+      'for one shadow week the old all-quotes state prints beside it (legacy_states, disagree) -> {run, checked, states, legacy_states, ' +
+      'changes:[{fp, title, issue_ref?, from?, to, found, total, keep_lost?, commits?}], disagree?, keep_only?, note?}',
     run: (a, ctx) => ({ out: deliveryLib.checkDeliveries(ctx.open(), ctx.root, req(a, 'run')) }),
   },
   quality: {

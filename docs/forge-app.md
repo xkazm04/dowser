@@ -114,7 +114,7 @@ Triage inbox additions (tiger triage-inbox, 2026-11-25):
   `contracts/forge-mcp-2.md` for the MCP side (queue `questions`, the answer through `dowser_work_report`).
 - Blind verdicts: `settings.set` takes `blind_verdicts` (per inbox, off by default; the summary carries
   `blind_verdicts: true` when on). The four verdict resolvers take an optional `blind` boolean, stored on the verdict
-  (migrations v041-v042); `reflect.data` `prediction` gains `blind`, `seen` and `methods` (by the card's checking method).
+  (migrations v043-v044); `reflect.data` `prediction` gains `blind`, `seen` and `methods` (by the card's checking method).
 
 ### The Learning tab backend (reflection)
 
@@ -122,7 +122,7 @@ Three resolvers serve the Learning tab (page route `reflect`), and tool 7 serves
 
 | Key | Does |
 |---|---|
-| `reflect.data` `{project_key}` | What the tab shows, derived from the existing tables plus `rules` and `outcomes`: `rejects` by lens and reason, the newest 10 decision `notes`, the newest 8 `pushes` with today's status of their items, `lens_yield`, `rules`, `candidates`, `outcomes`, `verdicts_by` (the verdict log counted apart for people and a delegate, which the digest reads), and `trust` (table `trust`, migration v023: the skill's per-slice trust as its last `dowser_reflect_sync` sent it, with `updated_at`; omitted until it sends one), and `prediction` ("Did Dowser call it?": people's accept, reject and snooze verdicts scored against the predicted verdict stamped on each verdict at decision time, migrations v036-v037; overall and per lens `n`, `agreed`, `overrated`, `underrated`, `rate` only from n = 5, and the newest 5 `misses` with Dowser's why beside the person's reason; merges and a delegate's verdicts apart; omitted until one is scored). `totals` by status is sent too, and the tab does not show it |
+| `reflect.data` `{project_key}` | What the tab shows, derived from the existing tables plus `rules` and `outcomes`: `rejects` by lens and reason, the newest 10 decision `notes`, the newest 8 `pushes` with today's status of their items, `lens_yield`, `rules`, `candidates`, `outcomes`, `verdicts_by` (the verdict log counted apart for people and a delegate, which the digest reads), and `trust` (table `trust`, migration v023: the skill's per-slice trust as its last `dowser_reflect_sync` sent it, with `updated_at`; omitted until it sends one), and `prediction` ("Did Dowser call it?": people's accept, reject and snooze verdicts scored against the predicted verdict stamped on each verdict at decision time, migrations v038-v039; overall and per lens `n`, `agreed`, `overrated`, `underrated`, `rate` only from n = 5, and the newest 5 `misses` with Dowser's why beside the person's reason; merges and a delegate's verdicts apart; omitted until one is scored). `totals` by status is sent too, and the tab does not show it |
 | `rule.decide` `{project_key, id, state, text?}` | Moves a rule `offered` -> `accepted` or `declined` as the caller (compare-and-set). `text` replaces the draft and goes only with accept. A rule that is no longer offered is refused with its current state |
 | `outcome.record` `{ref, rating, note?}` | Records how an accepted item turned out, once per ref, as the caller. It refuses an item that is not accepted and never overwrites. It answers the outcome and the refreshed candidates |
 

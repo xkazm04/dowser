@@ -273,6 +273,12 @@ withheld quotes in one file stay two items. A quoted and a withheld copy of the 
 switching a team between modes gives its already-pushed items new evidence keys once, which reads as one
 evidence-grew push (an `updated`, and a snoozed item reopens). That one-time growth is expected.
 
+**Done roles (`role`, additive, 2026-11-25).** A `code`/`doc` evidence item may carry `role`: `change` (the line
+must be gone when the work is done) or `keep` (the line must still be there: a plug-in place, the code a doc must
+match). Any other value, or `role` on another type, is `bad-input` for that record. It is not part of the evidence
+key. Forge keeps the newest push's roles per evidence key (in the stored record, not on the append-only evidence
+row), so a corrected role replaces the old one; the card returns each item with its `role`, omitted when it has none.
+
 **Reopening.** When an `updated` push grew the evidence of an item a person snoozed, the item returns to the
 inbox as reopened. So does a dated snooze whose day has come when the skill wakes it and pushes it again, even
 with no new evidence (Forge does not reopen it on the date by itself). A rejected item returns only under the store's resurfacing rule (a new evidence type and
@@ -398,7 +404,7 @@ Input: `{project_key, rules_json?, trust_json?, outcomes_since?, deliveries_json
 | `rules_json[].offered_at` | string | required ISO timestamp |
 | `trust_json` | string | optional. A JSON object `{slices, events}`: the skill store's per-slice trust (`reflect export`, from `skill/scripts/lib/trust.mjs`), at most 200 slices and the newest 50 events. Forge stores it whole per inbox (table `trust`, migration v023) and shows it in the Learning tab; it never computes or acts on a level itself. Omitted (or empty) leaves the stored one. Malformed is `bad-input` |
 | `trust_json.slices[]` | object | `{slice, level, ceiling, start, n, agreement?, changed_at?, reason?}`: `slice` `<category>\|<lens>\|<risk_class>\|<size>` (at most 200 chars), levels 0-3 (Dowser's ceiling is 1), `n` >= 0 decisions in the current window, `agreement` 0-1 (omitted when n is 0) |
-| `deliveries_json` | string | optional. A JSON array of at most 500 `{fp, state, found, total, checked_at, commits?}`: the skill's newest re-check (`delivery`) of each accepted card, `state` `present` (every quoted code/doc line still at the scanned commit), `partly` or `resolved` (none left), `found` <= `total` >= 1, `commits` the number of commits that named its issue. An fp the inbox does not hold as accepted is skipped. Malformed is `bad-input` and stores nothing. Forge shows it in the Learning tab (`still_in_code` when Jira says Done and the state is `present`). Additive |
+| `deliveries_json` | string | optional. A JSON array of at most 500 `{fp, state, found, total, checked_at, commits?}`: the skill's newest re-check (`delivery`) of each accepted card, `state` `present` (every quoted code/doc line still at the scanned commit), `partly` or `resolved` (none left), `found` <= `total` >= 1, `commits` the number of commits that named its issue. An fp the inbox does not hold is skipped; since 2026-11-25 (inbox C3) an entry may name any card of the inbox, decided or not. Optional per entry, additive: `gone`, an array of at most 100 evidence keys (the shared `evidenceKey(e).key` of a `code`/`doc` item: path, a newline, the whitespace-squashed quote, or `#sha:<quote_sha>`) whose quoted line the re-check no longer found; a key whose item has the done role `keep` is never stored as gone. `head_sha`, the commit the re-check read (7-64 lowercase hex). Malformed is `bad-input` and stores nothing. Forge shows it in the Learning tab (`still_in_code` when Jira says Done and the state is `present`), and on every card: `code_found` / `code_total` / `code_at` / `code_sha?`, with `gone: true` on each evidence item in `gone`. Additive |
 | `outcomes_since` | string | optional ISO timestamp, the newest `recorded_at` the caller holds (`reflect export` sends it). With it, `outcomes` are the OLDEST 200 recorded at or after it, oldest first, and `outcomes_more: true` says more follow: call again with the new newest. The boundary outcome comes back again; the skill counts it as seen. Not an ISO time is `bad-input`. Additive, so still forge-mcp-2 |
 | `trust_json.events[]` | object | `{slice, from, to, reason, agreement?, n, item_id?, at}`: one level change; `item_id` is the fp that caused it (16 hex), `at` an ISO timestamp |
 
@@ -473,7 +479,8 @@ work_status?}` (`work_status` = the newest report).
 
 `dowser_work_get` - input `{ref}` (inbox ref or fp). Output `{card, issue_ref, issue_url, done_when?}`: `card` as
 the inbox shows it (body, evidence with links to the scanned commit); `done_when` one line per quoted `code`/`doc`
-evidence, `<ref> no longer contains: <quote>` - what the skill's `delivery` re-check verifies on the next scan.
+evidence, `<ref> no longer contains: <quote>` for items with role `change` or no role, then `<ref> still contains:
+<quote>` for items with role `keep` - what the skill's `delivery` re-check verifies on the next scan.
 
 `dowser_work_report` - input `{ref, status, note?, url?}`: `status` `started`, `pr_open`, `done` or `blocked`;
 `note` at most 2000 characters; `url` an `https` link (a pull request, a build), anything else `bad-input`. The

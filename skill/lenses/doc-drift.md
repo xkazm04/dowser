@@ -7,6 +7,7 @@ sources: [code, docs, git, pages]
 optional_sources: []
 requires_connection: false
 budget: 4
+roles: [doc=change, code=keep]
 ---
 # Doc drift
 

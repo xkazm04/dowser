@@ -436,7 +436,7 @@ export async function reflectData(deps, p) {
     const s = String(r.status);
     if (isOneOf(VERDICT_STATUSES, s)) side[/** @type {VerdictStatus} */ (s)] += Number(r.n);
   }
-  // verdicts from before v036 get their prediction once, so an existing inbox has a figure on its first read
+  // verdicts from before v038 get their prediction once, so an existing inbox has a figure on its first read
   try { await backfillPredictions(deps, { budgetMs: 3000 }); } catch (e) {
     logLine(deps, { dowser: 'warn', what: 'prediction backfill', error: errTag(e) });
   }
@@ -562,17 +562,17 @@ export async function predictionOf(db, projectKey) {
   };
 }
 
-/** Marks the one-time backfill of predictions on verdicts from before v036 as done. */
+/** Marks the one-time backfill of predictions on verdicts from before v038 as done. */
 const PREDICTION_BACKFILL = 'predictions_backfill_v1';
 /** Verdict rows the backfill reads a page. */
 const PREDICTION_BACKFILL_PAGE = 200;
 
 /**
- * Once per installation: stamps the prediction on verdicts logged before v036 from the card as it is stored now
+ * Once per installation: stamps the prediction on verdicts logged before v038 from the card as it is stored now
  * (`proposals.record_json`), so existing inboxes have a "Did Dowser call it?" figure on day one. Only rows whose card
  * carries a prediction are read (a portable LIKE; the JSON is checked in code). Runs from the migrate trigger and, until
  * it has finished once, from `reflect.data` within `budgetMs`; an unfinished run resumes on the next call (stamped rows
- * no longer match). A verdict decided after v036 is stamped at decision time and never touched here.
+ * no longer match). A verdict decided after v038 is stamped at decision time and never touched here.
  * @param {Deps} deps
  * @param {{budgetMs?: number, page?: number}} [o]
  * @returns {Promise<{stamped: number, more?: true}>}

@@ -11,7 +11,7 @@ import { linksOf } from './edges.mjs';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DECIDER_RE, DELEGATE_KIND, DowserError, LENSES, STATUSES, isOneOf } from './model.mjs';
+import { DECIDER_RE, DELEGATE_KIND, DowserError, EVIDENCE_ROLES, LENSES, QUOTED_TYPES, STATUSES, isOneOf } from './model.mjs';
 import { dowserHome, isInside } from './paths.mjs';
 import { outcomeCounts, outcomeNotes, outcomesOf } from './reflect.mjs';
 import { topicTokens } from './predict.mjs';
@@ -103,7 +103,45 @@ export function loadLensPack(lens, dir = LENS_DIR) {
   if (typeof fm.version !== 'string' || !fm.version) throw new DowserError(`lens pack ${lens}.md has no version`, 2);
   if (!Array.isArray(fm.kinds) || fm.kinds.length === 0) throw new DowserError(`lens pack ${lens}.md declares no kinds`, 2);
   if (!Number.isInteger(fm.budget) || /** @type {number} */ (fm.budget) < 1) throw new DowserError(`lens pack ${lens}.md has no positive budget`, 2);
+  if (fm.roles !== undefined) rolesOf(lens, fm.roles);
   return /** @type {LensPack} */ (fm);
+}
+
+/**
+ * A pack's `roles` frontmatter (`roles: [doc=change, code=keep]`) as {evidence type: role}: the default done role of
+ * that pack's code/doc evidence rows (model.mjs EVIDENCE_ROLES), which a candidate's own `role` overrides. A type the
+ * list does not name has no default (today's rule). Malformed exits 2, naming the pack.
+ * @param {string} lens
+ * @param {unknown} raw
+ * @returns {Partial<Record<typeof QUOTED_TYPES[number], typeof EVIDENCE_ROLES[number]>>}
+ */
+export function rolesOf(lens, raw) {
+  if (raw === undefined) return {};
+  if (!Array.isArray(raw)) throw new DowserError(`lens pack ${lens}.md: roles is a list like [doc=change, code=keep]`, 2);
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const item of raw) {
+    const m = String(item).match(/^([a-z]+)=([a-z]+)$/);
+    if (!m || !isOneOf(QUOTED_TYPES, m[1]) || !isOneOf(EVIDENCE_ROLES, m[2])) {
+      throw new DowserError(`lens pack ${lens}.md: roles entry ${JSON.stringify(item)} is not <${QUOTED_TYPES.join('|')}>=<${EVIDENCE_ROLES.join('|')}>`, 2);
+    }
+    out[m[1]] = m[2];
+  }
+  return /** @type {any} */ (out);
+}
+
+/**
+ * Every readable pack's default evidence roles (`rolesOf`), keyed by lens; a broken pack is left out, as in packStatus.
+ * @param {string} [dir]
+ * @returns {Record<string, Partial<Record<string, typeof EVIDENCE_ROLES[number]>>>}
+ */
+export function packRoles(dir = LENS_DIR) {
+  /** @type {Record<string, Partial<Record<string, typeof EVIDENCE_ROLES[number]>>>} */
+  const out = {};
+  for (const lens of LENSES) {
+    try { out[lens] = rolesOf(lens, loadLensPack(lens, dir).roles); } catch (e) { if (!(e instanceof DowserError)) throw e; }
+  }
+  return out;
 }
 
 /**

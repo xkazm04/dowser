@@ -11,7 +11,7 @@ import {
   BANDS, CATEGORIES, CONFIDENCES, DowserError, EVIDENCE_TYPES, LENSES, MVP_RULES, REASONS, RUN_MODES, RUN_STATUSES, STATUSES, VERDICTS,
 } from './model.mjs';
 
-export const USER_VERSION = 8;
+export const USER_VERSION = 9;
 /** The decider the store itself writes for machine moves (creation, resurfacing). */
 export const SYSTEM_DECIDER = 'skill:dowser';
 
@@ -90,6 +90,15 @@ CREATE TABLE IF NOT EXISTS deliveries (
 CREATE INDEX IF NOT EXISTS deliveries_fp ON deliveries (fp, id);
 CREATE TRIGGER IF NOT EXISTS deliveries_no_update BEFORE UPDATE ON deliveries BEGIN SELECT RAISE(ABORT, 'deliveries is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS deliveries_no_delete BEFORE DELETE ON deliveries BEGIN SELECT RAISE(ABORT, 'deliveries is append-only'); END;
+`;
+
+/**
+ * v9: evidence roles (lib/delivery.mjs). A delivery row's `found` / `total` count the card's must-change quotes (role
+ * `change`, or no role); `keep_found` / `keep_total` its must-stay quotes (role `keep`), NULL when it has none.
+ */
+const DELIVERIES_KEEP_DDL = `
+ALTER TABLE deliveries ADD COLUMN keep_found INTEGER;
+ALTER TABLE deliveries ADD COLUMN keep_total INTEGER;
 `;
 
 /**
@@ -271,6 +280,7 @@ CREATE TRIGGER IF NOT EXISTS outcomes_no_update BEFORE UPDATE ON outcomes BEGIN 
 CREATE TRIGGER IF NOT EXISTS outcomes_no_delete BEFORE DELETE ON outcomes BEGIN SELECT RAISE(ABORT, 'outcomes is append-only'); END;
 ${TRUST_DDL}
 ${DELIVERIES_DDL}
+${DELIVERIES_KEEP_DDL}
 ${EDGES_DDL}`;
 }
 
@@ -348,6 +358,11 @@ PRAGMA user_version = 7;
 -- v8: the proposal relationship graph (lib/edges.mjs).
 ${EDGES_DDL}
 PRAGMA user_version = 8;
+`,
+  8: `
+-- v9: evidence roles: a delivery's must-stay quote counts (lib/delivery.mjs).
+${DELIVERIES_KEEP_DDL}
+PRAGMA user_version = 9;
 `,
   };
 }

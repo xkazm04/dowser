@@ -2,7 +2,7 @@
 // "Did Dowser call it?" (C1): the card's predicted verdict is stamped on each verdict at decision time and
 // reflect.data scores people's verdicts against it, per lens, with the newest misses; a delegate's verdicts and merges
 // stay out; a re-push that changes a card's prediction after its verdict leaves the score unchanged; verdicts from
-// before v036 get their prediction once from the stored card (backfillPredictions).
+// before v038 get their prediction once from the stored card (backfillPredictions).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ME, makeDeps, pushArgs, record } from './helpers.mjs';
@@ -92,7 +92,7 @@ test('a re-push that changes a card\'s prediction after its verdict leaves the s
   assert.deepEqual(after, before);
 });
 
-test('backfill: verdicts logged before v036 get their prediction once from the stored card', async () => {
+test('backfill: verdicts logged before v038 get their prediction once from the stored card', async () => {
   const d = await seeded();
   await decideSix(d);
   // as an installation upgraded from v035 holds them: no prediction on the verdict rows, none marked done

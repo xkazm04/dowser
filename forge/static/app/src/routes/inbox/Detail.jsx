@@ -14,7 +14,7 @@ import {
   CHANGE_LABELS, EVIDENCE_LABELS, LENS_LABELS, LEVEL_LABELS, MACHINE_DECIDER, STATUS_APPEARANCE, STATUS_LABELS, VERDICT_LABELS, comesBack,
   deltaLine, evaluationLines, evidenceStrength, plural, scoreBreakdown,
 } from '../../components/labels.js';
-import { Kbd, LensDot, Meter, Pips, effortDays } from './parts.jsx';
+import { Kbd, LensDot, Meter, Pips, codeLine, codeWhere, effortDays } from './parts.jsx';
 import { safeHref } from '../../safeHref.js';
 
 function Risk({ risk }) {
@@ -30,7 +30,8 @@ function Risk({ risk }) {
   );
 }
 
-export function Evidence({ evidence }) {
+/** @param {{evidence: any[], card?: any}} props  `card` gives where the code was read, for a quote marked gone */
+export function Evidence({ evidence, card }) {
   if (evidence.length === 0) return <p className="dwr-muted">No evidence attached.</p>;
   return (
     <ul className="dwr-ev">
@@ -43,6 +44,7 @@ export function Evidence({ evidence }) {
             <div className="dwr-ev__body">
               <span className="dwr-ev__ref">{href ? <a href={href} target="_blank" rel="noreferrer noopener">{ev.ref}</a> : ev.ref}</span>
               {ev.new && <> <Lozenge appearance="new">New</Lozenge></>}
+              {ev.gone && <> <Lozenge appearance="moved">Not in the code {codeWhere(card ?? {})}</Lozenge></>}
               {ev.quote && (isCode
                 ? <pre className="dwr-code"><code>{ev.quote}</code></pre>
                 : <blockquote className="dwr-quote">{ev.quote}</blockquote>)}
@@ -157,7 +159,8 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
 
       <section className="dwr-section" aria-label="Evidence">
         <h3 className="dwr-h3">Evidence <span className="dwr-count">{card.evidence?.length ?? 0}</span></h3>
-        <Evidence evidence={card.evidence ?? []} />
+        {codeLine(card) && <p className="dwr-muted">{codeLine(card)}.</p>}
+        <Evidence evidence={card.evidence ?? []} card={card} />
       </section>
 
       {card.body && (

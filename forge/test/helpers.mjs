@@ -238,7 +238,7 @@ const BODY = '## Summary\nAdd CSV export.\n\n## Description\nUsers ask for `csv`
 
 /**
  * A valid `dowser-proposal/1` record with a correct fp.
- * @param {{topic?: string, lens?: string, kind?: string, anchors?: string[], evidence?: {type: string, ref: string, quote?: string, url?: string}[], status?: string, confidence?: string, doc_impact?: string[]}} [o]
+ * @param {{topic?: string, lens?: string, kind?: string, anchors?: string[], evidence?: {type: string, ref: string, quote?: string, url?: string, role?: string}[], status?: string, confidence?: string, doc_impact?: string[]}} [o]
  */
 export function record(o = {}) {
   const lens = o.lens ?? 'opportunity';

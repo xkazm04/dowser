@@ -3,8 +3,9 @@
 // with links (F2). Read-side queries: the inbox (F8 run-diff groups), one card, the panel, the byline.
 import { evidenceKey, parseRef } from '../shared/fingerprint.mjs';
 import { areasOfProposal } from './areas.mjs';
+import { deliveriesOf } from './delivery.mjs';
 import { withNames } from './names.mjs';
-import { askAnswersOf, evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, inboxRowsByKey, isSampleKey, itemScope, listInboxRows, toProposal } from './store.mjs';
+import { askAnswersOf, evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, inboxRowsByKey, isSampleKey, itemScope, listInboxRows, roleOf, toProposal } from './store.mjs';
 import { AppError, omitAbsent, sha256 } from './util.mjs';
 import { INBOX_STATUSES, PAGE_SIZE } from './types.mjs';
 import { LENSES, isOneOf } from '../shared/model.mjs';
@@ -51,11 +52,12 @@ export function codeLink(repoUrl, sha, ref) {
 /**
  * @param {EvidenceRow} e
  * @param {string | undefined} repoUrl
+ * @param {Record<string, string>} [roles]  the record's `evidence_roles`: the item's done role, when it has one
  * @returns {CardEvidence}
  */
-export function cardEvidence(e, repoUrl) {
+export function cardEvidence(e, repoUrl, roles) {
   const link = e.type === 'code' || e.type === 'doc' ? codeLink(repoUrl, e.head_sha, e.ref) : e.url;
-  return /** @type {CardEvidence} */ (omitAbsent({ type: e.type, ref: e.ref, url: e.url, quote: e.quote, link }));
+  return /** @type {CardEvidence} */ (omitAbsent({ type: e.type, ref: e.ref, url: e.url, quote: e.quote, link, role: roleOf(roles, e) }));
 }
 
 /**
@@ -128,18 +130,46 @@ export function revisionChange(p, seen, now) {
 }
 
 /**
+ * The code state of a card from its delivery row (inbox C3): `code_found` of `code_total` quoted lines still in the
+ * code at `code_sha` (when known), checked `code_at`, and the set of evidence keys no longer found; undefined when
+ * the skill has reported no re-check for it.
+ * @param {Row | undefined} dv
+ * @returns {{code_found: number, code_total: number, code_at?: string, code_sha?: string, gone: Set<string>} | undefined}
+ */
+export function codeStateOf(dv) {
+  if (!dv || dv.code_state === null || dv.code_state === undefined || dv.code_total === null || dv.code_total === undefined) return undefined;
+  /** @type {string[]} */
+  let gone = [];
+  try { gone = dv.code_gone ? JSON.parse(String(dv.code_gone)) : []; } catch { /* unreadable: none marked */ }
+  return /** @type {any} */ (omitAbsent({ code_found: Number(dv.code_found), code_total: Number(dv.code_total), code_at: dv.code_at ?? undefined,
+    code_sha: dv.code_sha ?? undefined, gone: new Set(gone) }));
+}
+
+/**
  * @param {ProposalRow} p
  * @param {EvidenceRow[]} evidence
  * @param {string | undefined} repoUrl
+ * @param {Row} [delivery]  the card's delivery row, when read: its code state (inbox C3)
  * @param {Record<string, any>} [answer]  the answer to the card's ask (store.mjs askAnswersOf), when it has one
  * @returns {Card}
  */
-export function toCard(p, evidence, repoUrl, answer) {
+export function toCard(p, evidence, repoUrl, delivery, answer) {
   const { delta, isNew } = deltaOf(p, evidence, answer);
+  // the stored roles go back onto their evidence items; the map itself is not part of the card
+  const { evidence_roles: roles, ...record } = /** @type {Record<string, any>} */ (p.record ?? {});
+  const code = codeStateOf(delivery);
+  /** @param {EvidenceRow} e */
+  const item = (e) => {
+    const base = cardEvidence(e, repoUrl, roles);
+    // a quoted line the re-check no longer found; a must-stay (keep) line is never marked
+    const gone = code && e.ekey !== undefined && (e.type === 'code' || e.type === 'doc') && base.role !== 'keep' && code.gone.has(e.ekey);
+    return /** @type {CardEvidence} */ ({ ...base, ...(isNew(e) ? { new: true } : {}), ...(gone ? { gone: true } : {}) });
+  };
   return /** @type {Card} */ (omitAbsent({
-    ...p.record,
+    ...record,
     fp: p.fp, ref: p.ref, status: p.status, project_key: p.project_key,
-    evidence: evidence.map((e) => (isNew(e) ? { ...cardEvidence(e, repoUrl), new: true } : cardEvidence(e, repoUrl))),
+    evidence: evidence.map(item),
+    code_found: code?.code_found, code_total: code?.code_total, code_at: code?.code_at, code_sha: code?.code_sha,
     delta,
     reopened: p.reopened || undefined,
     issue_ref: p.issue_ref, issue_url: p.issue_url,
@@ -163,7 +193,7 @@ export function toCard(p, evidence, repoUrl, answer) {
 export async function cardOf(db, p) {
   const inbox = await getInbox(db, p.project_key);
   const answer = p.ask ? (await askAnswersOf(db, [p])).get(p.id) : undefined;
-  return toCard(p, await evidenceOf(db, p.id), inbox?.repo_url, answer);
+  return toCard(p, await evidenceOf(db, p.id), inbox?.repo_url, (await deliveriesOf(db, [p.id])).get(p.id), answer);
 }
 
 /** @param {Row} r @returns {Verdict} */
@@ -270,6 +300,10 @@ const AFTER = SORT.slice(0, -1).reduceRight((rest, [e, dir]) => `(${e} ${dir ===
 /** @param {Record<string, unknown>} anchor @returns {unknown[]} */
 const afterParams = (anchor) => SORT.flatMap((_, i) => (i === SORT.length - 1 ? [anchor[`k${i}`]] : [anchor[`k${i}`], anchor[`k${i}`]]));
 
+/** The proposals with each one's code-state columns (deliveries, renamed dv_*), for the inbox page read. */
+const WITH_CODE = `proposals LEFT JOIN (SELECT proposal_id AS dv_id, code_state AS dv_code_state, code_found AS dv_code_found, code_total AS dv_code_total,
+  code_at AS dv_code_at, code_gone AS dv_code_gone, code_sha AS dv_code_sha FROM deliveries) dv ON dv.dv_id = proposals.id`;
+
 /**
  * `inbox.list` (F8): the items of one status (default `open`), newest push first, grouped by the push that
  * created, grew or reopened them; policy order inside a group. Pages of PAGE_SIZE items; `next` is an opaque keyset
@@ -314,11 +348,17 @@ export async function listInbox(db, q) {
     where.push(AFTER);
     params.push(...afterParams(anchor));
   }
+  // each card's code state (inbox C3) comes with its row: a derived table with distinct column names, so no
+  // filter or order column is ambiguous and the page costs no extra statement
   const rows = q.area === undefined
-    ? await db.query(`SELECT * FROM proposals WHERE ${where.join(' AND ')} ${ORDER} LIMIT ${PAGE_SIZE + 1}`, params)
-    : (await inArea(db, q.project_key ?? '', q.area, await db.query(`SELECT * FROM proposals WHERE ${where.join(' AND ')} ${ORDER}`, params)))
+    ? await db.query(`SELECT * FROM ${WITH_CODE} WHERE ${where.join(' AND ')} ${ORDER} LIMIT ${PAGE_SIZE + 1}`, params)
+    : (await inArea(db, q.project_key ?? '', q.area, await db.query(`SELECT * FROM ${WITH_CODE} WHERE ${where.join(' AND ')} ${ORDER}`, params)))
       .slice(0, PAGE_SIZE + 1);
   const page = rows.slice(0, PAGE_SIZE).map(toProposal);
+  /** @type {Map<number, Row>} */
+  const code = new Map(rows.slice(0, PAGE_SIZE).filter((r) => r.dv_code_state !== null && r.dv_code_state !== undefined).map((r) => [Number(r.id), {
+    code_state: r.dv_code_state, code_found: r.dv_code_found, code_total: r.dv_code_total, code_at: r.dv_code_at, code_gone: r.dv_code_gone, code_sha: r.dv_code_sha,
+  }]));
   const repos = new Map((await allInboxes()).map((i) => [i.project_key, i.repo_url]));
   // One read each for the page: the evidence of its cards, and the head of the push behind each of its groups.
   const evidence = await evidenceOfMany(db, page);
@@ -335,7 +375,7 @@ export async function listInbox(db, q) {
 ${p.last_run_id}`), items: [] }));
       groups.push(g);
     }
-    const card = toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key), answers.get(p.id));
+    const card = toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key), code.get(p.id), answers.get(p.id));
     if (p.status === 'open') card.change = p.change_kind;
     g.items.push(card);
   }

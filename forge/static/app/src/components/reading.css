@@ -154,6 +154,7 @@
 :root .dwr-mark--reopened { color: var(--ds-text-warning, #9E4C00); }
 :root .dwr-mark--mvp { color: var(--ds-text-success, #4C6B1F); }
 :root .dwr-mark--machine { color: var(--ds-text-subtle, #505258); font-weight: 500; }
+:root .dwr-mark--code { color: var(--ds-text-warning, #a54800); font-weight: 500; }
 :root .dwr-row .dw-lozenge { font-size: 10px; line-height: 14px; }
 :root .dwr-sig { display: grid; grid-template-columns: 52px 18px 30px 40px; gap: 8px; align-items: center; justify-items: start; flex: none; }
 :root .dwr-sig__score { font-weight: 653; font-variant-numeric: tabular-nums; color: var(--ds-text, #292A2E); justify-self: end; }

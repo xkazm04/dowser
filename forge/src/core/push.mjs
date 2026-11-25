@@ -8,7 +8,7 @@ import { STORE_OWNED, resurfaces, validateCandidate } from '../shared/model.mjs'
 import { PUSH_MAX } from './types.mjs';
 import { DuplicateKey, AppError, isObj, needStr, optStr, sqlv } from './util.mjs';
 import {
-  EVIDENCE_COLS, ekeysOfMany, ensureInbox, evidenceRows, getByFp, insertMany, nextCounter, nextCounterBlock, proposalRowsByFp, refuseSampleKey,
+  EVIDENCE_COLS, ekeysOfMany, evidenceRoles, ensureInbox, evidenceRows, getByFp, insertMany, nextCounter, nextCounterBlock, proposalRowsByFp, refuseSampleKey,
   toProposal, uniteEvidence,
 } from './store.mjs';
 import { deciderOf } from './verdicts.mjs';
@@ -136,12 +136,14 @@ export function checkRecord(raw, lensKinds) {
 }
 
 /**
- * The record as stored in `record_json`: without evidence (that lives in the evidence table).
+ * The record as stored in `record_json`: without evidence (that lives in the evidence table), plus `evidence_roles`
+ * (store.mjs evidenceRoles) when an item carries a done role, so this push's roles replace the stored ones.
  * @param {Record<string, any>} record
  */
 const storedRecord = (record) => {
   const { evidence, ...rest } = record;
-  return JSON.stringify(rest);
+  const roles = evidenceRoles(evidence);
+  return JSON.stringify(roles ? { ...rest, evidence_roles: roles } : rest);
 };
 
 /**
