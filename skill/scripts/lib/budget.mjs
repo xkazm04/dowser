@@ -10,6 +10,7 @@
 // for the same cards. Imports store-core.mjs only (runs.mjs imports it; the lens packs' `budget` comes in as `capOf`).
 import { DowserError, LENSES } from './model.mjs';
 import { tx } from './store-core.mjs';
+import { notHeldSql } from './rulebook.mjs';
 
 /** @import { Db, Row } from './store-core.mjs' */
 
@@ -45,7 +46,7 @@ export function allocateRun(db, runId, { perLens, perRun = PER_RUN, capOf } = {}
   }
   const rows = /** @type {Row[]} */ (db.prepare(
     `SELECT p.fp, p.lens, p.title, p.score, p.confidence, (SELECT COUNT(*) FROM evidence e WHERE e.fp = p.fp) AS evidence
-     FROM proposals p WHERE p.last_run_id = ? AND p.status = 'verified'`,
+     FROM proposals p WHERE p.last_run_id = ? AND p.status = 'verified' AND ${notHeldSql('p')}`,
   ).all(runId)).sort(byRank);
   /** @type {Record<string, number>} */
   const cap = {};
@@ -136,7 +137,8 @@ export function allocationOf(db, runId) {
   /** @type {Record<string, {ranked: number, reserve: number, reserve_titles?: string[]}>} */
   const out = {};
   for (const r of /** @type {Row[]} */ (db.prepare(
-    "SELECT lens, band, title FROM proposals WHERE last_run_id = ? AND band IS NOT NULL AND status NOT IN ('candidate', 'dropped') ORDER BY lens, score DESC, fp",
+    `SELECT p.lens, p.band, p.title FROM proposals p WHERE p.last_run_id = ? AND p.band IS NOT NULL AND p.status NOT IN ('candidate', 'dropped') AND ${notHeldSql('p')}
+     ORDER BY p.lens, p.score DESC, p.fp`,
   ).all(runId))) {
     const o = (out[r.lens] ??= { ranked: 0, reserve: 0 });
     if (r.band === 'ranked') o.ranked++;

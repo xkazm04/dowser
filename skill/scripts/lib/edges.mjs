@@ -2,15 +2,17 @@
 // The proposal relationship graph: typed edges between cards of this store, beyond `merged_into`.
 //  - unblocks: the from-card is a prerequisite of the to-card (the run's allocation lifts it, budget.mjs);
 //  - duplicate-of, follow-up-of, conflicts-with, related: recorded and shown (`show`, `links`), for people and for
-//    later readers (precedents, decision consistency).
+//    later readers (precedents, decision consistency);
+//  - distinct-from: a person judged a lookalike pair different work (triage apply, S2): `similar` and the sheet's
+//    lookalike never pair them again.
 // Append-only: an edge is never edited or removed (store triggers); one row per (from, to, kind).
 import { DECIDER_RE, DowserError } from './model.mjs';
-import { clean, now, sql } from './store-core.mjs';
+import { EDGE_KINDS, clean, now, sql } from './store-core.mjs';
 
 /** @typedef {import('./store-core.mjs').Db} Db */
 /** @typedef {Record<string, any>} Row */
 
-export const EDGE_KINDS = /** @type {const} */ (['unblocks', 'duplicate-of', 'follow-up-of', 'conflicts-with', 'related']);
+export { EDGE_KINDS };
 
 /**
  * Records one edge. `exists` when the same (from, to, kind) is already there (the first note stands).

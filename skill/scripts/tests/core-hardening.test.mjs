@@ -63,15 +63,19 @@ test('1. a line without predicted_verdict is flagged; one with it is not', () =>
   } finally { s.done(); }
 });
 
-test('1. fresh store: a judge accept on a technical (L1 start) slice is stored as accept and pre-triaged', () => {
+// S1 (tiger triage-memory): a technical slice no longer starts at L1 unearned; on a fresh store the judge's accept is
+// stored and shown as what L1 would skip (would_pretriage), and the person decides it.
+test('1. fresh store: a judge accept on a technical slice is stored as accept and shown as would_pretriage at L0', () => {
   const s = fresh();
   try {
     const fp = s.verified({ lens: 'doc-drift', kind: 'stale', topic: 'renamed start command', anchors: ['docs/setup.md'], impact: 6, impact_why: 'x', predicted_verdict: 'accept' });
     assert.equal(/** @type {any} */ (getProposal(s.db, fp)).predicted_verdict, 'accept');
     allocateRun(s.db, s.run);
     const out = pretriageRun(s.db, s.run);
-    assert.deepEqual(out.pretriaged.map((/** @type {any} */ p) => [p.fp, p.level]), [[fp, 1]]);
-    assert.equal(/** @type {any} */ (getProposal(s.db, fp)).pretriaged_by, MACHINE_DECIDER);
+    assert.deepEqual(out.pretriaged, []);
+    assert.deepEqual(out.would_pretriage.map((/** @type {any} */ p) => [p.fp, p.level]), [[fp, 0]]);
+    assert.equal('pretriaged_by' in /** @type {any} */ (getProposal(s.db, fp)), false);
+    assert.notEqual(MACHINE_DECIDER, undefined);
   } finally { s.done(); }
 });
 
@@ -130,7 +134,7 @@ test('3. trust lists a slice that has cards but no history, at its start level -
     s.verified({ lens: 'opportunity', kind: 'gap', topic: 'one idea', anchors: ['src/i.js'], effort: { size: 'M', days_low: 2, days_high: 4, basis: ['x'] } });
     const r = trustReport(s.db);
     assert.deepEqual(r.slices.map((x) => [x.slice, x.level, x.start, x.n]),
-      [['product|opportunity|-|M', 0, 0, 0], ['technical|doc-drift|-|S', 1, 1, 0]]);
+      [['product|opportunity|-|-', 0, 0, 0], ['technical|doc-drift|-|-', 0, 0, 0]]);
     allocateRun(s.db, s.run);
     const pre = pretriageRun(s.db, s.run);
     for (const p of [...pre.pretriaged, ...pre.for_person]) {

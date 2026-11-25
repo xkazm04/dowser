@@ -401,12 +401,18 @@ Input: `{project_key, rules_json?, trust_json?, outcomes_since?, deliveries_json
 | `rules_json[].lens` | string | required: `opportunity`, `ux-friction`, `doc-drift` or `security-cra` |
 | `rules_json[].text` | string | required, 1-2000 characters. The draft wording |
 | `rules_json[].titles` | string[] | optional, at most 10, the titles of the rejected items behind the rule. Omitted when there are none |
+| `rules_json[].kind` | string | optional: `exclude` (do not propose), `later` (hold until a date, then it expires on its own) or `focus` (look for more). Absent is `exclude`: every rule before kinds was one. Stored in `rules.kind` (migration v045). Additive |
+| `rules_json[].until` | string | optional, `YYYY-MM-DD`, only with `kind: later`: the day the rule stops holding. Stored in `rules.until_date` (migration v046). Additive |
+| `rules_json[].match` | object | optional `{lens, tokens}`: the cards the rule holds at the skill's `propose` (every token among a card's topic tokens). `lens` must be the rule's; 1-10 tokens. Stored in `rules.match_json` (migration v047) and returned with the rule, so a store hydrated from the inbox binds it too. Additive |
 | `rules_json[].offered_at` | string | required ISO timestamp |
 | `trust_json` | string | optional. A JSON object `{slices, events}`: the skill store's per-slice trust (`reflect export`, from `skill/scripts/lib/trust.mjs`), at most 200 slices and the newest 50 events. Forge stores it whole per inbox (table `trust`, migration v023) and shows it in the Learning tab; it never computes or acts on a level itself. Omitted (or empty) leaves the stored one. Malformed is `bad-input` |
 | `trust_json.slices[]` | object | `{slice, level, ceiling, start, n, agreement?, changed_at?, reason?}`: `slice` `<category>\|<lens>\|<risk_class>\|<size>` (at most 200 chars), levels 0-3 (Dowser's ceiling is 1), `n` >= 0 decisions in the current window, `agreement` 0-1 (omitted when n is 0) |
 | `deliveries_json` | string | optional. A JSON array of at most 500 `{fp, state, found, total, checked_at, commits?}`: the skill's newest re-check (`delivery`) of each accepted card, `state` `present` (every quoted code/doc line still at the scanned commit), `partly` or `resolved` (none left), `found` <= `total` >= 1, `commits` the number of commits that named its issue. An fp the inbox does not hold is skipped; since 2026-11-25 (inbox C3) an entry may name any card of the inbox, decided or not. Optional per entry, additive: `gone`, an array of at most 100 evidence keys (the shared `evidenceKey(e).key` of a `code`/`doc` item: path, a newline, the whitespace-squashed quote, or `#sha:<quote_sha>`) whose quoted line the re-check no longer found; a key whose item has the done role `keep` is never stored as gone. `head_sha`, the commit the re-check read (7-64 lowercase hex). Malformed is `bad-input` and stores nothing. Forge shows it in the Learning tab (`still_in_code` when Jira says Done and the state is `present`), and on every card: `code_found` / `code_total` / `code_at` / `code_sha?`, with `gone: true` on each evidence item in `gone`. Additive |
 | `outcomes_since` | string | optional ISO timestamp, the newest `recorded_at` the caller holds (`reflect export` sends it). With it, `outcomes` are the OLDEST 200 recorded at or after it, oldest first, and `outcomes_more: true` says more follow: call again with the new newest. The boundary outcome comes back again; the skill counts it as seen. Not an ISO time is `bad-input`. Additive, so still forge-mcp-2 |
 | `trust_json.events[]` | object | `{slice, from, to, reason, agreement?, n, item_id?, at}`: one level change; `item_id` is the fp that caused it (16 hex), `at` an ISO timestamp |
+| `trust_json.slices[].precision`, `explicit`, `coverage` | number | optional, additive (skill S1): the window's accept precision 0-1 (predicted accepts kept or accepted), its explicit signals (>= 0), and the share of decided items that carried a prediction 0-1. Kept as sent |
+| `trust_json.known_work` | object | optional, additive (skill S2): per lens `{emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}`, counts >= 0: the share of the skill's output that was known work. Kept as sent |
+| `decided_json` | string | optional, additive (skill C2, sent only when the runner set `share_decisions=on`). A JSON array of at most 50 records the runner rejected, snoozed or merged on their machine before the card was ever pushed: the dowser-proposal record (quotes withheld as `quote_sha` under `quotes=omit`) with `status` `rejected`, `snoozed` or `merged`, `reason?`, `note?`, `merged_into?` (required with merged), `snooze_until?` (YYYY-MM-DD, snoozed only), `decided_by` (`<kind>:<name>`), `decided_at` (ISO). Never an accept. Each new fp is filed as ONE proposals row already decided (never open, no Jira issue, `decided_before_push = 1`, migration v048; verdict `via: local`) with its evidence and one verdict row, so the verdict pull carries it. An fp the inbox holds is never overwritten |
 
 A single invalid rule refuses the whole call with `bad-input` (the message names its index) and stores nothing.
 
@@ -422,7 +428,10 @@ Output:
 | field | type | rule |
 |---|---|---|
 | `rules[]` | | every rule a person decided in Forge, oldest decision first. Rules that are still `offered` are not returned |
-| `rules[].state` | string | `accepted` or `declined` |
+| `rules[].state` | string | `accepted`, `declined` or `retired` (a person retired an accepted rule; `rule.decide` with `state: retired`, a CAS from `accepted`). The skill applies `retired` only to a rule it holds `accepted`. Additive |
+| `rules[].match` | object | the rule's `{lens, tokens}` when the offer carried one. Additive |
+| `rules[].kind` | string | `exclude`, `later` or `focus`; a rule offered without a kind answers `exclude`. Additive |
+| `rules[].until` | string | only on a `later` rule: its `YYYY-MM-DD`. Additive |
 | `rules[].text` | string | the wording on file: the person's edit when they edited it while accepting, else the offered text |
 | `rules[].decided_by`, `decided_at` | string | like a verdict: `forge:<accountId>` and an ISO timestamp |
 | `outcomes[]` | | without `outcomes_since`, the newest 200 outcomes of the project, newest first; with it, see `outcomes_since`. An outcome is how the person who owns the issue rates an accepted item |
@@ -430,9 +439,12 @@ Output:
 | `outcomes[].rating` | string | `right`, `partly` or `wrong` |
 | `outcomes[].note` | string | optional. Omitted when the person gave none |
 | `outcomes[].ref`, `fp`, `issue_ref` | string | the inbox item, its fingerprint and the Jira issue it created |
+| `fates_since` (input) | string | optional ISO timestamp, additive (skill S3): the newest fate `at` the caller holds (`reflect export` sends it). With it, `fates` are the OLDEST 200 at or after it, oldest first, and `fates_more: true` says more follow. Not an ISO time is `bad-input` |
+| `fates[]` | object | additive (skill S3), absent when there are none: what became of accepted items in Jira, from the delivery rows, `{ref, fp, fate, status?, at}`: `fate` `abandoned` (the issue closed with a resolution such as Won't Do, Duplicate, Obsolete, or deleted; `status` the Jira status or resolution) or `recurred` (a later push found a delivered card again). Without `fates_since`, the newest 200. The skill stores them append-only, unique (fp, at); they never move a status or trust, and a person's rating outranks them |
+| `decided[]` | object | only when `decided_json` was sent: per record `{fp, result, external_ref?, external_url?, current?, why?}`, `result` `filed` (a new decided item), `present` (the inbox already holds it with that status), `conflict` (it holds the fp otherwise, `current` names its status; nothing changed) or `refused` (malformed, `why`). Additive |
 
 **Idempotency and precedence.** Rules upsert by `(project_key, id)`. A rule that is still offered has its
-`lens`, `text`, `titles` and `offered_at` refreshed by a later push. A rule a person has decided in Forge
+`lens`, `kind`, `text`, `titles`, `until` and `offered_at` refreshed by a later push. A rule a person has decided in Forge
 is **never reverted** by a push, and its decided text is never overwritten: the Forge decision wins.
 Repeating a call changes nothing. The skill applies the returned decisions the way it applies verdicts
 (accepted rule: the lens prompt carries it; declined: it is never offered again).
@@ -461,7 +473,8 @@ Output:
 | `items[]` | object | at most 50 decided items (`accepted`, `rejected`, `snoozed`, `merged`; never `open`). Each is the dowser-proposal record as it was pushed (its `evidence` as `{type, ref, quote?, url?}`), without the pushed `status`, plus the decision: `fp`, `external_ref`, `status`, `reason?`, `note?`, `merged_into?` (an fp, or a Jira key for a merge into an issue), `decided_by`, `decided_at`, `issue_ref?`, `issue_url?`, `snooze_until?` |
 | `cursor` | string | pass it as `after` for the next page |
 | `more` | boolean | only when another page follows; omitted otherwise |
-| `rules[]` | object | first page only (`after: "0"`): the rules decided in Forge, `{id, lens, state, text, offered_at, decided_by?, decided_at?}`, `state` `accepted` or `declined` |
+| `fps` (input) | string | optional, additive (skill C2): a comma-separated list of 1-50 fingerprints. The answer is exactly those cards that are decided in the inbox (an open or unknown fp is left out), in inbox order, with `cursor` echoing `after` and no `rules`. A returning runner pulls the cards of verdicts it never held this way, then hydrates them |
+| `rules[]` | object | first page only (`after: "0"`): the rules decided in Forge, `{id, lens, kind, state, text, until?, match?, offered_at, decided_by?, decided_at?}`, `state` `accepted`, `declined` or `retired`, `kind` as in `dowser_reflect_sync` (additive) |
 
 The skill checks every item before storing it (the fingerprint must match the record) and leaves an fp it already
 holds alone: local memory wins.

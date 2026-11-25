@@ -93,7 +93,7 @@ export function predictionOf(p) {
  * @param {boolean} [blind]  decided with the prediction sealed (Decider.blind); undefined = not known
  * @returns {Promise<void>}
  */
-async function appendVerdict(db, p, blind = undefined) {
+export async function appendVerdict(db, p, blind = undefined) {
   if (!p.decided_at || !p.decided_by || !isOneOf(VERDICT_STATUSES, p.status)) return;
   const have = await db.query('SELECT seq FROM verdicts WHERE project_key = ? AND fp = ? AND decided_at = ?', [p.project_key, p.fp, p.decided_at]);
   if (have.length) return;

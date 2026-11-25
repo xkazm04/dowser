@@ -11,7 +11,25 @@ import {
   BANDS, CATEGORIES, CONFIDENCES, DowserError, EVIDENCE_TYPES, LENSES, MVP_RULES, REASONS, RUN_MODES, RUN_STATUSES, STATUSES, VERDICTS,
 } from './model.mjs';
 
-export const USER_VERSION = 10;
+export const USER_VERSION = 14;
+/**
+ * A rule's states (lib/memory.mjs owns the logic): `offered` until a person decides it, then `accepted` or
+ * `declined`; an accepted rule a person retires is `retired` (it binds no more); a `shadow` rule (L1) is a belief the
+ * store is still testing against the person's calls: never shown, never binding, offered once its record earns it. Not a model.mjs enum (Forge keeps
+ * rule states in its own types.mjs); the DDL's CHECK is built from it, and reconcileChecks widens an older file.
+ */
+export const RULE_STATES = /** @type {const} */ (['offered', 'accepted', 'declined', 'retired', 'shadow']);
+/**
+ * The proposal graph's edge kinds (lib/edges.mjs): `distinct-from` (S2) records a person's call that two lookalike
+ * cards are different work, so neither is flagged again. The DDL's CHECK is built from it; an older file widens.
+ */
+export const EDGE_KINDS = /** @type {const} */ (['unblocks', 'duplicate-of', 'follow-up-of', 'conflicts-with', 'related', 'distinct-from']);
+/**
+ * What `rule_events` records: a person's keep of a card a rule held (`overrule`), a rule's retirement, and a rule's
+ * ledger (L1): a confirmed re-wording of its seed (`support`) and a call against it (`counter`: the person judged a
+ * lookalike different work, or accepted one).
+ */
+export const RULE_EVENT_KINDS = /** @type {const} */ (['overrule', 'retired', 'support', 'counter']);
 /** The decider the store itself writes for machine moves (creation, resurfacing). */
 export const SYSTEM_DECIDER = 'skill:dowser';
 
@@ -20,12 +38,14 @@ export const SYSTEM_DECIDER = 'skill:dowser';
  * hand-typed copy that drifts from the model.
  * @typedef {{lenses: readonly string[], statuses: readonly string[], reasons: readonly string[], confidences: readonly string[],
  *   evidenceTypes: readonly string[], runModes: readonly string[], runStatuses: readonly string[], categories: readonly string[],
- *   bands: readonly string[], mvpRules: readonly string[], verdicts: readonly string[]}} Enums
+ *   bands: readonly string[], mvpRules: readonly string[], verdicts: readonly string[], ruleStates: readonly string[],
+ *   ruleEventKinds: readonly string[], edgeKinds: readonly string[]}} Enums
  */
 /** @type {Readonly<Enums>} */
 export const ENUMS = Object.freeze({
   lenses: LENSES, statuses: STATUSES, reasons: REASONS, confidences: CONFIDENCES, evidenceTypes: EVIDENCE_TYPES, runModes: RUN_MODES,
   runStatuses: RUN_STATUSES, categories: CATEGORIES, bands: BANDS, mvpRules: MVP_RULES, verdicts: VERDICTS,
+  ruleStates: RULE_STATES, ruleEventKinds: RULE_EVENT_KINDS, edgeKinds: EDGE_KINDS,
 });
 /** A SQL IN-list body: `'a','b'`. @param {readonly string[]} list */
 const inList = (list) => list.map((v) => `'${v.replace(/'/g, "''")}'`).join(',');
@@ -36,7 +56,16 @@ const CHECKED = /** @type {const} */ ([
   ['proposals', { lens: 'lenses', confidence: 'confidences', status: 'statuses', reason: 'reasons', category: 'categories', band: 'bands',
     mvp_rule: 'mvpRules', predicted_verdict: 'verdicts' }],
   ['evidence', { type: 'evidenceTypes' }],
+  ['rules', { state: 'ruleStates' }],
+  ['rule_events', { kind: 'ruleEventKinds' }],
+  ['edges', { kind: 'edgeKinds' }],
 ]);
+
+/**
+ * A DDL line of a column added to an existing table after v8: it starts with its comma and names its version
+ * (`  , kind TEXT ... -- v11: ...`), so a test that builds an older file from the current DDL strips it whole.
+ */
+export const ADDED_COLUMN_LINE = /^[ \t]*,[^\n]*-- v\d+:[^\n]*\n/gm;
 
 /** The proposals columns v6 added (scan-finding/1), in DDL order. */
 export const V6_COLUMNS = Object.freeze(['impact', 'impact_why', 'risk', 'category', 'score', 'score_parts_json', 'band', 'mvp', 'mvp_rule',
@@ -154,12 +183,12 @@ CREATE TRIGGER IF NOT EXISTS refutations_no_delete BEFORE DELETE ON refutations 
  * v8: the proposal relationship graph (lib/edges.mjs). A typed edge between two cards of this store; append-only, one
  * row per (from, to, kind). `unblocks` feeds the run's allocation (budget.mjs lifts a prerequisite of a ranked card).
  */
-const EDGES_DDL = `
+const edgesDDL = (/** @type {Enums} */ e) => `
 CREATE TABLE IF NOT EXISTS edges (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   from_fp   TEXT NOT NULL REFERENCES proposals (fp),
   to_fp     TEXT NOT NULL REFERENCES proposals (fp),
-  kind      TEXT NOT NULL CHECK (kind IN ('unblocks','duplicate-of','follow-up-of','conflicts-with','related')),
+  kind      TEXT NOT NULL CHECK (kind IN (${inList(e.edgeKinds)})),
   by        TEXT NOT NULL,
   at        TEXT NOT NULL,
   note      TEXT,
@@ -168,6 +197,77 @@ CREATE TABLE IF NOT EXISTS edges (
 CREATE INDEX IF NOT EXISTS edges_to ON edges (to_fp, kind);
 CREATE TRIGGER IF NOT EXISTS edges_no_update BEFORE UPDATE ON edges BEGIN SELECT RAISE(ABORT, 'edges is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS edges_no_delete BEFORE DELETE ON edges BEGIN SELECT RAISE(ABORT, 'edges is append-only'); END;
+`;
+
+/**
+ * v12: what people did with a rule's hold (lib/memory.mjs). Append-only, one row per (rule, card, kind): a replay
+ * adds nothing. rule_id is a rules.id or `exclude:<line>` (a direction exclude), so it has no foreign key.
+ * @param {Enums} e
+ */
+const ruleEventsDDL = (e) => `
+CREATE TABLE IF NOT EXISTS rule_events (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  rule_id  TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN (${inList(e.ruleEventKinds)})),
+  fp       TEXT NOT NULL DEFAULT '',
+  by       TEXT NOT NULL,
+  at       TEXT NOT NULL,
+  note     TEXT,
+  UNIQUE (rule_id, fp, kind)
+);
+CREATE INDEX IF NOT EXISTS rule_events_rule ON rule_events (rule_id, kind);
+CREATE TRIGGER IF NOT EXISTS rule_events_no_update BEFORE UPDATE ON rule_events BEGIN SELECT RAISE(ABORT, 'rule_events is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS rule_events_no_delete BEFORE DELETE ON rule_events BEGIN SELECT RAISE(ABORT, 'rule_events is append-only'); END;
+`;
+
+/**
+ * v13: every sheet answer, kept (lib/triage.mjs writes, lib/trust.mjs reads). One row per numbered card a person
+ * answered on a run's sheet: keep, reject, snooze or merge, `swept` for a card `rest keep` kept, with the card's slice,
+ * band and prediction frozen as they were (and `judged` = the prediction was the lens judge's own). A keep moves no
+ * status, so this is the only record of it. `seq` = the newest transitions.id when the mark was written: marks and
+ * verdicts order on one axis (trust's window). Append-only; one row per (run, card, mark).
+ */
+const TRIAGE_MARKS_DDL = `
+CREATE TABLE IF NOT EXISTS triage_marks (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id             TEXT NOT NULL,
+  fp                 TEXT NOT NULL REFERENCES proposals (fp),
+  n                  INTEGER,
+  mark               TEXT NOT NULL CHECK (mark IN ('keep','reject','snooze','merge')),
+  swept              INTEGER NOT NULL DEFAULT 0,
+  slice              TEXT NOT NULL,
+  band               TEXT,
+  predicted_verdict  TEXT,
+  judged             INTEGER NOT NULL DEFAULT 0,
+  by                 TEXT NOT NULL,
+  at                 TEXT NOT NULL,
+  seq                INTEGER NOT NULL,
+  UNIQUE (run_id, fp, mark)
+);
+CREATE INDEX IF NOT EXISTS triage_marks_slice ON triage_marks (slice, id);
+CREATE TRIGGER IF NOT EXISTS triage_marks_no_update BEFORE UPDATE ON triage_marks BEGIN SELECT RAISE(ABORT, 'triage_marks is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS triage_marks_no_delete BEFORE DELETE ON triage_marks BEGIN SELECT RAISE(ABORT, 'triage_marks is append-only'); END;
+`;
+
+/**
+ * v14: what became of an accepted card in Jira (lib/reflect.mjs, `dowser_reflect_sync` `fates`): `abandoned` (closed
+ * as Won't Do, Duplicate, Obsolete and the like, or deleted) or `recurred` (delivered, and a later scan found it again),
+ * with the Jira status or resolution. Append-only; unique (fp, at) makes a replayed sync a no-op. A fate never moves a
+ * status or trust; a person's outcome rating outranks it. No FK on fp: a fate may name a card this store never held.
+ */
+const FATES_DDL = `
+CREATE TABLE IF NOT EXISTS fates (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  fp      TEXT NOT NULL,
+  ref     TEXT NOT NULL,
+  fate    TEXT NOT NULL CHECK (fate IN ('abandoned','recurred')),
+  status  TEXT,
+  at      TEXT NOT NULL,
+  UNIQUE (fp, at)
+);
+CREATE INDEX IF NOT EXISTS fates_fp ON fates (fp, id);
+CREATE TRIGGER IF NOT EXISTS fates_no_update BEFORE UPDATE ON fates BEGIN SELECT RAISE(ABORT, 'fates is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS fates_no_delete BEFORE DELETE ON fates BEGIN SELECT RAISE(ABORT, 'fates is append-only'); END;
 `;
 
 /**
@@ -241,6 +341,7 @@ CREATE TABLE IF NOT EXISTS proposals (
   last_run_id         TEXT NOT NULL REFERENCES runs (id),
   created_at          TEXT NOT NULL,
   updated_at          TEXT NOT NULL
+  , held_by           TEXT -- v12: the rule (or exclude:<line> of the team's direction) that held the card at propose; NULL = not held
 );
 CREATE UNIQUE INDEX IF NOT EXISTS proposals_external_ref ON proposals (external_ref) WHERE external_ref IS NOT NULL;
 CREATE INDEX IF NOT EXISTS proposals_lens_status ON proposals (lens, status);
@@ -290,9 +391,13 @@ CREATE TABLE IF NOT EXISTS rules (
   lens          TEXT NOT NULL,
   text          TEXT NOT NULL,
   cluster_json  TEXT,
-  state         TEXT NOT NULL CHECK (state IN ('offered','accepted','declined')),
+  state         TEXT NOT NULL CHECK (state IN (${inList(e.ruleStates)})),
   offered_at    TEXT NOT NULL,
   decided_at    TEXT
+  -- columns added after v8 lead with their comma and carry their version, one per line (ADDED_COLUMN_LINE)
+  , kind        TEXT NOT NULL DEFAULT 'exclude' -- v11: exclude | later | focus (memory.mjs RULE_KINDS)
+  , until       TEXT -- v11: YYYY-MM-DD a later rule stops holding on; NULL otherwise
+  , match_json  TEXT -- v12: {lens, tokens}: the cards the rule holds (every token among a card's topic tokens)
 );
 
 -- WP4 (sync) owns the logic
@@ -330,8 +435,11 @@ CREATE TRIGGER IF NOT EXISTS outcomes_no_delete BEFORE DELETE ON outcomes BEGIN 
 ${TRUST_DDL}
 ${DELIVERIES_DDL}
 ${DELIVERIES_KEEP_DDL}
-${EDGES_DDL}
-${CHECKS_DDL}`;
+${edgesDDL(e)}
+${CHECKS_DDL}
+${ruleEventsDDL(e)}
+${TRIAGE_MARKS_DDL}
+${FATES_DDL}`;
 }
 
 export const DDL = buildDDL();
@@ -406,7 +514,7 @@ PRAGMA user_version = 7;
 `,
   7: `
 -- v8: the proposal relationship graph (lib/edges.mjs).
-${EDGES_DDL}
+${edgesDDL(e)}
 PRAGMA user_version = 8;
 `,
   8: `
@@ -419,6 +527,33 @@ PRAGMA user_version = 9;
 ${CHECKS_DDL}
 PRAGMA user_version = 10;
 `,
+  10: `
+-- v11: steering offers from every verdict kind (memory.mjs offerRules). A rule's kind: exclude (every rule before v11
+-- was one: "do not propose <lens> items about <token>"), later (hold until a date, then it expires on its own) or
+-- focus; until = the date a later rule stops holding on.
+ALTER TABLE rules ADD COLUMN kind TEXT NOT NULL DEFAULT 'exclude';
+ALTER TABLE rules ADD COLUMN until TEXT;
+PRAGMA user_version = 11;
+`,
+  11: `
+-- v12: accepted rules and team excludes bind in the store (proposals.mjs propose, memory.mjs). The card's hold, the
+-- rule's predicate, and the append-only log of overrules and retirements. rules.state gains 'retired' through the
+-- CHECK widening that runs after every open (reconcileChecks), not here.
+ALTER TABLE proposals ADD COLUMN held_by TEXT;
+ALTER TABLE rules ADD COLUMN match_json TEXT;
+${ruleEventsDDL(e)}
+PRAGMA user_version = 12;
+`,
+  12: `
+-- v13: every sheet answer kept, a keep included (lib/triage.mjs), so trust grades L1 on what it automates.
+${TRIAGE_MARKS_DDL}
+PRAGMA user_version = 13;
+`,
+  13: `
+-- v14: the Jira fate of accepted cards (abandoned, recurred), returned by dowser_reflect_sync (lib/reflect.mjs).
+${FATES_DDL}
+PRAGMA user_version = 14;
+`,
   };
 }
 
@@ -430,11 +565,13 @@ export const MIGRATIONS = buildMigrations();
  * @typedef {import('./model.mjs').Candidate} Candidate
  * @typedef {import('./model.mjs').Proposal} Proposal
  * @typedef {{refs: number, types: string[]}} EvidenceSnapshot
- * @typedef {'created' | 'evidence-grew' | 'suppressed' | 'duplicate'} ProposeOutcome
- * @typedef {{result: ProposeOutcome | `invalid:${string}`, fp?: string, added?: number, resurfaced?: {from: string, rule: string}, status?: string, note?: string, warning?: 'no-predicted-verdict', clamped?: {category: {asked: string, stored: string}}}} ProposeResult
+ * @typedef {'created' | 'held' | 'evidence-grew' | 'suppressed' | 'duplicate'} ProposeOutcome
+ * @typedef {{result: ProposeOutcome | `invalid:${string}`, fp?: string, added?: number, resurfaced?: {from: string, rule: string}, status?: string, note?: string, warning?: 'no-predicted-verdict', clamped?: {category: {asked: string, stored: string}}, held_by?: string, flagged_by?: string, near_held?: string[]}} ProposeResult
  * @typedef {{state: 'ran'|'skipped'|'partial', reason?: string, emitted?: number, verified?: number, dropped?: number, truncated?: number,
- *   ranked?: number, reserve?: number, reserve_titles?: string[]}} LensRecord
- *   ranked / reserve / reserve_titles are the store's slot allocation (run finish writes them; the agent does not).
+ *   ranked?: number, reserve?: number, reserve_titles?: string[], held?: {n: number, by: {id: string, n: number, about: string}[]},
+ *   known_work?: {emitted: number, suppressed: number, near_held: number, judged_same: number, judged_distinct: number, unjudged: number}}} LensRecord
+ *   ranked / reserve / reserve_titles are the store's slot allocation, and held what the team's rules held back at
+ *   propose (run finish writes them; the agent does not).
  */
 
 export const now = () => new Date().toISOString();

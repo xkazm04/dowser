@@ -126,6 +126,10 @@ Memory must reflect Jira before the scan, so a rejection made in Jira suppresses
    so list that too (it does not exit 1 by itself).
    On a fresh store (no proposal yet: a new machine or CI runner) unknown verdicts are expected:
    the output carries `fresh_store: true` and a `note`, exits 0, and needs no listing.
+   On a store that is not fresh, verdicts on cards this machine never held (a teammate pushed and
+   the team decided them) come back as `pull_fps`: call `dowser_memory_pull` with
+   `{project_key, after: "0", fps: <pull_fps>}`, save it, run `hydrate --file` on it, and run
+   `ingest-verdicts` again with the same file: those verdicts then land `in-sync` and leave `pending`.
    An accepted verdict carries the Jira issue the person created (`issue_ref`, `issue_url`). Show
    that issue key and link next to the card in the summary. A verdict whose `decided_by` is
    `delegate:temper` was recorded by a delegate a person switched on for this inbox in Dowser
@@ -145,16 +149,24 @@ each new offer once, in section 7 step 5. So `rules offer` runs there and **not*
 in this section starts at `reflect export`, and the one in section 8 comes after the offers were
 presented.
 
-1. `reflect export`. It prints the tool arguments `{project_key, rules_json, trust_json?, outcomes_since?, more?}`:
+1. `reflect export`. It prints the tool arguments `{project_key, rules_json, trust_json?, outcomes_since?, decided_json?, decided_more?, more?}`:
    the rules still `offered` (oldest first, at most 50, each with up to 10 titles of the items
    behind it), and the per-slice trust with its newest 50 events for the inbox's Learning tab.
    `rules_json` is `"[]"` when nothing is offered (always sent, so a transport with no tool name still routes the call
    to the reflect tool), and `trust_json` is omitted when no slice has history. Call the tool anyway: decisions
    and outcomes come back in the same response. Export is read-only and repeatable.
+   With the runner's preference `share_decisions=on` (off unless they set it: `prefs set share_decisions=on`),
+   `decided_json` carries the cards they rejected, snoozed or merged on this machine before any push, so
+   the team's inbox holds those decisions too (quotes withheld under `quotes=omit`; an offline accept is
+   never sent). Ask once, the first time such cards exist and the preference is unset: "Share the
+   decisions you made here with your team's inbox, so teammates do not see these cards again?"
+   Set it to `on` or `off` by the answer; never set it yourself.
 2. Call `dowser_reflect_sync` with every field except `more`, exactly as printed. Save the
    response verbatim to `<work>/reflect.json`.
 3. `reflect ingest --file <work>/reflect.json`. It prints
-   `{rules_applied, rules_skipped, outcomes_added, outcomes_seen}`. When it also prints
+   `{rules_applied, rules_skipped, outcomes_added, outcomes_seen, decided?, decided_conflicts?}`. `decided`
+   counts the filed decisions (`filed`, `present`); a `conflict` means the inbox holds that card open
+   or decided otherwise and kept its own: name those cards in the summary, the inbox wins. When it also prints
    `outcomes_more: true`, repeat steps 1-3 (at most 5 rounds): more outcomes wait in Jira. A rule that is no longer
    `offered` locally is skipped, never overwritten, so a replay changes nothing. Exit 1 means an
    entry was malformed (listed under `invalid`); the rest is applied.
@@ -225,8 +237,11 @@ For each lens, print one progress line (`<lens>: gathering (tickets 42, code)`),
    title, topic, anchors and status, so you do not re-word one into a "new" proposal: open and
    held-back items, up to 40, then accepted ones, up to 20, newest decision first; a held-back
    one carries the person's `reason` and `note`), `rules` (accepted runner rules for this lens,
-   which bind like the pack's own rules), `exemplars` (the 5 newest accepted proposals, with fp,
-   as the bar to match), `outcomes` (`{right, partly, wrong}`:
+   which bind like the pack's own rules), `exemplars` (5 accepted proposals with fp, as the bar
+   to match: the proven ones first, rated right or resolved in the code, then the unrated), and
+   `counter_exemplars` (up to 3 accepts that went wrong: rated wrong, abandoned in Jira, or found
+   again after delivery, each with `why`: do not repeat their pattern; absent when none; accepted
+   `near` rows carry `outcome` and `fate` too), `outcomes` (`{right, partly, wrong}`:
    how this lens's accepted items fared once built, with up to 5 of the people's `notes`; absent
    when none was rated), `budget` and `since_sha`. Many `wrong` or `partly` outcomes mean the
    lens's accepted patterns did not deliver: propose fewer of that kind and say what makes this
@@ -282,8 +297,10 @@ For each lens, print one progress line (`<lens>: gathering (tickets 42, code)`),
    `counter-precedent` when it contradicts it; a precedent you named is kept as written. `defer`
    means you cannot tell, not "no history yet". A line without a verdict still lands, but
    `propose` flags it (`warning: no-predicted-verdict`, `unpredicted` in the summary) and the
-   store falls back to the precedent's decision, else `defer`, which no slice's trust can act
-   on: re-propose such a line with your verdict. Never write `score`, `band`, `mvp` or
+   store falls back to the precedent's decision. With no precedent either, the card carries no
+   prediction at all: trust and `quality` leave it out of the agreement and count it only in
+   `coverage` (the share of decided cards that carried a real prediction). Re-propose such a
+   line with your verdict. Never write `score`, `band`, `mvp` or
    `delivery_risk.bus_factor`: the store computes them. Each quoted `code`/`doc` row gets its
    done role from the pack's frontmatter `roles`; write `role` (`change` or `keep`) on a row only
    when that default is wrong for it (`references/cards.md` "Done roles").
@@ -292,8 +309,11 @@ For each lens, print one progress line (`<lens>: gathering (tickets 42, code)`),
    reserve, so nothing you verified is lost and nothing is cut by hand.
 8. **Propose.** Run
    `propose --run <run_id> --file <work>/<lens>.jsonl`; it checks each `kind` against the pack's
-   frontmatter `kinds` itself. Each output line is `created`, `evidence-grew`,
-   `suppressed`, `duplicate` or `invalid:<why>`. Exit 1 means some lines were invalid: fix those
+   frontmatter `kinds` itself. Each output line is `created`, `held`, `evidence-grew`,
+   `suppressed`, `duplicate` or `invalid:<why>`. `held` means an accepted rule or the team's
+   direction exclude matches the new card (`held_by` names it): the store keeps it, never pushes
+   it, and lists it on the sheet. A security-cra card is never held, only flagged (`created` with
+   `flagged_by`): say which rule it touches when you show it. Exit 1 means some lines were invalid: fix those
    lines once and re-propose only them. A line that is still invalid is reported, not dropped
    silently.
    When one card is a prerequisite of another (this run's or an earlier one), record it:
@@ -355,6 +375,11 @@ carry a reason.
    - Same work, and the hit is `rejected` or `snoozed`: do **not** merge or reject it yourself.
      Show it in triage with "looks like <hit title>, <status> on <date> as <reason>". The
      runner decides. (`triage sheet` hands you the nearest such hit as the row's `lookalike`.)
+     `propose` already named it when the card was created (`near_held` on the line: the held-back
+     cards it shares a symbol anchor with, or an anchor and two topic words). The runner's answer
+     on that row is kept: a reject or snooze records the pair as the same work (`duplicate-of`), a
+     keep they name as different work (`distinct-from`), and a pair judged distinct is never
+     flagged again.
    - Distinct: do nothing.
 4. **Refuter (shadow; only when `prefs get refuter` is `shadow`).** For each card in band
    `ranked`, start one fresh subagent on the cheapest capable model with the reader's
@@ -373,6 +398,10 @@ Load `references/triage.md` (statuses, moves, reason codes, budget, trust) and
    under `pretriaged`. Tell the runner in one line which cards skipped this dialog and why
    (guided: "Summary wording", pre-sorted by Dowser). They are not shown card by card; the runner
    may still open, reject or snooze any of them. Every other verified card is in `for_person`.
+   At level 0 the store lists under `would_pretriage` the cards level 1 would skip: say in one
+   line that they are shown to the runner because the slice has not earned the skip yet (every
+   slice starts at level 0 and earns level 1 on the runner's own keeps and accepts). Every answer
+   in the dialog, a keep included, is recorded by `triage apply` as the record that earns it.
    Never mark a card yourself, and never claim a level the store did not report.
 1. Run `triage sheet --run <run_id>`. Its `rows` are the ranked items of `for_person`, numbered
    in that order, then `reserve`, then `pretriaged`, numbered after them; use these numbers
@@ -384,6 +413,11 @@ Load `references/triage.md` (statuses, moves, reason codes, budget, trust) and
    most 4 cards, rendered for the mode and `verbosity` (`references/cards.md` "Rendering"). The
    runner can keep or reject from the overview directly, or open any card by its number. List
    the reserve after it as one line of titles; any of them opens by its number like the rest.
+   When the sheet has `held` rows (cards your rules held back), list them in one line after the
+   reserve: "Held back by your rules: 9 Telemetry banner (rule-ab12), 10 ...". A `keep` the runner
+   names on a held row is an **overrule**: it is recorded, and the card is pushed. `rest keep` never
+   overrules. When `rules offer` lists a rule under `retire` (people overruled it twice), ask once
+   whether to retire it: `rules retire <id> --by human:<name>`. Only the runner retires a rule.
 2. For each card, ask the runner, with the multiple-choice tool if your harness has one, else
    a numbered list:
    - **Keep**: no move. It stays `verified` and is pushed when connected.
@@ -411,8 +445,17 @@ Load `references/triage.md` (statuses, moves, reason codes, budget, trust) and
    `would_apply` and changes nothing. Single `move` calls (step 2) stay valid for one card.
 4. `<name>` is the runner's name as they give it, or `runner` if they decline. Never record a
    human decision the runner did not make in this dialog.
-5. **Rule offers.** After the dialog, run `rules offer`. Present each new offer **once**, as its
-   draft text and the items it came from. The runner can accept it (optionally edited:
+5. **Rule offers.** After the dialog, run `rules offer` (at most two new offers per run; kinds in
+   `references/triage.md` "Rule offers"). Present each new offer **once**, as its draft text and the
+   items it came from, as one yes/no question. Guided wording by `kind`:
+   - `exclude`: "You turned down <titles>. Should Dowser stop suggesting <lens> ideas about <tokens>?"
+   - `later`: "You put off <titles> twice. Should Dowser hold back <lens> ideas about <tokens> until
+     <until>? After that day they can come back on their own."
+   - `focus`: "You accepted <titles>. Should Dowser look for more <lens> work like <tokens>?"
+   - an offer with `record` (a rule formed from your same-work calls): lead with its `record.why`,
+     e.g. "Dowser re-proposed what you snoozed 2 times in 3 runs. A rule would hold 3 cards and
+     spares nothing you accepted. Stop suggesting these?"
+   The runner can accept it (optionally edited:
    `rules accept <id> --by human:<name> --text "<edited>"`), or decline it
    (`rules decline <id> --by human:<name>`). Do not offer a declined rule again. `rules offer`
    never returns it. An offer the runner left unanswered on an earlier run comes back in
@@ -468,7 +511,10 @@ Jira issue appears only when a person accepts the item there.
    - the run's mode and scope (`full`, `full re-anchor`, `incremental since <date>`, or
      `focused on <goal/area> - partial`);
    - per lens: state, verified count, its MVP (title and score), and "top N of M" with the
-     reserve titles when cards went to reserve (from `run finish`'s `reserve_titles`);
+     reserve titles when cards went to reserve (from `run finish`'s `reserve_titles`), and what
+     the team's rules held back (`held`): "held back by your rules: 3 (rule-ab12: telemetry)";
+     and, when `run finish` gives `known_work`, how much of the lens's output was known work:
+     "re-worded known work: 2 of 9 (1 judged same, 1 distinct)";
    - the machine pre-triage, when `pretriage` marked cards, and any trust change
      (`trust_events` printed by `ingest-verdicts` or `move`): the slice, the level it moved to
      and the reason (guided: "Summary wording");

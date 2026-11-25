@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   BANDS, CATEGORIES, CONFIDENCES, DowserError, EVIDENCE_TYPES, LENSES, MVP_RULES, REASONS, RUN_MODES, RUN_STATUSES, STATUSES, VERDICTS,
 } from '../lib/model.mjs';
-import { DDL, ENUMS, MIGRATIONS, USER_VERSION, V6_COLUMNS, buildDDL, openStore } from '../lib/store-core.mjs';
+import { ADDED_COLUMN_LINE, DDL, ENUMS, MIGRATIONS, USER_VERSION, V6_COLUMNS, buildDDL, openStore } from '../lib/store-core.mjs';
 import { removeDir, tempDir } from './_fixture.mjs';
 
 /** @type {string} */ let dir;
@@ -115,7 +115,6 @@ test('an outdated 4-lens file opened with a widened lens list is rebuilt lossles
     assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
     assert.equal(one(db, 'PRAGMA foreign_keys').foreign_keys, 1);
     assert.equal(one(db, 'PRAGMA user_version').user_version, USER_VERSION);
-    assert.equal(USER_VERSION, 10);
     assertChecksMatchModel(db, WIDE);
     // the dependents are back
     assert.throws(() => db.prepare("UPDATE evidence SET ref = 'x'").run(), /evidence is append-only/);
@@ -180,10 +179,10 @@ test('two opens of the same outdated file: the first rebuilds, the second does n
 });
 
 /** The v1 schema, as store.test.mjs builds it. */
-const DDL_V1 = DDL.split('-- v3:')[0].replace(/^\s*(issue_ref|issue_url|artifacts_json|snooze_until)\s.*\n/gm, '')
+const DDL_V1 = DDL.split('-- v3:')[0].replace(ADDED_COLUMN_LINE, '').replace(/^\s*(issue_ref|issue_url|artifacts_json|snooze_until)\s.*\n/gm, '')
   .replace(new RegExp(`^\\s*(${V6_COLUMNS.join('|')})\\s.*\\n`, 'gm'), '').replace(`PRAGMA user_version = ${USER_VERSION};`, 'PRAGMA user_version = 1;');
 
-test('a v1 file migrated to v9 and opened with a widened lens list: rebuilt once, every CHECK equals the model', () => {
+test('a v1 file migrated to the current version and opened with a widened lens list: rebuilt once, every CHECK equals the model', () => {
   assert.match(MIGRATIONS[5], new RegExp(`CHECK \\(category IN \\(${CATEGORIES.map((c) => `'${c}'`).join(',')}\\)\\)`), 'the v6 migration CHECKs are generated');
   const file = join(dir, 'v1.db');
   const raw = new DatabaseSync(file);
@@ -197,7 +196,7 @@ test('a v1 file migrated to v9 and opened with a widened lens list: rebuilt once
   const db = openStore(file, { enums: { lenses: WIDE } });
   const sql1 = tableSql(db, 'proposals');
   try {
-    assert.equal(one(db, 'PRAGMA user_version').user_version, 10);
+    assert.equal(one(db, 'PRAGMA user_version').user_version, USER_VERSION);
     assertChecksMatchModel(db, WIDE);
     insertTechDebt(db);
     assert.equal(one(db, 'SELECT count(*) AS n FROM evidence').n, 1);
@@ -206,4 +205,28 @@ test('a v1 file migrated to v9 and opened with a widened lens list: rebuilt once
   } finally { db.close(); }
   const again = openStore(file, { enums: { lenses: WIDE } });
   try { assert.equal(tableSql(again, 'proposals'), sql1, 'the second open does not rebuild'); } finally { again.close(); }
+});
+
+test('a v8 file (the last master version before the 2026-11-25 lanes) upgrades through scan, inbox and memory steps to the current version', () => {
+  const file = join(dir, 'v8.db');
+  const raw = new DatabaseSync(file);
+  raw.exec(DDL_V1);
+  for (let v = 1; v < 8; v++) raw.exec(MIGRATIONS[v]);
+  assert.equal(one(raw, 'PRAGMA user_version').user_version, 8);
+  raw.prepare("INSERT INTO rules (id, lens, text, state, offered_at) VALUES ('r1', 'opportunity', 'no more dashboards', 'accepted', ?)").run(AT);
+  raw.close();
+  const db = openStore(file);
+  const fresh = openStore(join(dir, 'v8-fresh.db'));
+  try {
+    assert.equal(USER_VERSION, 14);
+    assert.equal(one(db, 'PRAGMA user_version').user_version, USER_VERSION);
+    assert.equal(one(fresh, 'PRAGMA user_version').user_version, USER_VERSION);
+    /** @param {DatabaseSync} d @param {string} t */
+    const cols = (d, t) => all(d, `PRAGMA table_info(${t})`).map((c) => c.name).sort();
+    const tables = (/** @type {DatabaseSync} */ d) => all(d, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").map((r) => r.name);
+    assert.deepEqual(tables(db), tables(fresh), 'the upgraded file has every table a fresh one has');
+    for (const t of tables(fresh)) assert.deepEqual(cols(db, t), cols(fresh, t), `${t}: the upgraded columns equal a fresh store's`);
+    assert.deepEqual({ ...one(db, "SELECT kind, until, match_json FROM rules WHERE id = 'r1'") }, { kind: 'exclude', until: null, match_json: null },
+      'a rule from before kinds reads as an exclude');
+  } finally { db.close(); fresh.close(); }
 });

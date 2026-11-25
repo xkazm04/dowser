@@ -4,11 +4,12 @@
 // snooze date helpers (untilProblem, wakeSnoozed, withSnoozeUntil). Imports store-core.mjs, never runs.mjs.
 import {
   DECIDER_RE, DowserError, MoveRefused, STATUSES,
-  canMove, deciderAllowed, decisionProblem, isOneOf, resurfaces, validateCandidate,
+  canMove, deciderAllowed, decisionProblem, heldBy, isOneOf, resurfaces, validateCandidate,
 } from './model.mjs';
+import { nearHeld, predicatesFor, tallyKnown } from './rulebook.mjs';
 import { evidenceKey, fingerprint, normalizeAnchor, normalizeTopic, squash } from './fingerprint.mjs';
 import { SYSTEM_DECIDER, clean, localDate, now, requireRunning, sql, tx } from './store-core.mjs';
-import { closestPrecedent, predictionOf, scoreOf } from './predict.mjs';
+import { closestPrecedent, predictionOf, ruleTokens, scoreOf } from './predict.mjs';
 import { validateChecks } from './checks.mjs';
 
 /** @import { Db, Row, EvidenceSnapshot, ProposeResult } from './store-core.mjs' */
@@ -213,10 +214,14 @@ export { resurfaces } from './model.mjs';
  *  - an invalid candidate: `invalid:<why>`; nothing is written.
  *  - a line without `predicted_verdict` (the lens worker's verdict is mandatory, SKILL.md section 5 step 6) is
  *    still taken, with `warning: 'no-predicted-verdict'` on its result; a re-propose without one keeps the judge's
- *    verdict an earlier line of the same fp recorded (only a store-derived `:memory` prediction is recomputed).
+ *    verdict an earlier line of the same fp recorded (only a store-derived `:memory` prediction is recomputed); with
+ *    no judge verdict and no precedent the card carries no prediction (absent, never a store-made `defer`).
  *  - a `category` the lens may not set (product -> technical, predict.mjs categoryOf) is stored as the lens default
  *    and reported as `clamped: {category: {asked, stored}}` on the result.
  * Card text is refreshed only while the item is a `candidate` (a verified/pushed card is what a person saw).
+ *  - a NEW card an accepted rule or the run's direction exclude matches (rulebook.mjs, model.mjs heldBy) is stored
+ *    with `held_by` and answers `held` with `held_by`: outbox never sends it, the sheet lists it in one line, and a
+ *    person's keep there is an overrule. A security-cra card is never held: it answers `created` with `flagged_by`.
  * @param {Db} db
  * @param {string} runId
  * @param {unknown} input
@@ -284,7 +289,7 @@ export function propose(db, runId, input, { kinds, versions, roles }) {
   };
   const SCORED = ['impact', 'impact_why', 'risk', 'category', 'score', 'score_parts_json', 'predicted_verdict', 'predicted_why', 'predicted_by'];
   /** @type {(import('node:sqlite').SQLInputValue)[]} */
-  const scored = SCORED.map((k) => /** @type {any} */ (card)[k]);
+  const scored = SCORED.map((k) => sql(/** @type {any} */ (card)[k]));
 
   return flag(tx(db, () => {
     const at = now();
@@ -328,19 +333,28 @@ export function propose(db, runId, input, { kinds, versions, roles }) {
         card.doc_impact_json, card.delivery_risk_json, card.provenance_json, card.artifacts_json, ...scored, at, fp);
 
     if (!existing) {
+      // a team's no binds here: an accepted rule or a direction exclude holds the new card back (security is only flagged)
+      const rule = heldBy({ lens: c.lens, tokens: ruleTokens(normalizeTopic(c.topic)), anchors }, predicatesFor(db, { lens: c.lens, runId, today: localDate() }));
+      const held = rule !== undefined && c.lens !== 'security-cra' ? rule : undefined;
       db.prepare(`INSERT INTO proposals (fp, lens, kind, topic, anchors_json, title, rationale, body, effort_json, confidence,
-          confidence_why, doc_impact_json, delivery_risk_json, provenance_json, artifacts_json, ${SCORED.join(', ')}, status, first_run_id, last_run_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SCORED.map(() => '?').join(', ')}, 'candidate', ?, ?, ?, ?)`)
+          confidence_why, doc_impact_json, delivery_risk_json, provenance_json, artifacts_json, ${SCORED.join(', ')}, status, first_run_id, last_run_id, created_at, updated_at, held_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SCORED.map(() => '?').join(', ')}, 'candidate', ?, ?, ?, ?, ?)`)
         .run(fp, c.lens, c.kind, normalizeTopic(c.topic), JSON.stringify(anchors), card.title, card.rationale, card.body,
           card.effort_json, card.confidence, card.confidence_why, card.doc_impact_json, card.delivery_risk_json,
-          card.provenance_json, card.artifacts_json, ...scored, runId, runId, at, at);
+          card.provenance_json, card.artifacts_json, ...scored, runId, runId, at, at, sql(held));
       const added = addEvidence();
       appendTransition(db, { fp, from: undefined, to: 'candidate', by: SYSTEM_DECIDER, at, runId });
-      return /** @type {ProposeResult} */ (clean({ result: 'created', fp, added, status: 'candidate', note }));
+      // re-worded known work (S2): the held-back cards this new one strictly looks like, named at propose
+      const near = held ? [] : nearHeld(db, { fp, lens: c.lens, topic: normalizeTopic(c.topic), anchors });
+      tallyKnown(db, runId, c.lens, { near: { fp, held: near } });
+      if (held) return /** @type {ProposeResult} */ (clean({ result: 'held', fp, added, status: 'candidate', held_by: held, note }));
+      return /** @type {ProposeResult} */ (clean({ result: 'created', fp, added, status: 'candidate', flagged_by: rule, near_held: near.length ? near : undefined, note }));
     }
 
     const status = String(existing.status);
     const added = addEvidence();
+    /** @param {ProposeResult} r @returns {ProposeResult} */
+    const tallied = (r) => { tallyKnown(db, runId, c.lens, { suppressed: r.result === 'suppressed' }); return r; };
     db.prepare('UPDATE proposals SET last_run_id = ?, updated_at = ? WHERE fp = ?').run(runId, at, fp);
 
     if (status === 'snoozed' || status === 'rejected' || status === 'dropped') {
@@ -349,14 +363,14 @@ export function propose(db, runId, input, { kinds, versions, roles }) {
       const r = resurfaces(status, then, nowSnap);
       if (!r.resurface) {
         const stays = status === 'dropped' ? (added > 0 ? 'evidence-grew' : 'duplicate') : 'suppressed';
-        return /** @type {ProposeResult} */ (clean({ result: stays, fp, added, status, note }));
+        return tallied(/** @type {ProposeResult} */ (clean({ result: stays, fp, added, status, note })));
       }
       move(db, fp, 'candidate', { from: status, by: SYSTEM_DECIDER, note: `resurfaced:${r.rule}`, runId });
       refreshCard();
-      return /** @type {ProposeResult} */ (clean({ result: 'evidence-grew', fp, added, status: 'candidate', resurfaced: { from: status, rule: r.rule }, note }));
+      return tallied(/** @type {ProposeResult} */ (clean({ result: 'evidence-grew', fp, added, status: 'candidate', resurfaced: { from: status, rule: r.rule }, note })));
     }
     if (status === 'candidate') refreshCard();
-    return /** @type {ProposeResult} */ (clean({ result: added > 0 ? 'evidence-grew' : 'duplicate', fp, added, status, note }));
+    return tallied(/** @type {ProposeResult} */ (clean({ result: added > 0 ? 'evidence-grew' : 'duplicate', fp, added, status, note })));
   }));
 }
 

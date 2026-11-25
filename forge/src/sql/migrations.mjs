@@ -324,4 +324,14 @@ export const MIGRATIONS = Object.freeze([
   // (1) or seen (0). NULL on a verdict = not known (Rovo, a delegate, older verdicts): in neither axis.
   { name: 'v043_inboxes_blind_verdicts', statement: 'ALTER TABLE inboxes ADD COLUMN blind_verdicts TINYINT' },
   { name: 'v044_verdicts_blind', statement: 'ALTER TABLE verdicts ADD COLUMN blind TINYINT' },
+  // Steering offers from every verdict kind (skill memory.mjs offerRules): a rule's kind (exclude | later | focus;
+  // NULL = exclude, every rule before kinds was one) and the date a `later` rule stops holding on (YYYY-MM-DD).
+  { name: 'v045_rules_kind', statement: 'ALTER TABLE rules ADD COLUMN kind VARCHAR(16)' },
+  { name: 'v046_rules_until', statement: 'ALTER TABLE rules ADD COLUMN until_date VARCHAR(10)' },
+  // The predicate a rule holds cards with ({lens, tokens} JSON, from the skill's offer), so a store hydrated from the
+  // inbox binds the rule too. NULL = none sent (the rule binds through the lens prompt only).
+  { name: 'v047_rules_match', statement: 'ALTER TABLE rules ADD COLUMN match_json TEXT' },
+  // A decision made on a runner's local sheet before the card was ever pushed, filed by dowser_reflect_sync as a
+  // decided item (never open, no Jira issue): 1, else NULL.
+  { name: 'v048_proposals_decided_before_push', statement: 'ALTER TABLE proposals ADD COLUMN decided_before_push TINYINT' },
 ]);

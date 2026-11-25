@@ -166,15 +166,16 @@ test('rules: a 3-member cluster is offered once and only once; accepted text rea
   };
   const before = offerRules(db).offers.filter((o) => o.lens === lens);
   assert.equal(before.length, 0);
-  mk('onboarding tour', 'not-our-direction');
-  mk('onboarding checklist', 'not-our-direction');
+  // already-known needs three (not-our-direction needs one: memory-offers.test.mjs)
+  mk('onboarding tour', 'already-known');
+  mk('onboarding checklist', 'already-known');
   assert.equal(offerRules(db).offers.filter((o) => o.lens === lens).length, 0, 'two are not a cluster');
   mk('onboarding email', 'not-worth-it');
   assert.equal(offerRules(db).offers.filter((o) => o.lens === lens).length, 0, 'different reason, not a cluster');
-  mk('skip onboarding', 'not-our-direction');
+  mk('skip onboarding', 'already-known');
   const offers = offerRules(db).offers.filter((o) => o.lens === lens);
   assert.equal(offers.length, 1);
-  assert.equal(offers[0].text, 'Do not propose opportunity items about onboarding (rejected 3x as not-our-direction)');
+  assert.equal(offers[0].text, 'Do not propose opportunity items about onboarding (rejected 3x as already-known)');
   assert.equal(offers[0].cluster.fps.length, 3);
   assert.equal(offers[0].titles.length, 3);
   assert.equal(offerRules(db).offers.length, 0, 'never re-offered while offered');
@@ -184,7 +185,7 @@ test('rules: a 3-member cluster is offered once and only once; accepted text rea
 
   // decline: never again, even when the cluster grows; never in context
   decideRule(db, offers[0].id, 'declined', { by: 'human:ann' });
-  mk('onboarding video', 'not-our-direction');
+  mk('onboarding video', 'already-known');
   assert.equal(offerRules(db).offers.length, 0, 'declined cluster never re-offered');
   assert.equal(offerRules(db).earlier?.some((/** @type {any} */ o) => o.id === offers[0].id) ?? false, false, 'a declined offer never comes back as earlier');
   assert.equal(contextPack(db, { runId: run, lens }).rules.length, 0);

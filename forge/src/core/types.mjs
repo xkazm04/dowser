@@ -13,12 +13,16 @@ export const PUSH_RESULTS = /** @type {const} */ (['created', 'updated', 'merged
 /** `forbidden` (additive to forge-mcp-2): signed in, but not allowed to see this inbox or do this in Jira. */
 export const ERROR_CODES = /** @type {const} */ (['bad-input', 'bad-cursor', 'unknown-project', 'unauthorized', 'forbidden', 'unavailable']);
 /** Where a verdict was made; stored on the verdict row, never sent to the skill. `mcp` = a delegate's
- * `dowser_verdicts_record` (core/delegate.mjs). */
-export const VIAS = /** @type {const} */ (['inbox', 'panel', 'rovo', 'mcp']);
+ * `dowser_verdicts_record` (core/delegate.mjs); `local` = a runner's local sheet, filed by `dowser_reflect_sync`
+ * (`decided_json`, core/reflect.mjs fileDecided). */
+export const VIAS = /** @type {const} */ (['inbox', 'panel', 'rovo', 'mcp', 'local']);
 /** Inbox ref format: `DW-<n>`, unique per installation. */
 export const REF_RE = /^DW-[1-9][0-9]*$/;
 /** Rule states as the skill keeps them (`offered` until a person decides). */
-export const RULE_STATES = /** @type {const} */ (['offered', 'accepted', 'declined']);
+export const RULE_STATES = /** @type {const} */ (['offered', 'accepted', 'declined', 'retired']);
+/** A rule's kind (the skill's memory.mjs RULE_KINDS): exclude (do not propose), later (hold until a date, then it
+ * expires on its own), focus (look for more). An absent kind is an exclude (every rule before kinds was one). */
+export const RULE_KINDS = /** @type {const} */ (['exclude', 'later', 'focus']);
 /** How an accepted item turned out, as the person who owns the issue rates it. */
 export const OUTCOME_RATINGS = /** @type {const} */ (['right', 'partly', 'wrong']);
 export const RULES_MAX = 50;
@@ -99,24 +103,34 @@ export const RECORD_MAX = 50;
  * pushes its `offered` rules, Forge answers every rule a person decided in Forge and every outcome recorded.
  * @typedef {typeof RULE_STATES[number]} RuleState
  * @typedef {typeof OUTCOME_RATINGS[number]} OutcomeRating
- * @typedef {{id: string, lens: string, text: string, titles?: string[], offered_at: string}} RuleOffer  `titles` at most 10
+ * @typedef {typeof RULE_KINDS[number]} RuleKind
+ * @typedef {{lens: string, tokens: string[]}} RuleMatch  the cards a rule holds: every token among a card's topic tokens
+ * @typedef {{id: string, lens: string, kind?: RuleKind, text: string, titles?: string[], until?: string, match?: RuleMatch, offered_at: string}} RuleOffer
+ *   `titles` at most 10; `until` (YYYY-MM-DD) only on a `later` rule
  * @typedef {{project_key: string, rules_json?: string, trust_json?: string}} ReflectInput  rules_json = JSON array of RuleOffer, at most RULES_MAX;
  *   trust_json = a Trust object (the skill store's per-slice trust), stored whole for the Learning tab
- * @typedef {{slice: string, level: number, ceiling: number, start: number, n: number, agreement?: number, changed_at?: string, reason?: string}} TrustSlice
- *   slice = `<category>|<lens>|<risk_class>|<size>` (scan-finding/1); level 0-1 for Dowser (ceiling L1); n and agreement over the current window
+ * @typedef {{slice: string, level: number, ceiling: number, start: number, n: number, agreement?: number, precision?: number, explicit?: number,
+ *   coverage?: number, changed_at?: string, reason?: string}} TrustSlice
+ *   slice = `<category>|<lens>|<risk_class>|<size>` (scan-finding/1; Dowser pools sizes: `-`); level 0-1 for Dowser (ceiling L1); n, precision
+ *   (kept or accepted / predicted accepts) and explicit over the current window; agreement from skills before S1; coverage = predicted share
  * @typedef {{by_name?: string, verb: string, ref?: string, title?: string}} TrustReversal  a reversal's reason, resolved for reading (reflect.data only)
  * @typedef {{slice: string, from: number, to: number, reason: string, agreement?: number, n: number, item_id?: string, at: string, reversal?: TrustReversal}} TrustEvent
- * @typedef {{slices: TrustSlice[], events: TrustEvent[]}} Trust
- * @typedef {{id: string, lens: string, state: 'accepted' | 'declined', text: string, decided_by: string, decided_at: string}} RuleDecision
+ * @typedef {{slices: TrustSlice[], events: TrustEvent[], known_work?: Record<string, Record<string, number>>}} Trust  known_work: per lens, the share of the
+ *   skill's output that was known work {emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}
+ * @typedef {{id: string, lens: string, kind?: RuleKind, state: 'accepted' | 'declined' | 'retired', text: string, until?: string, match?: RuleMatch, decided_by: string, decided_at: string}} RuleDecision
  * @typedef {{ref: string, fp: string, rating: OutcomeRating, note?: string, issue_ref: string, decided_by: string, recorded_at: string}} Outcome
- * @typedef {{rules: RuleDecision[], outcomes: Outcome[], outcomes_more?: true}} ReflectOutput  outcomes: newest OUTCOMES_MAX, or with outcomes_since the oldest OUTCOMES_MAX at or after it (outcomes_more when more follow)
+ * @typedef {{ref: string, fp: string, fate: 'abandoned' | 'recurred', status?: string, at: string}} Fate  what became of an accepted item in Jira (S3)
+ * @typedef {{rules: RuleDecision[], outcomes: Outcome[], outcomes_more?: true, decided?: {fp: string, result: string, external_ref?: string, external_url?: string,
+ *   current?: string, why?: string}[], fates?: Fate[], fates_more?: true}} ReflectOutput  decided: C2's filing answers; fates: S3, paged by fates_since; outcomes: newest OUTCOMES_MAX, or with outcomes_since the oldest OUTCOMES_MAX at or after it (outcomes_more when more follow)
  *
  * Lens direction (additive to forge-mcp-2; tool 8). What a team set in Settings, per inbox and per lens: what the
  * lens should focus on and leave out, the team's intent, and (doc-drift only) the Confluence spaces to search.
  * Every key is optional; a lens with nothing set has no row and is omitted from `lenses`.
  * @typedef {{focus?: string[], exclude?: string[], notes?: string, spaces?: string[]}} LensDirection
  * @typedef {{project_key: string, lens?: string}} DirectionInput  lens = one lens id, or `all` (the default)
- * @typedef {{lenses: Partial<Record<string, LensDirection>>}} DirectionOutput
+ * @typedef {{id: string, kind: RuleKind, text: string, until?: string}} LearnedRule  an accepted steering rule (read-only)
+ * @typedef {{lenses: Partial<Record<string, LensDirection>>, learned?: Partial<Record<string, LearnedRule[]>>}} DirectionOutput
+ *   `learned` (direction.get only, never dowser_direction_get): per lens, the accepted rules that hold today
  *
  * Delegated triage (additive to forge-mcp-2; tool 13). A delegate records verdicts while the inbox's delegation holds.
  * @typedef {'accept' | 'reject' | 'snooze' | 'merge'} DelegateVerb
@@ -198,7 +212,7 @@ export const RECORD_MAX = 50;
  *   earliest push to the last decision (includes the time the inbox waited). All four only once none is open and
  *   at least one is accepted, rejected or snoozed (a push of merged items only has none of them).
  * @typedef {{lens: string, proposed: number, accepted: number, rejected: number, snoozed: number, open: number}} LensYield
- * @typedef {{id: string, lens: string, text: string, titles?: string[], state: RuleState, offered_at: string,
+ * @typedef {{id: string, lens: string, kind?: RuleKind, text: string, titles?: string[], state: RuleState, until?: string, offered_at: string,
  *   decided_by_name?: string, decided_at?: string}} RuleRow
  * @typedef {{ref: string, title: string, issue_ref: string, issue_url: string, issue_status: string, done: boolean,
  *   delivery?: 'open' | 'in_progress' | 'delivered' | 'abandoned', code_state?: 'present' | 'partly' | 'resolved',
@@ -247,7 +261,7 @@ export const RECORD_MAX = 50;
  *   'byline.forPage': [{page_id: string}, {count: number, cards: Card[], page_edited_at?: string}],
  *   'byline.draftFix': [{page_id: string, ref: string}, {comment: {page_id: string, id: string, ref: string}}],
  *   'reflect.data': [{project_key: string}, ReflectData],
- *   'rule.decide': [{project_key: string, id: string, state: 'accepted' | 'declined', text?: string}, {rule: RuleRow}],
+ *   'rule.decide': [{project_key: string, id: string, state: 'accepted' | 'declined' | 'retired', text?: string}, {rule: RuleRow}],
  *   'outcome.record': [{ref: string, rating: OutcomeRating, note?: string}, {outcome: Outcome & {title: string, decided_by_name?: string}, candidates: OutcomeCandidate[]}],
  *   'direction.get': [{project_key: string}, DirectionOutput],
  *   'direction.set': [{project_key: string, lens: string} & LensDirection, {lens: string, direction?: LensDirection}],

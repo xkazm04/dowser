@@ -17,14 +17,14 @@ with no origin gets `local-` plus the first 12 hex of sha256(realpath(repo root)
 Nothing is ever written inside the scanned repo. Paths are compared by real path, and a store path inside
 the repo is refused with exit 3.
 
-The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 10`
+The store is SQLite through `node:sqlite` (Node >= 22.13) with WAL and `PRAGMA user_version = 14`
 (`store-core.mjs` `USER_VERSION`; what each version added is under Migration). The DDL runs in one
 `BEGIN IMMEDIATE` transaction that re-reads the version.
 
 **Migration.** A new file is created at the current version. An existing file is upgraded in place, one step
-at a time (1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8), inside the same `BEGIN IMMEDIATE` transaction, after re-reading
+at a time (1 -> 2 -> ... -> 12), inside the same `BEGIN IMMEDIATE` transaction, after re-reading
 the version. Columns and tables are only ever added; no row is rewritten, and every added column starts NULL
-(absent) on existing rows. Any version other than 0 (new) through 8 is refused with exit 3 (a file from a newer
+(absent) on existing rows (or takes its declared default). Any version other than 0 (new) through 12 is refused with exit 3 (a file from a newer
 Dowser included). The steps:
 
 - 2 (forge-mcp-2): `proposals.issue_ref` and `proposals.issue_url` (`ALTER TABLE proposals ADD COLUMN ... TEXT`).
@@ -39,6 +39,18 @@ Dowser included). The steps:
 - 8: the `edges` table (below).
 - 9: `deliveries.keep_found` / `keep_total`, the must-stay quote counts of evidence roles (`lib/delivery.mjs`).
 - 10: the `checks`, `claim_expiry` and `refutations` tables (below): done checks (`lib/checks.mjs`, `lib/proof.mjs`) and the shadow refuter (`lib/refute.mjs`).
+- 11: `rules.kind` (`exclude`, the default every older rule takes, `later` or `focus`) and `rules.until` (the date a
+  `later` rule stops holding on). A column added to an existing table after v8 is written in the fresh DDL as one
+  line that starts with its comma and names its version (`store-core.mjs` `ADDED_COLUMN_LINE`).
+- 12: `proposals.held_by` (the rule, or `exclude:<line>` of the team's direction, that held a new card at `propose`),
+  `rules.match_json` (`{lens, tokens}`, the cards a rule holds) and the append-only `rule_events` table (`rule_id`,
+  `kind` `overrule` | `retired` | `support` | `counter` (the last two widened in place for L1's shadow ledger), `fp`, `by`, `at`, `note`; UNIQUE (`rule_id`, `fp`, `kind`)). `rules.state` gains
+  `retired` through the CHECK widening (`store-core.mjs` `RULE_STATES`), not through the step.
+- 13: the append-only `triage_marks` table: one row per (run, card, mark) a person answered on the sheet (`keep`,
+  `reject`, `snooze`, `merge`; `swept` for `rest keep`), with the card's slice, band, prediction and `judged` frozen
+  and `seq` (the newest transitions.id then), so marks and verdicts order on one axis.
+- 14: the append-only `fates` table: what became of an accepted card in Jira (`abandoned` or `recurred`, its `status`, `at`), from
+  `dowser_reflect_sync` `fates`; UNIQUE (`fp`, `at`). Read by `context` (exemplars, counter_exemplars) and the precedent search.
 
 Each step ends by setting `PRAGMA user_version` to its number.
 
@@ -64,10 +76,10 @@ model no longer lists is refused with exit 3, and nothing is rebuilt. A list tha
 | `trust_events` | **append-only** (v6): one row per level change `{at, slice, from_level, to_level, reason, agreement, n, item_id}` | triggers refuse UPDATE and DELETE |
 | `evidence` | **append-only**: `fp`, `run_id`, `type`, `ref`, `key`, `path`, `line` (hint), `quote`, `url`, `added_at`; one row per key, written when the key is first seen | UNIQUE (`fp`, `type`, `key`) |
 | `transitions` | **append-only**: `fp`, `from_status` (NULL on creation), `to_status`, `by`, `at`, `reason`, `note`, `run_id`, `evidence_seq` | `evidence_seq` = max evidence id of the fp at the move |
-| `rules` | offered and accepted prompt rules (`offered\|accepted\|declined`). `cluster_json` keeps the source fingerprints, who decided (`decided_by`: a human at the prompt, or `forge:<account>`) and, when the wording was edited, the original as `draft_text` | PK `id` |
+| `rules` | steering rules offered from verdicts (`offered\|accepted\|declined\|retired`, and `shadow`: a rule formed from confirmed re-wordings, never shown or binding until its `rule_events` ledger earns an offer, L1), of a `kind` (`exclude`, `later` with its `until` date, `focus`; `lib/memory.mjs` `offerRules`). `cluster_json` keeps the source fingerprints, who decided (`decided_by`: a human at the prompt, or `forge:<account>`) and, when the wording was edited, the original as `draft_text` | PK `id` |
 | `outcomes` | **append-only** (v3): how an accepted item turned out once built, as a person rated it in Forge. `fp`, `ref` (the inbox item `DW-n`), `rating` (`right|partly|wrong`), `note`, `issue_ref`, `decided_by` (`forge:<account>`), `recorded_at`. Written only by `reflect ingest`. No foreign key on `fp`: an outcome may name an item this store never saw (it is kept, and not counted in `context`) | UNIQUE (`fp`, `recorded_at`), so a replayed sync adds nothing |
 | `deliveries` | **append-only** (v7): delivery truth from the code. One row each time `delivery --run` finds an accepted card's state CHANGED: `fp`, `run_id`, `head_sha`, `state` (`present` = every quoted code/doc line still at the run's commit, `partly`, `resolved` = none left), `found` / `total` quotes, `commits_json` (`[{sha, at}]`, commits since the decision whose message names its Jira issue or inbox ref; NULL when none), `checked_at`. The newest row per fp is the current state. Written only by `delivery` (`lib/delivery.mjs`) | index (`fp`, `id`) |
-| `edges` | **append-only** (v8): the proposal relationship graph. `from_fp`, `to_fp` (both cards of this store), `kind` (`unblocks` = from is a prerequisite of to; `duplicate-of`, `follow-up-of`, `conflicts-with`, `related`), `by`, `at`, `note`. Written only by `link` (`lib/edges.mjs`); read by `show`, `links` and the allocation, which lifts a reserve card that `unblocks` a ranked card of the run over the weakest plain ranked card (`lifted`) | UNIQUE (`from_fp`, `to_fp`, `kind`); index (`to_fp`, `kind`) |
+| `edges` | **append-only** (v8): the proposal relationship graph. `from_fp`, `to_fp` (both cards of this store), `kind` (`unblocks` = from is a prerequisite of to; `duplicate-of`, `follow-up-of`, `conflicts-with`, `related`, `distinct-from` = a person judged a lookalike pair different work; enum-backed `store-core.mjs` `EDGE_KINDS`, widened in place), `by`, `at`, `note`. Written by `link` (`lib/edges.mjs`) and by `triage apply` on a lookalike row (`duplicate-of`, `distinct-from`; sync_state `known_work:<run>` tallies the run's known work; `filed:<fp>` marks a local decision `reflect export` sent in `decided_json` and the inbox answered, C2); read by `show`, `links` and the allocation, which lifts a reserve card that `unblocks` a ranked card of the run over the weakest plain ranked card (`lifted`) | UNIQUE (`from_fp`, `to_fp`, `kind`); index (`to_fp`, `kind`) |
 | `checks` | **append-only** (v10): a card's literal done checks (`exists`, `count`, `agree`; `references/cards.md` "Done checks"). One row per check of a propose line: `fp`, `run_id`, `line_no` (the fp's check-set number; the newest set is asserted, so a re-propose corrects a check), `idx`, `kind`, `spec_json`, `added_at`. Written only by `propose`; read by `verify` (each must be red at the scan), `delivery` (the contract beside the quote state) and `done-replay` | UNIQUE (`fp`, `line_no`, `idx`) |
 | `claim_expiry` | **append-only** (v10): one row each time a pushed, undecided card's checks all turn green at a run's head (`expired` 1: what it asks for is already done) or stop being so (0); `fp`, `run_id`, `head_sha`, `at`. The newest row per fp is the flag `show` prints as `claim_expired`. Written only by `delivery` | index (`fp`, `id`) |
 | `refutations` | **append-only** (v10): what the shadow refuter said about a card's evidence (`references/refuter.md`): `fp`, `run_id`, `verdict` (`stands`, `refuted`, `cannot-tell`), `rows_json` (`[{n, label}]`, each excerpt row `supports`, `context`, `filler` or `contradicts`), `cite`, `by`, `model`, `at`. Written only by `refute`; read by `quality` (accept rate by verdict). It moves no band, score or status | index (`fp`, `id`) |
@@ -136,7 +148,9 @@ absent when none); `run start` neither closes nor refuses them (only the 24 h ru
   card (`lib/predict.mjs`): the judge's verdict, which every propose line must carry and the store never replaces.
   Only a line without one (flagged `warning: no-predicted-verdict`, counted as `unpredicted`) falls back to the
   closest decided precedent's (same lens, a shared anchor or two topic tokens; accepted -> accept, rejected ->
-  reject, snoozed -> defer), else `defer`. `predicted_why` names
+  reject, snoozed -> defer); with no precedent either the card has no prediction (absent; an older store's
+  `:memory` `defer` with "no recorded decision on similar work" is read as absent by trust and `quality`, which
+  report `coverage` beside the agreement). `predicted_why` names
   that precedent with its reason and note. The judge's own `predicted_why` gets it appended only when the text names
   no precedent (no 16-hex fp, not the found one's title), labelled `closest precedent` when its decision matches the
   verdict and `counter-precedent` when it contradicts it; `predicted_by` is `dowser-<lens>@<lens_version>:<model>` (`:memory` when
@@ -146,8 +160,10 @@ absent when none); `run start` neither closes nor refuses them (only the 24 h ru
   `budget` (4) per lens and 16 per run (`--per-lens`, `--per-run`); run slots still free after that pass go to the
   highest-scored remaining cards of any lens, past the per-lens cap; every other card is `band` `reserve`. Order
   (in every pass): score desc (unscored last), confidence, evidence count, fp. A re-verify re-allocates.
-- **Trust.** `lib/trust.mjs` replays the person's decisions (`human:`/`forge:` moves to accepted, rejected, snoozed
-  on cards with a prediction; never a `delegate:` verdict) per slice: technical slices start at L1 (contract start capped at the ceiling), product at L0; L0 -> L1 at >= 90 % agreement over the last 20 (min 20); a person's reject
+- **Trust.** `lib/trust.mjs` replays the person's signals (`human:`/`forge:` moves to accepted, rejected, snoozed,
+  never a `delegate:` verdict, and `triage_marks` sheet answers) per slice `<category>|<lens>|-|-`: every slice starts
+  at L0; L0 -> L1 when 18 of the last 20 ranked cards the judge predicted `accept` were kept or accepted, at least 5 of
+  them explicit (a verdict outranks a mark per card); a person's reject
   of a card `pretriaged_by: machine:dowser` drops the slice one level and resets its window. Ceiling L1 for every
   slice. Each change is a `trust_events` row. `ingest-verdicts` and `move` sync it and print `trust_events`;
   `trust [--slice]` reports it; `pretriage --run` is the L1 gate (marks ranked cards predicted `accept` in L1 slices,

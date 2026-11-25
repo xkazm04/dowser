@@ -24,6 +24,7 @@
 //   pending_verdict:<fp>@<decided_at>  {verdict, why} - a pulled verdict the store could not apply yet: the pull will
 //                              not repeat it, so it is kept and retried on each ingest until it lands (or a newer one does)
 //   refused:<run_id>           [fp, ...] - the cards Forge refused in this run, which its outbox does not send again
+import { notHeldSql } from './rulebook.mjs';
 import { readFileSync } from 'node:fs';
 import { ARTIFACT_LIMITS, DowserError, FIELD_LIMITS, MoveRefused, QUOTED_TYPES, REASONS, TITLE_MAX, isOneOf } from './model.mjs';
 import { quoteSha } from './fingerprint.mjs';
@@ -163,7 +164,8 @@ export function outbox(db, { projectKey, runId, repoUrl, limit = PUSH_MAX, quote
     // a card Forge refused in this run stays out of this run's pages, so a push pass ends; a later run sends it again
     db.prepare("DELETE FROM sync_state WHERE key LIKE 'refused:%' AND key <> ?").run(`refused:${runId}`);
     const refused = new Set(refusedIn(db, runId));
-    const rows = /** @type {Row[]} */ (db.prepare("SELECT fp, status FROM proposals WHERE status IN ('verified', 'pushed') ORDER BY lens, fp").all());
+    // a card a team rule holds (held_by) is never sent; a person's keep on the sheet (an overrule) releases it
+    const rows = /** @type {Row[]} */ (db.prepare(`SELECT p.fp, p.status FROM proposals p WHERE p.status IN ('verified', 'pushed') AND ${notHeldSql('p')} ORDER BY p.lens, p.fp`).all());
     for (const r of rows) {
       const fp = String(r.fp);
       if (refused.has(fp)) continue;
@@ -510,7 +512,11 @@ export function ingestVerdicts(db, doc) {
   const note = fresh && summary.unknown
     ? `fresh store: ${summary.unknown} verdict(s) belong to cards this store never proposed (another machine, or a cleared ~/.dowser); they are not applied; pull the team memory first (dowser_memory_pull, then hydrate) and they come back in-sync`
     : undefined;
-  return { code: bad > 0 ? 1 : 0, out: store.clean({ verdicts: items, summary, cursor: typeof d.cursor === 'string' ? d.cursor : undefined, fresh_store: fresh && summary.unknown ? true : undefined, note, retried: retried.length ? retried : undefined, pending: pendingList(db), trust_events: trust.length ? trust : undefined }) ?? {} };
+  // C2: a returning runner's store does not hold the cards a teammate decided in Jira; name them, so the agent pulls
+  // exactly those (dowser_memory_pull with fps) and hydrates, and the next ingest finds them in-sync
+  const unknown = [...new Set(pendingRows(db).filter((r) => r.why === 'no local proposal with this fp').map((r) => r.fp))].sort();
+  return { code: bad > 0 ? 1 : 0, out: store.clean({ verdicts: items, summary, cursor: typeof d.cursor === 'string' ? d.cursor : undefined, fresh_store: fresh && summary.unknown ? true : undefined, note, retried: retried.length ? retried : undefined, pending: pendingList(db),
+    pull_fps: unknown.length ? unknown.slice(0, 50).join(',') : undefined, trust_events: trust.length ? trust : undefined }) ?? {} };
 }
 
 /**

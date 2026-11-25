@@ -63,6 +63,18 @@ the item stays kept and is pushed on the next connected run.
 Ask for the code first, then offer an optional note. For `other`, keep asking for the note
 until the runner gives one or picks another code. The move is refused without it.
 
+## Known work
+
+`propose` names a new card that strictly re-words held-back work: `near_held` lists the rejected
+or snoozed cards it shares a symbol anchor with (`path#symbol`, any lens), or, in its own lens, an
+anchor and two non-generic topic words. On the sheet, the row's `lookalike` shows the nearest one.
+The runner's answer on a lookalike row is kept: a reject or snooze writes a human `duplicate-of`
+edge to it (the same work), a keep the runner names writes `distinct-from` (different work), and
+`rest keep` judges nothing. `similar` and the lookalike skip a pair judged distinct. `run finish`
+(per lens, `known_work`), `quality` (`known_work`, over every run) and `reflect export` (inside
+`trust_json`) carry `{emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}`:
+the share of the output that was known work.
+
 ## Deciding a sheet at once
 
 `triage sheet --run <id>` numbers the run's cards (ranked rows for the person, then the reserve,
@@ -136,10 +148,32 @@ changes are distinct.
 
 ## Rule offers
 
-When three or more items of one lens were rejected with the same reason code and share a topic
-token, `rules offer` drafts a rule, for example:
+`rules offer` turns repeated verdicts of every kind into steering offers. Each item counts by its
+latest decision only; generic words (`docs`, `md`, `lens`, ...) never make a cluster.
 
-> Do not propose ux-friction items about onboarding (rejected 3x as not-our-direction)
+| Kind | Formed when | Draft text |
+| --- | --- | --- |
+| `exclude` | three items of one lens were rejected with the same reason code and share a topic token, or **one** item was rejected as `not-our-direction` | "Do not propose ux-friction items about onboarding (rejected 3x as not-worth-it)" |
+| `later` | two items of one lens that are still snoozed share a topic token, and at least one snooze has a date | "Hold opportunity items about dark mode until 2026-12-15 (snoozed 2x)". It holds until the latest snooze date, then expires on its own. Snoozes with no date make no offer |
+| `focus` | three accepted items of one lens share a topic token, decided on at least two different days | "Look for more opportunity work like webhook (accepted 3x over 2 days)" |
+
+A fourth path forms rules from the runner's own same-work calls (**shadow rules**). After a single
+reject or snooze (the seed), each later card the runner confirms as the same work on the sheet (a
+reject or snooze of a `lookalike` row, which writes `duplicate-of`) is one `support` for the
+seed's shadow rule; a re-wording of a re-wording supports the same seed. The rule's predicate
+narrows to what the seed and its re-wordings share: topic words and anchors. A keep they name
+(`distinct-from`) or an accept of a re-wording is one `counter`. A shadow rule is never shown and
+never binds. At 2 support and 0 counter it becomes one offer with its record, e.g. "re-proposed
+what you snoozed 2x in 3 runs; would hold 3; spares nothing you accepted" (`record.support`,
+`counter`, `runs`, `would_hold`, `spares` = accepted cards it would also hold). The ledger lives
+in `rule_events` (one row per rule, card and kind; sync_state `rules_through` is the replay
+cursor), so replaying adds nothing. Today's clusters (the table above) write their items into the
+same ledger as support.
+
+At most **two** new offers per run (shadow rules that earned it first, then excludes, later, focus);
+the rest come on the next run. An accepted offer reaches the lens's `context` twice: as text under `rules`, and under
+`direction.learned` with its rule id, kind, tokens and, for `later`, its `until` date. A `later`
+rule drops out of both on its date.
 
 - Present each new offer **once**, with its draft text and the titles it came from.
 - An offer the runner left unanswered on an earlier run is still `offered`: `rules offer` returns
@@ -152,11 +186,22 @@ token, `rules offer` drafts a rule, for example:
   `dowser_reflect_sync`, `reflect ingest`). A person can accept (with edited wording) or decline it
   there. Whoever decides first wins; a rule that is no longer `offered` locally is never
   overwritten. A Forge decision is recorded as decided by `forge:<account>`.
-- Only accepted rules reach a lens's `context` pack. There they bind like the pack's own
-  rules. A declined cluster is never offered again.
+- Only accepted rules reach a lens's `context` pack. A declined cluster is never offered again.
+- **Accepted rules bind in the store.** Each `exclude` rule, and each `later` rule before its
+  date, carries a predicate `match {lens, tokens}` (what its cluster shares). The team's direction
+  `exclude` lines compile to the same predicate. A NEW card of that lens whose topic holds every
+  token answers `held` at `propose`, with `held_by` (a rule id, or `exclude:<line>`): it is stored,
+  never allocated or pushed, and listed on the sheet under `held`. `focus` rules never hold. A
+  security-cra card is never held, only flagged (`flagged_by`).
+- A named `keep` on a held row is an **overrule**: one append-only `rule_events` row, and the card
+  goes out with the next outbox. A rule overruled on two different cards is listed under `retire`
+  by `rules offer`. Only a person retires it: `rules retire <id> --by human:<name>` (a compare-and-
+  set accepted -> retired); a retirement in Forge reaches the store through `reflect ingest`. A
+  retired rule holds nothing and leaves `context`.
+- `run finish` counts what the rules held per lens (`held: {n, by: [{id, n, about}]}`).
 - When the runner asks which rules Dowser follows, run `rules list` (add `--lens <id>` for one
-  lens): every rule with its state (`offered`, `accepted`, `declined`), its wording, the
-  rejections it came from, and when it was offered and decided. Answer from that, not from
+  lens): every rule with its state (`offered`, `accepted`, `declined`), its kind, its wording, the
+  decisions it came from, and when it was offered and decided. Answer from that, not from
   memory of earlier runs.
 - Rules change **what** a lens proposes and **how**, never how many. The budget stays 16 ranked
   per run, at most 4 per lens in the first pass (free run slots then go to the best remaining
@@ -187,20 +232,32 @@ one's title), the store appends the one it found: as `closest precedent` when it
 matches the verdict, as `counter-precedent` when it contradicts it. A precedent the judge named
 is kept as written. No
 precedent is no reason for `defer`: on a fresh store the judge still judges. A line without a
-verdict is flagged (`warning: no-predicted-verdict`) and falls back to the precedent's decision,
-else `defer`; re-propose it with the judge's verdict. Nothing acts on it at level 0: it is
-measured.
+verdict is flagged (`warning: no-predicted-verdict`) and falls back to the precedent's decision.
+With no precedent either, the card is stored with no prediction (absent, never a store-made
+`defer`); re-propose it with the judge's verdict. An unpredicted card counts neither for nor
+against a slice. Stores written before this rule hold such cards as `defer` by `...:memory` with
+"no recorded decision on similar work"; trust and `quality` read those as unpredicted too. Both
+report `coverage` beside the agreement: the share of decided cards that carried a real prediction.
+Nothing acts on a prediction at level 0: it is measured.
 
-Trust is kept per **slice** `<category>|<lens>|-|<size>` (`lib/trust.mjs`), from the person's
-decisions only (`human:` and `forge:` moves to accepted, rejected or snoozed; a `delegate:`
-verdict never counts, so the ladder stays human-earned). A card's category
+Trust is kept per **slice** `<category>|<lens>|-|-` (`lib/trust.mjs`; sizes pool), from the
+person's signals only: verdicts (`human:` and `forge:` moves to accepted, rejected or snoozed; a
+`delegate:` verdict never counts, so the ladder stays human-earned) and sheet answers (every
+numbered card a `triage apply` answered, a keep included, is an append-only `triage_marks` row;
+`rest keep` marks the cards it swept as `swept`). A card's category
 is its lens pack's default (opportunity and ux-friction `product`, doc-drift and security-cra
 `technical`); the judge may move a card `technical` -> `product`, never `product` -> `technical`.
 `propose` stores a product lens's card as `product` whatever the line says and reports
 `clamped`, so a relabel never lands a product card in a technical slice that skips the person.
 
-- A `technical` slice starts at **L1** (the contract's L2 start capped by Dowser's ceiling: technical items default to automation); a `product` slice starts at **L0** and reaches **L1** when its predicted verdicts agreed with the
-  person's on at least 90 % of its last 20 decided items (at least 20; an item counts once, by its latest decision). Dowser's ceiling is L1:
+- Every slice starts at **L0**, `technical` included: a level is earned on a record (Dowser's
+  overlay in `docs/contracts/scan-finding-1.md`). A slice reaches **L1** on **accept precision**:
+  of its last 20 ranked cards the judge predicted `accept` that a person answered, at least 18 were
+  kept or accepted, with at least 5 explicit answers (a verdict, or a keep, reject, snooze or merge
+  the runner named; `rest keep` alone never earns it). Per card a verdict outranks a sheet answer.
+  `trust` reports `n`, `precision`, `explicit` and `coverage` per slice. At L0, `pretriage` lists
+  under `would_pretriage` the cards L1 would skip, so the runner sees the next rung before it is
+  earned. Dowser's ceiling is L1:
   a scan never writes into the repo, and a Jira issue leaves the system, so nothing is ever built
   or accepted by the machine on the strength of trust. (A delegate's accept is a person's
   delegation, set in Dowser Settings for one inbox, and it never raises trust.) Build mode
@@ -216,8 +273,16 @@ is its lens pack's default (opportunity and ux-friction `product`, doc-drift and
 
 ## Exemplars
 
-The last 5 `accepted` items per lens, local or pulled from Jira, arrive in `context` as
-`exemplars` (with their fp). Every accepted item, up to 20 per lens, is also in `near` with its
+Accepted items teach by how they turned out. Five per lens, local or pulled from Jira, arrive in
+`context` as `exemplars` (with their fp): the proven ones first (rated `right`, or their quoted
+problem resolved in the code), then the unrated, then those rated `partly`, newest first in each.
+An accept that ended badly is never an exemplar: rated `wrong`, or (with no `right` or `partly`
+rating, since a person's rating outranks Jira) abandoned in Jira (closed Won't Do, Duplicate,
+Obsolete, or deleted) or found again after delivery. Up to 3 of those arrive as
+`counter_exemplars` with `why` (the person's note or the Jira resolution), and a lookalike of one
+is predicted `reject` with that reason as its counter-precedent. Jira's fates reach the store
+through `dowser_reflect_sync` (`fates`, paged by `fates_since`, stored append-only); a fate never
+moves a status or trust. Every accepted item, up to 20 per lens, is also in `near` with its
 fp, topic and anchors, so a re-found accepted item reuses its topic and a prediction quotes it. Use them as the bar: match their evidence depth, their sizing honesty and their
 title style. Do not propose re-worded variants of them; the same work reuses the accepted item's
 `topic` and `anchors` from `near`. An accepted item is
