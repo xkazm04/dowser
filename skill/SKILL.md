@@ -356,6 +356,11 @@ carry a reason.
    - Same work, and the hit is `rejected` or `snoozed`: do **not** merge or reject it yourself.
      Show it in triage with "looks like <hit title>, <status> on <date> as <reason>". The
      runner decides. (`triage sheet` hands you the nearest such hit as the row's `lookalike`.)
+     `propose` already named it when the card was created (`near_held` on the line: the held-back
+     cards it shares a symbol anchor with, or an anchor and two topic words). The runner's answer
+     on that row is kept: a reject or snooze records the pair as the same work (`duplicate-of`), a
+     keep they name as different work (`distinct-from`), and a pair judged distinct is never
+     flagged again.
    - Distinct: do nothing.
 
 ## 7. Pre-triage dialog
@@ -481,6 +486,8 @@ Jira issue appears only when a person accepts the item there.
    - per lens: state, verified count, its MVP (title and score), and "top N of M" with the
      reserve titles when cards went to reserve (from `run finish`'s `reserve_titles`), and what
      the team's rules held back (`held`): "held back by your rules: 3 (rule-ab12: telemetry)";
+     and, when `run finish` gives `known_work`, how much of the lens's output was known work:
+     "re-worded known work: 2 of 9 (1 judged same, 1 distinct)";
    - the machine pre-triage, when `pretriage` marked cards, and any trust change
      (`trust_events` printed by `ingest-verdicts` or `move`): the slice, the level it moved to
      and the reason (guided: "Summary wording");

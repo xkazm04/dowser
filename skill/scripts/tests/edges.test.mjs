@@ -21,7 +21,7 @@ test('link stores a typed edge once; refuses a self-loop, an unknown kind and an
     const run = String(runStart(db, { mode: 'full' }).id);
     const a = String(propose(db, run, candidate({ topic: 'event bus' }), { kinds: KINDS }).fp);
     const b = String(propose(db, run, candidate({ topic: 'audit trail', anchors: ['src/audit.js'] }), { kinds: KINDS }).fp);
-    assert.deepEqual(EDGE_KINDS, ['unblocks', 'duplicate-of', 'follow-up-of', 'conflicts-with', 'related']);
+    assert.deepEqual(EDGE_KINDS, ['unblocks', 'duplicate-of', 'follow-up-of', 'conflicts-with', 'related', 'distinct-from']);
     assert.equal(link(db, { from: a, to: b, kind: 'unblocks', by: 'human:jane', note: 'audit needs the bus' }).result, 'linked');
     assert.equal(link(db, { from: a, to: b, kind: 'unblocks', by: 'human:jane' }).result, 'exists', 'idempotent');
     assert.throws(() => link(db, { from: a, to: a, kind: 'related', by: 'human:jane' }), (e) => /** @type {any} */ (e).code === 2);

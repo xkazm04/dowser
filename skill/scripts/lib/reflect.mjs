@@ -12,7 +12,7 @@
 import { DECIDER_RE, DowserError, isOneOf } from './model.mjs';
 import { clean, now, tx } from './store.mjs';
 import { trustReport } from './trust.mjs';
-import { ruleMatch } from './rulebook.mjs';
+import { knownWorkAll, ruleMatch } from './rulebook.mjs';
 
 /** @typedef {import('./store.mjs').Db} Db @typedef {import('./store.mjs').Row} Row */
 
@@ -71,7 +71,10 @@ export function exportOffers(db, projectKey) {
     return clean({ id: r.id, lens: r.lens, kind: r.kind, text: r.text, titles: titles.length ? titles : undefined, until: r.until,
       match: tokens.length ? { lens: r.lens, tokens } : undefined, offered_at: r.offered_at });
   });
-  const trust = trustReport(db, { sync: false, maxEvents: TRUST_EVENTS_MAX, cards: false });
+  const trust = /** @type {Row} */ (trustReport(db, { sync: false, maxEvents: TRUST_EVENTS_MAX, cards: false }));
+  // the share of output that was known work, per lens (S2): rides in trust_json, the skill's record for the Learning tab
+  const known = knownWorkAll(db);
+  if (Object.keys(known).length) trust.known_work = known;
   const newest = /** @type {Row} */ (db.prepare('SELECT MAX(recorded_at) AS at FROM outcomes').get()).at;
   // the newest code re-check of each accepted card the inbox knows (lib/delivery.mjs), for the Learning tab
   const deliveries = /** @type {Row[]} */ (db.prepare(
@@ -82,7 +85,7 @@ export function exportOffers(db, projectKey) {
     commits: d.commits_json ? JSON.parse(String(d.commits_json)).length : undefined, checked_at: d.checked_at }));
   return /** @type {Row} */ (clean({
     project_key: projectKey, rules_json: JSON.stringify(offers),
-    trust_json: trust.slices.length || trust.events.length ? JSON.stringify(trust) : undefined,
+    trust_json: trust.slices.length || trust.events.length || trust.known_work ? JSON.stringify(trust) : undefined,
     outcomes_since: typeof newest === 'string' && newest ? newest : undefined,
     deliveries_json: deliveries.length ? JSON.stringify(deliveries) : undefined,
     more: more ? true : undefined,

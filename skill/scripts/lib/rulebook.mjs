@@ -65,3 +65,98 @@ export function predicatesFor(db, { lens, runId, today }) {
  * @param {string} [alias]
  */
 export const notHeldSql = (alias = 'p') => `(${alias}.held_by IS NULL OR EXISTS (SELECT 1 FROM rule_events re WHERE re.rule_id = ${alias}.held_by AND re.fp = ${alias}.fp AND re.kind = 'overrule'))`;
+
+/**
+ * The held-back cards (rejected or snoozed) a new card strictly re-words (S2): one that shares a SYMBOL anchor
+ * (`path#symbol`, any lens), or one of the same lens that shares an anchor AND at least 2 non-generic topic tokens.
+ * Looser than the fingerprint, stricter than `similar`. A pair a person judged distinct (`distinct-from`) is skipped.
+ * Sorted fps.
+ * @param {Db} db
+ * @param {{fp: string, lens: string, topic: string, anchors: string[]}} c  topic and anchors normalized
+ * @returns {string[]}
+ */
+export function nearHeld(db, { fp, lens, topic, anchors }) {
+  const mine = new Set(anchors);
+  const tokens = new Set(ruleTokens(topic));
+  const distinct = new Set(/** @type {Row[]} */ (db.prepare("SELECT from_fp, to_fp FROM edges WHERE kind = 'distinct-from' AND (from_fp = ? OR to_fp = ?)").all(fp, fp))
+    .map((e) => (e.from_fp === fp ? String(e.to_fp) : String(e.from_fp))));
+  /** @type {string[]} */
+  const out = [];
+  for (const r of /** @type {Row[]} */ (db.prepare("SELECT fp, lens, topic, anchors_json FROM proposals WHERE status IN ('rejected', 'snoozed') AND fp <> ? ORDER BY fp").all(fp))) {
+    if (distinct.has(String(r.fp))) continue;
+    const shared = /** @type {string[]} */ (JSON.parse(String(r.anchors_json))).filter((a) => mine.has(a));
+    const symbol = shared.some((a) => a.includes('#'));
+    const words = ruleTokens(String(r.topic)).filter((t) => tokens.has(t)).length;
+    if (symbol || (r.lens === lens && shared.length > 0 && words >= 2)) out.push(String(r.fp));
+  }
+  return out;
+}
+
+/** The sync_state key of a run's known-work tally. @param {string} runId */
+const knownKey = (runId) => `known_work:${runId}`;
+
+/**
+ * Adds one propose line to the run's known-work tally (sync_state `known_work:<run>`): per lens `emitted` (every
+ * valid line), `suppressed` (a line the memory held back by its fingerprint), and `near` (a created card that
+ * re-words held-back work: fp -> the held-back fps).
+ * @param {Db} db
+ * @param {string} runId
+ * @param {string} lens
+ * @param {{suppressed?: boolean, near?: {fp: string, held: string[]}}} line
+ */
+export function tallyKnown(db, runId, lens, { suppressed, near }) {
+  const row = /** @type {Row | undefined} */ (db.prepare('SELECT value FROM sync_state WHERE key = ?').get(knownKey(runId)));
+  /** @type {Record<string, {emitted: number, suppressed: number, near: Record<string, string[]>}>} */
+  const t = row ? JSON.parse(String(row.value)) : {};
+  const l = (t[lens] ??= { emitted: 0, suppressed: 0, near: {} });
+  l.emitted++;
+  if (suppressed) l.suppressed++;
+  if (near && near.held.length) l.near[near.fp] = near.held;
+  db.prepare('INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(knownKey(runId), JSON.stringify(t));
+}
+
+/**
+ * The share of a run's output that was known work, per lens: `{emitted, suppressed, near_held, judged_same,
+ * judged_distinct, unjudged}`. near_held = created cards that re-worded held-back work; judged_same = those a person
+ * linked `duplicate-of` one of them (a reject or snooze on the sheet), judged_distinct = `distinct-from` (a keep),
+ * unjudged = the rest. A run that proposed nothing for a lens has no entry.
+ * @param {Db} db
+ * @param {string} runId
+ * @returns {Record<string, {emitted: number, suppressed: number, near_held: number, judged_same: number, judged_distinct: number, unjudged: number}>}
+ */
+export function knownWork(db, runId) {
+  const row = /** @type {Row | undefined} */ (db.prepare('SELECT value FROM sync_state WHERE key = ?').get(knownKey(runId)));
+  if (!row) return {};
+  /** @type {Record<string, {emitted: number, suppressed: number, near: Record<string, string[]>}>} */
+  const t = JSON.parse(String(row.value));
+  const edge = db.prepare("SELECT 1 FROM edges WHERE kind = ? AND by LIKE 'human:%' AND ((from_fp = ? AND to_fp = ?) OR (from_fp = ? AND to_fp = ?))");
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const [lens, l] of Object.entries(t)) {
+    let same = 0;
+    let distinct = 0;
+    for (const [fp, held] of Object.entries(l.near)) {
+      if (held.some((h) => edge.get('duplicate-of', fp, h, h, fp))) same++;
+      else if (held.some((h) => edge.get('distinct-from', fp, h, h, fp))) distinct++;
+    }
+    const near = Object.keys(l.near).length;
+    out[lens] = { emitted: l.emitted, suppressed: l.suppressed, near_held: near, judged_same: same, judged_distinct: distinct, unjudged: near - same - distinct };
+  }
+  return out;
+}
+
+/**
+ * knownWork summed over every run of the store, per lens (quality, reflect export). `{}` when nothing was tallied.
+ * @param {Db} db
+ */
+export function knownWorkAll(db) {
+  /** @type {Record<string, Record<string, number>>} */
+  const out = {};
+  for (const r of /** @type {Row[]} */ (db.prepare("SELECT key FROM sync_state WHERE key LIKE 'known_work:%' ORDER BY key").all())) {
+    for (const [lens, k] of Object.entries(knownWork(db, String(r.key).slice('known_work:'.length)))) {
+      const o = (out[lens] ??= {});
+      for (const [f, v] of Object.entries(k)) o[f] = (o[f] ?? 0) + Number(v);
+    }
+  }
+  return out;
+}

@@ -63,6 +63,18 @@ the item stays kept and is pushed on the next connected run.
 Ask for the code first, then offer an optional note. For `other`, keep asking for the note
 until the runner gives one or picks another code. The move is refused without it.
 
+## Known work
+
+`propose` names a new card that strictly re-words held-back work: `near_held` lists the rejected
+or snoozed cards it shares a symbol anchor with (`path#symbol`, any lens), or, in its own lens, an
+anchor and two non-generic topic words. On the sheet, the row's `lookalike` shows the nearest one.
+The runner's answer on a lookalike row is kept: a reject or snooze writes a human `duplicate-of`
+edge to it (the same work), a keep the runner names writes `distinct-from` (different work), and
+`rest keep` judges nothing. `similar` and the lookalike skip a pair judged distinct. `run finish`
+(per lens, `known_work`), `quality` (`known_work`, over every run) and `reflect export` (inside
+`trust_json`) carry `{emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}`:
+the share of the output that was known work.
+
 ## Deciding a sheet at once
 
 `triage sheet --run <id>` numbers the run's cards (ranked rows for the person, then the reserve,

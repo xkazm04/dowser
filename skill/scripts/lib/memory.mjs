@@ -296,11 +296,15 @@ export function similar(db, fp) {
   if (!self) throw new DowserError(`proposal ${fp} does not exist`, 2, { error: 'not-found', fp });
   const anchors = new Set(/** @type {string[]} */ (parsed(self, 'anchors_json')));
   const tokens = new Set(topicTokens(String(self.topic)).filter((t) => !GENERIC_TOKENS.has(t)));
+  // a pair a person judged different work (distinct-from, S2) is never offered as near again
+  const distinct = new Set(/** @type {Row[]} */ (db.prepare("SELECT from_fp, to_fp FROM edges WHERE kind = 'distinct-from' AND (from_fp = ? OR to_fp = ?)").all(fp, fp))
+    .map((e) => (e.from_fp === fp ? String(e.to_fp) : String(e.from_fp))));
   /** @type {Row[]} */
   const hits = [];
   for (const r of /** @type {Row[]} */ (db.prepare(
     "SELECT fp, lens, title, topic, anchors_json, status, reason, merged_into, decided_by, decided_at FROM proposals WHERE fp <> ? AND status <> 'dropped' ORDER BY updated_at DESC, fp",
   ).all(fp))) {
+    if (distinct.has(String(r.fp))) continue;
     const cross = r.lens !== self.lens;
     const theirAnchors = /** @type {string[]} */ (parsed(r, 'anchors_json'));
     const sharedAnchors = theirAnchors.filter((a) => anchors.has(a));

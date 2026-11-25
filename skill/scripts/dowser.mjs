@@ -490,7 +490,7 @@ export const COMMANDS = {
     run: (_a, ctx) => ({ out: qualityLib.qualityReport(ctx.open()) }),
   },
   link: {
-    flags: { from: { arg: '<fp>', required: true }, to: { arg: '<fp>', required: true }, kind: { arg: 'unblocks|duplicate-of|follow-up-of|conflicts-with|related', required: true },
+    flags: { from: { arg: '<fp>', required: true }, to: { arg: '<fp>', required: true }, kind: { arg: 'unblocks|duplicate-of|follow-up-of|conflicts-with|related|distinct-from', required: true },
       by: { arg: '<kind>:<name>', required: true }, note: { arg: '<text>' } },
     help: 'record a typed edge between two cards (append-only; unblocks = from is a prerequisite of to, and verify lifts it ' +
       'into the ranked band when to is ranked) -> {result: linked|exists, from, to, kind}',

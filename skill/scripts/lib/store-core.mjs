@@ -18,6 +18,11 @@ export const USER_VERSION = 11;
  * rule states in its own types.mjs); the DDL's CHECK is built from it, and reconcileChecks widens an older file.
  */
 export const RULE_STATES = /** @type {const} */ (['offered', 'accepted', 'declined', 'retired']);
+/**
+ * The proposal graph's edge kinds (lib/edges.mjs): `distinct-from` (S2) records a person's call that two lookalike
+ * cards are different work, so neither is flagged again. The DDL's CHECK is built from it; an older file widens.
+ */
+export const EDGE_KINDS = /** @type {const} */ (['unblocks', 'duplicate-of', 'follow-up-of', 'conflicts-with', 'related', 'distinct-from']);
 /** What `rule_events` records: a person's keep of a card a rule held (`overrule`), and a rule's retirement. */
 export const RULE_EVENT_KINDS = /** @type {const} */ (['overrule', 'retired']);
 /** The decider the store itself writes for machine moves (creation, resurfacing). */
@@ -29,13 +34,13 @@ export const SYSTEM_DECIDER = 'skill:dowser';
  * @typedef {{lenses: readonly string[], statuses: readonly string[], reasons: readonly string[], confidences: readonly string[],
  *   evidenceTypes: readonly string[], runModes: readonly string[], runStatuses: readonly string[], categories: readonly string[],
  *   bands: readonly string[], mvpRules: readonly string[], verdicts: readonly string[], ruleStates: readonly string[],
- *   ruleEventKinds: readonly string[]}} Enums
+ *   ruleEventKinds: readonly string[], edgeKinds: readonly string[]}} Enums
  */
 /** @type {Readonly<Enums>} */
 export const ENUMS = Object.freeze({
   lenses: LENSES, statuses: STATUSES, reasons: REASONS, confidences: CONFIDENCES, evidenceTypes: EVIDENCE_TYPES, runModes: RUN_MODES,
   runStatuses: RUN_STATUSES, categories: CATEGORIES, bands: BANDS, mvpRules: MVP_RULES, verdicts: VERDICTS,
-  ruleStates: RULE_STATES, ruleEventKinds: RULE_EVENT_KINDS,
+  ruleStates: RULE_STATES, ruleEventKinds: RULE_EVENT_KINDS, edgeKinds: EDGE_KINDS,
 });
 /** A SQL IN-list body: `'a','b'`. @param {readonly string[]} list */
 const inList = (list) => list.map((v) => `'${v.replace(/'/g, "''")}'`).join(',');
@@ -48,6 +53,7 @@ const CHECKED = /** @type {const} */ ([
   ['evidence', { type: 'evidenceTypes' }],
   ['rules', { state: 'ruleStates' }],
   ['rule_events', { kind: 'ruleEventKinds' }],
+  ['edges', { kind: 'edgeKinds' }],
 ]);
 
 /**
@@ -114,12 +120,12 @@ CREATE TRIGGER IF NOT EXISTS deliveries_no_delete BEFORE DELETE ON deliveries BE
  * v8: the proposal relationship graph (lib/edges.mjs). A typed edge between two cards of this store; append-only, one
  * row per (from, to, kind). `unblocks` feeds the run's allocation (budget.mjs lifts a prerequisite of a ranked card).
  */
-const EDGES_DDL = `
+const edgesDDL = (/** @type {Enums} */ e) => `
 CREATE TABLE IF NOT EXISTS edges (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   from_fp   TEXT NOT NULL REFERENCES proposals (fp),
   to_fp     TEXT NOT NULL REFERENCES proposals (fp),
-  kind      TEXT NOT NULL CHECK (kind IN ('unblocks','duplicate-of','follow-up-of','conflicts-with','related')),
+  kind      TEXT NOT NULL CHECK (kind IN (${inList(e.edgeKinds)})),
   by        TEXT NOT NULL,
   at        TEXT NOT NULL,
   note      TEXT,
@@ -344,7 +350,7 @@ CREATE TRIGGER IF NOT EXISTS outcomes_no_update BEFORE UPDATE ON outcomes BEGIN 
 CREATE TRIGGER IF NOT EXISTS outcomes_no_delete BEFORE DELETE ON outcomes BEGIN SELECT RAISE(ABORT, 'outcomes is append-only'); END;
 ${TRUST_DDL}
 ${DELIVERIES_DDL}
-${EDGES_DDL}
+${edgesDDL(e)}
 ${ruleEventsDDL(e)}
 ${TRIAGE_MARKS_DDL}`;
 }
@@ -421,7 +427,7 @@ PRAGMA user_version = 7;
 `,
   7: `
 -- v8: the proposal relationship graph (lib/edges.mjs).
-${EDGES_DDL}
+${edgesDDL(e)}
 PRAGMA user_version = 8;
 `,
   8: `
@@ -458,9 +464,10 @@ export const MIGRATIONS = buildMigrations();
  * @typedef {import('./model.mjs').Proposal} Proposal
  * @typedef {{refs: number, types: string[]}} EvidenceSnapshot
  * @typedef {'created' | 'held' | 'evidence-grew' | 'suppressed' | 'duplicate'} ProposeOutcome
- * @typedef {{result: ProposeOutcome | `invalid:${string}`, fp?: string, added?: number, resurfaced?: {from: string, rule: string}, status?: string, note?: string, warning?: 'no-predicted-verdict', clamped?: {category: {asked: string, stored: string}}, held_by?: string, flagged_by?: string}} ProposeResult
+ * @typedef {{result: ProposeOutcome | `invalid:${string}`, fp?: string, added?: number, resurfaced?: {from: string, rule: string}, status?: string, note?: string, warning?: 'no-predicted-verdict', clamped?: {category: {asked: string, stored: string}}, held_by?: string, flagged_by?: string, near_held?: string[]}} ProposeResult
  * @typedef {{state: 'ran'|'skipped'|'partial', reason?: string, emitted?: number, verified?: number, dropped?: number, truncated?: number,
- *   ranked?: number, reserve?: number, reserve_titles?: string[], held?: {n: number, by: {id: string, n: number, about: string}[]}}} LensRecord
+ *   ranked?: number, reserve?: number, reserve_titles?: string[], held?: {n: number, by: {id: string, n: number, about: string}[]},
+ *   known_work?: {emitted: number, suppressed: number, near_held: number, judged_same: number, judged_distinct: number, unjudged: number}}} LensRecord
  *   ranked / reserve / reserve_titles are the store's slot allocation, and held what the team's rules held back at
  *   propose (run finish writes them; the agent does not).
  */

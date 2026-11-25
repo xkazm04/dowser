@@ -204,7 +204,19 @@ export function checkTrust(raw) {
     if (e.item_id !== undefined && !(typeof e.item_id === 'string' && /^[0-9a-f]{16}$/.test(e.item_id))) throw new AppError('bad-input', `${at}.item_id must be a 16-hex fingerprint`);
     return omitAbsent({ slice: e.slice, from: e.from, to: e.to, reason: e.reason, agreement: e.agreement, n: e.n, item_id: e.item_id, at: e.at });
   });
-  return /** @type {import('./types.mjs').Trust} */ ({ slices, events });
+  // the share of the skill's output that was known work, per lens (S2): {emitted, suppressed, near_held, judged_same,
+  // judged_distinct, unjudged}, each a count >= 0; kept as sent, absent when the skill sent none
+  /** @type {Record<string, Record<string, number>> | undefined} */
+  let known;
+  if (t.known_work !== undefined) {
+    const KEYS = ['emitted', 'suppressed', 'near_held', 'judged_same', 'judged_distinct', 'unjudged'];
+    if (!isObj(t.known_work) || !Object.entries(t.known_work).every(([l, k]) => isOneOf(LENSES, l) && isObj(k)
+      && Object.entries(/** @type {object} */ (k)).every(([f, v]) => KEYS.includes(f) && cnt(v)))) {
+      throw new AppError('bad-input', `trust_json.known_work must map a lens to counts (${KEYS.join(', ')})`);
+    }
+    known = /** @type {Record<string, Record<string, number>>} */ (t.known_work);
+  }
+  return /** @type {import('./types.mjs').Trust} */ (known ? { slices, events, known_work: known } : { slices, events });
 }
 
 /**

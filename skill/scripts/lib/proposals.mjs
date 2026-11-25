@@ -6,7 +6,7 @@ import {
   DECIDER_RE, DowserError, MoveRefused, STATUSES,
   canMove, deciderAllowed, decisionProblem, heldBy, isOneOf, resurfaces, validateCandidate,
 } from './model.mjs';
-import { predicatesFor } from './rulebook.mjs';
+import { nearHeld, predicatesFor, tallyKnown } from './rulebook.mjs';
 import { evidenceKey, fingerprint, normalizeAnchor, normalizeTopic } from './fingerprint.mjs';
 import { SYSTEM_DECIDER, clean, localDate, now, requireRunning, sql, tx } from './store-core.mjs';
 import { closestPrecedent, predictionOf, ruleTokens, scoreOf } from './predict.mjs';
@@ -262,12 +262,17 @@ export function propose(db, runId, input, { kinds, versions }) {
           card.provenance_json, card.artifacts_json, ...scored, runId, runId, at, at, sql(held));
       const added = addEvidence();
       appendTransition(db, { fp, from: undefined, to: 'candidate', by: SYSTEM_DECIDER, at, runId });
+      // re-worded known work (S2): the held-back cards this new one strictly looks like, named at propose
+      const near = held ? [] : nearHeld(db, { fp, lens: c.lens, topic: normalizeTopic(c.topic), anchors });
+      tallyKnown(db, runId, c.lens, { near: { fp, held: near } });
       if (held) return /** @type {ProposeResult} */ (clean({ result: 'held', fp, added, status: 'candidate', held_by: held, note }));
-      return /** @type {ProposeResult} */ (clean({ result: 'created', fp, added, status: 'candidate', flagged_by: rule, note }));
+      return /** @type {ProposeResult} */ (clean({ result: 'created', fp, added, status: 'candidate', flagged_by: rule, near_held: near.length ? near : undefined, note }));
     }
 
     const status = String(existing.status);
     const added = addEvidence();
+    /** @param {ProposeResult} r @returns {ProposeResult} */
+    const tallied = (r) => { tallyKnown(db, runId, c.lens, { suppressed: r.result === 'suppressed' }); return r; };
     db.prepare('UPDATE proposals SET last_run_id = ?, updated_at = ? WHERE fp = ?').run(runId, at, fp);
 
     if (status === 'snoozed' || status === 'rejected' || status === 'dropped') {
@@ -276,14 +281,14 @@ export function propose(db, runId, input, { kinds, versions }) {
       const r = resurfaces(status, then, nowSnap);
       if (!r.resurface) {
         const stays = status === 'dropped' ? (added > 0 ? 'evidence-grew' : 'duplicate') : 'suppressed';
-        return /** @type {ProposeResult} */ (clean({ result: stays, fp, added, status, note }));
+        return tallied(/** @type {ProposeResult} */ (clean({ result: stays, fp, added, status, note })));
       }
       move(db, fp, 'candidate', { from: status, by: SYSTEM_DECIDER, note: `resurfaced:${r.rule}`, runId });
       refreshCard();
-      return /** @type {ProposeResult} */ (clean({ result: 'evidence-grew', fp, added, status: 'candidate', resurfaced: { from: status, rule: r.rule }, note }));
+      return tallied(/** @type {ProposeResult} */ (clean({ result: 'evidence-grew', fp, added, status: 'candidate', resurfaced: { from: status, rule: r.rule }, note })));
     }
     if (status === 'candidate') refreshCard();
-    return /** @type {ProposeResult} */ (clean({ result: added > 0 ? 'evidence-grew' : 'duplicate', fp, added, status, note }));
+    return tallied(/** @type {ProposeResult} */ (clean({ result: added > 0 ? 'evidence-grew' : 'duplicate', fp, added, status, note })));
   }));
 }
 

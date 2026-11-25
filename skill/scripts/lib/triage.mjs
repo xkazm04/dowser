@@ -215,6 +215,13 @@ export function applyDecisions(db, runId, { by, decisions, dryRun = false, today
   /** @type {Row[]} */
   const refused = [];
   const rest = parsed.decisions.some((d) => d.rest);
+  // the lookalike each answered row showed (read before any move: the sheet the person answered)
+  /** @type {Map<number, string>} */
+  const lookalikes = new Map();
+  for (const n of seen.keys()) {
+    const look = lookalike(db, String(/** @type {Row} */ (byN.get(n)).fp));
+    if (look?.fp) lookalikes.set(n, String(look.fp));
+  }
   /** @type {number} */
   let marked = 0;
   tx(db, () => {
@@ -229,6 +236,14 @@ export function applyDecisions(db, runId, { by, decisions, dryRun = false, today
         if (!(e instanceof MoveRefused)) throw e;
         refused.push({ n: m.n, fp: m.fp, to: m.to, current: e.current, message: e.message });
       }
+    }
+    // a person's call on a lookalike row is kept (S2): a reject or snooze says same work (duplicate-of the lookalike),
+    // a keep the person named says different work (distinct-from); `rest keep` judges nothing
+    const link = db.prepare('INSERT OR IGNORE INTO edges (from_fp, to_fp, kind, by, at, note) VALUES (?, ?, ?, ?, ?, ?)');
+    for (const [n, look] of lookalikes) {
+      const decided = applied.find((a) => a.n === n);
+      const kind = decided ? (decided.to === 'rejected' || decided.to === 'snoozed' ? 'duplicate-of' : undefined) : seen.has(n) && !moves.some((m) => m.n === n) ? 'distinct-from' : undefined;
+      if (kind) link.run(String(/** @type {Row} */ (byN.get(n)).fp), look, kind, by, at, `judged on the sheet of ${runId}`);
     }
     // every answer on the sheet is kept as a mark (a keep moves no status, so this is its only record): the moves that
     // applied, the keeps the person named, and the cards `rest keep` swept

@@ -114,7 +114,8 @@ export const RECORD_MAX = 50;
  *   (kept or accepted / predicted accepts) and explicit over the current window; agreement from skills before S1; coverage = predicted share
  * @typedef {{by_name?: string, verb: string, ref?: string, title?: string}} TrustReversal  a reversal's reason, resolved for reading (reflect.data only)
  * @typedef {{slice: string, from: number, to: number, reason: string, agreement?: number, n: number, item_id?: string, at: string, reversal?: TrustReversal}} TrustEvent
- * @typedef {{slices: TrustSlice[], events: TrustEvent[]}} Trust
+ * @typedef {{slices: TrustSlice[], events: TrustEvent[], known_work?: Record<string, Record<string, number>>}} Trust  known_work: per lens, the share of the
+ *   skill's output that was known work {emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}
  * @typedef {{id: string, lens: string, kind?: RuleKind, state: 'accepted' | 'declined' | 'retired', text: string, until?: string, match?: RuleMatch, decided_by: string, decided_at: string}} RuleDecision
  * @typedef {{ref: string, fp: string, rating: OutcomeRating, note?: string, issue_ref: string, decided_by: string, recorded_at: string}} Outcome
  * @typedef {{rules: RuleDecision[], outcomes: Outcome[], outcomes_more?: true}} ReflectOutput  outcomes: newest OUTCOMES_MAX, or with outcomes_since the oldest OUTCOMES_MAX at or after it (outcomes_more when more follow)

@@ -13,6 +13,7 @@
 // Every count carries its n; a rate exists only when its n is above zero (unmeasured is never 0). Read-only.
 import { DECIDED, isPlaceholder } from './predict.mjs';
 import { clean } from './store-core.mjs';
+import { knownWorkAll } from './rulebook.mjs';
 
 /** @typedef {import('./store-core.mjs').Db} Db */
 /** @typedef {Record<string, any>} Row */
@@ -22,7 +23,7 @@ const HUMAN = /^(forge|human):/;
 
 /**
  * @param {Db} db
- * @returns {{slices: Row[]}}
+ * @returns {{slices: Row[], known_work?: Record<string, Record<string, number>>}}
  */
 export function qualityReport(db) {
   const rows = /** @type {Row[]} */ (db.prepare(
@@ -73,5 +74,7 @@ export function qualityReport(db) {
       pending: s.pending || undefined,
     }).filter(([, v]) => v !== undefined));
   });
-  return { slices: out };
+  // the share of output that was known work, per lens over every run (S2); omitted when nothing was tallied
+  const known = knownWorkAll(db);
+  return Object.keys(known).length ? { slices: out, known_work: known } : { slices: out };
 }

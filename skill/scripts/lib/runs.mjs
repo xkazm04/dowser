@@ -2,7 +2,7 @@
 // The Dowser store's runs: runStart (which wakes due snoozes), checkLenses, runFinish, and the status summary
 // (truncationNote, statusSummary) and where a run stands (runProgress, openRuns). Imports store-core.mjs and
 // proposals.mjs.
-import { EXCLUDE_PREFIX, notHeldSql, ruleMatch } from './rulebook.mjs';
+import { EXCLUDE_PREFIX, knownWork, notHeldSql, ruleMatch } from './rulebook.mjs';
 import { DowserError, LENSES, LENS_STATES, RUN_MODES, isOneOf } from './model.mjs';
 import { clean, getRun, lastDoneRun, localDate, newRunId, now, sql, tx } from './store-core.mjs';
 import { checkedEvidenceOf, wakeSnoozed } from './proposals.mjs';
@@ -142,9 +142,15 @@ export function runFinish(db, { runId, lenses, status = 'done' }) {
   }
   // what the team's rules held back in this run, per lens: the first measure of obedience ("held back by your rules:
   // 3 (rule-ab12: telemetry)"); `about` is the rule's predicate tokens, or the direction exclude line
+  // (attached to the lenses the run reported or allocated: a count never invents a lens record)
   for (const h of heldOf(db, runId)) {
-    const r = /** @type {Row} */ (rec[h.lens] ??= { state: 'ran' });
-    r.held = h.held;
+    const r = /** @type {Row | undefined} */ (rec[h.lens]);
+    if (r) r.held = h.held;
+  }
+  // the share of the run's output that was known work (S2): {emitted, suppressed, near_held, judged_same, judged_distinct, unjudged}
+  for (const [lens, k] of Object.entries(knownWork(db, runId))) {
+    const r = /** @type {Row | undefined} */ (rec[lens]);
+    if (r) r.known_work = k;
   }
   return tx(db, () => {
     const r = db.prepare("UPDATE runs SET status = ?, finished_at = ?, lenses_json = ? WHERE id = ? AND status = 'running' RETURNING id")
