@@ -159,7 +159,8 @@ export { resurfaces } from './model.mjs';
  *  - an invalid candidate: `invalid:<why>`; nothing is written.
  *  - a line without `predicted_verdict` (the lens worker's verdict is mandatory, SKILL.md section 5 step 6) is
  *    still taken, with `warning: 'no-predicted-verdict'` on its result; a re-propose without one keeps the judge's
- *    verdict an earlier line of the same fp recorded (only a store-derived `:memory` prediction is recomputed).
+ *    verdict an earlier line of the same fp recorded (only a store-derived `:memory` prediction is recomputed); with
+ *    no judge verdict and no precedent the card carries no prediction (absent, never a store-made `defer`).
  *  - a `category` the lens may not set (product -> technical, predict.mjs categoryOf) is stored as the lens default
  *    and reported as `clamped: {category: {asked, stored}}` on the result.
  * Card text is refreshed only while the item is a `candidate` (a verified/pushed card is what a person saw).
@@ -216,7 +217,7 @@ export function propose(db, runId, input, { kinds, versions }) {
   };
   const SCORED = ['impact', 'impact_why', 'risk', 'category', 'score', 'score_parts_json', 'predicted_verdict', 'predicted_why', 'predicted_by'];
   /** @type {(import('node:sqlite').SQLInputValue)[]} */
-  const scored = SCORED.map((k) => /** @type {any} */ (card)[k]);
+  const scored = SCORED.map((k) => sql(/** @type {any} */ (card)[k]));
 
   return flag(tx(db, () => {
     const at = now();

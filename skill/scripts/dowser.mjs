@@ -318,7 +318,7 @@ export const COMMANDS = {
 
   trust: {
     flags: { slice: { arg: '<key>' } },
-    help: 'per-slice trust -> {slices: [{slice, level, ceiling, start, n, agreement?, changed_at?, reason?}], events: [...]} ' +
+    help: 'per-slice trust -> {slices: [{slice, level, ceiling, start, n, agreement?, coverage?, changed_at?, reason?}], events: [...]} ' +
       '(append-only events); every slice with history or with a card, a new one at its start level',
     run(a, ctx) { return { out: trustLib.trustReport(ctx.open(), { slice: opt(a, 'slice') }) }; },
   },
@@ -459,7 +459,8 @@ export const COMMANDS = {
   },
   quality: {
     help: 'the proposal-quality ledger per lens, lens version and model: decided {n, accepted}, accept_rate, by_band ' +
-      '(ranked vs reserve), prediction {n, agreed, rate}, outcomes, delivery, pending; a rate only when its n > 0 -> {slices}',
+      '(ranked vs reserve), prediction {n, agreed, rate?, coverage} (real predictions only; coverage = predicted / decided), ' +
+      'outcomes, delivery, pending; a rate only when its n > 0 -> {slices}',
     run: (_a, ctx) => ({ out: qualityLib.qualityReport(ctx.open()) }),
   },
   link: {

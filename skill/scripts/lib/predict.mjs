@@ -23,8 +23,21 @@ export function topicTokens(topic) {
 
 /** Statuses that are a person's decision, and the verdict each one is. */
 export const DECIDED = Object.freeze({ accepted: 'accept', rejected: 'reject', snoozed: 'defer' });
-/** What `predicted_why` says when memory holds no decision on similar work. */
+/** What `predicted_why` said when memory held no decision on similar work (stores before C1 wrote it as a `defer`). */
 export const NO_PRECEDENT = 'no recorded decision on similar work';
+/**
+ * A stored prediction that is no prediction: the store's old placeholder (`predicted_by ...:memory` with
+ * NO_PRECEDENT as its why, a `defer` nobody judged). Trust and quality read such a row as unpredicted (absent), so a
+ * line sent without a verdict never counts for or against a slice. `alias` is the proposals table's alias in the SQL.
+ * @param {string} [alias]
+ */
+export const placeholderSql = (alias = 'p') => `(${alias}.predicted_by LIKE '%:memory' AND ${alias}.predicted_why LIKE '${NO_PRECEDENT}%')`;
+/**
+ * The same test on a row read into JS.
+ * @param {{predicted_by?: unknown, predicted_why?: unknown}} r
+ */
+export const isPlaceholder = (r) => typeof r.predicted_by === 'string' && r.predicted_by.endsWith(':memory')
+  && typeof r.predicted_why === 'string' && r.predicted_why.startsWith(NO_PRECEDENT);
 const WHY_MAX = 300;
 
 /** @param {string} s @param {number} n */
@@ -131,8 +144,9 @@ const FP_IN_TEXT = /\b[0-9a-f]{16}\b/;
 
 /**
  * The predicted verdict a card is stored with (shadow mode: recorded before any person sees it). The judge's
- * `predicted_verdict` is kept; without one the precedent's decision is the prediction, and with no precedent the
- * card is `defer` (a person decides). The judge's `predicted_why` gets the store's precedent appended only when it
+ * `predicted_verdict` is kept; without one the precedent's decision is the prediction, and with neither there is no
+ * prediction at all (`{}`: the absent-value rule; a store-made `defer` would count against the slice when the person
+ * accepts, which is how the Dowser store read 46 % agreement on a judge that was 13 of 13 right). The judge's `predicted_why` gets the store's precedent appended only when it
  * names no precedent at all (neither the found one's title or fp nor any other fp): the judge's choice of precedent
  * stands. An appended precedent whose decision contradicts the predicted verdict (a snoozed item on a predicted
  * `accept`) is labelled `counter-precedent`, never `closest precedent`, so the line does not read as support.
@@ -141,7 +155,7 @@ const FP_IN_TEXT = /\b[0-9a-f]{16}\b/;
  * @param {Candidate} c
  * @param {Row | undefined} precedent
  * @param {string | undefined} model
- * @returns {{predicted_verdict: string, predicted_why: string, predicted_by: string}}
+ * @returns {{predicted_verdict?: string, predicted_why?: string, predicted_by?: string}}
  */
 export function predictionOf(c, precedent, model) {
   const line = precedent ? precedentLine(precedent) : undefined;
@@ -154,6 +168,6 @@ export function predictionOf(c, precedent, model) {
     const why = own === undefined ? shown ?? NO_PRECEDENT : shown && !names ? `${own} [${shown}]` : own;
     return { predicted_verdict: c.predicted_verdict, predicted_why: clip(why, WHY_MAX), predicted_by: by(model ?? 'unknown-model') };
   }
-  const verdict = precedent ? /** @type {Record<string, string>} */ (DECIDED)[String(precedent.status)] : 'defer';
-  return { predicted_verdict: verdict, predicted_why: clip(line ?? `${NO_PRECEDENT}; a person decides`, WHY_MAX), predicted_by: by('memory') };
+  if (!precedent || line === undefined) return {};
+  return { predicted_verdict: /** @type {Record<string, string>} */ (DECIDED)[String(precedent.status)], predicted_why: clip(line, WHY_MAX), predicted_by: by('memory') };
 }

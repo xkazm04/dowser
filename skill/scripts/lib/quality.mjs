@@ -4,12 +4,15 @@
 //  - decided: the cards a PERSON accepted, rejected or snoozed (merges are housekeeping, not a judgement);
 //    accept_rate = accepted / decided;
 //  - by_band: the same for the ranked and the reserve band (is the cut in the right place?);
-//  - prediction: of the decided cards that carried a predicted verdict, how many the person agreed with;
+//  - prediction: of the decided cards that carried a real predicted verdict (a judge's or a precedent's; the store's old
+//    `:memory` placeholder is no prediction, predict.mjs isPlaceholder), how many the person agreed with, and
+//    `coverage` = predicted / decided;
 //  - outcomes: the latest rating of each accepted card that has one (right / partly / wrong);
 //  - delivery: the newest code re-check of each accepted card (resolved / partly / present);
 //  - pending: pushed cards nobody has decided yet.
 // Every count carries its n; a rate exists only when its n is above zero (unmeasured is never 0). Read-only.
-import { DECIDED } from './predict.mjs';
+import { DECIDED, isPlaceholder } from './predict.mjs';
+import { clean } from './store-core.mjs';
 
 /** @typedef {import('./store-core.mjs').Db} Db */
 /** @typedef {Record<string, any>} Row */
@@ -23,7 +26,7 @@ const HUMAN = /^(forge|human):/;
  */
 export function qualityReport(db) {
   const rows = /** @type {Row[]} */ (db.prepare(
-    `SELECT p.fp, p.lens, p.status, p.band, p.predicted_verdict, p.decided_by, p.provenance_json,
+    `SELECT p.fp, p.lens, p.status, p.band, p.predicted_verdict, p.predicted_by, p.predicted_why, p.decided_by, p.provenance_json,
        (SELECT o.rating FROM outcomes o WHERE o.fp = p.fp ORDER BY o.recorded_at DESC, o.id DESC LIMIT 1) AS rating,
        (SELECT d.state FROM deliveries d WHERE d.fp = p.fp ORDER BY d.id DESC LIMIT 1) AS delivery
      FROM proposals p WHERE p.status IN ('accepted', 'rejected', 'snoozed', 'pushed') ORDER BY p.lens, p.fp`,
@@ -48,7 +51,7 @@ export function qualityReport(db) {
       b.n++;
       b.accepted += accepted;
     }
-    if (typeof r.predicted_verdict === 'string') {
+    if (typeof r.predicted_verdict === 'string' && !isPlaceholder(r)) {
       s.prediction.n++;
       if (/** @type {Record<string, string>} */ (DECIDED)[String(r.status)] === r.predicted_verdict) s.prediction.agreed++;
     }
@@ -63,7 +66,8 @@ export function qualityReport(db) {
     return Object.fromEntries(Object.entries({
       lens: s.lens, lens_version: s.lens_version, model: s.model, decided: s.decided, accept_rate: rate(s.decided.accepted, s.decided.n),
       by_band: Object.keys(by).length ? by : undefined,
-      prediction: s.prediction.n ? { ...s.prediction, rate: rate(s.prediction.agreed, s.prediction.n) } : undefined,
+      // coverage is measured whenever a person decided something (0 when none of it was predicted); the rate needs n
+      prediction: s.decided.n ? clean({ ...s.prediction, rate: rate(s.prediction.agreed, s.prediction.n), coverage: rate(s.prediction.n, s.decided.n) }) : undefined,
       outcomes: rated ? s.outcomes : undefined,
       delivery: s.delivery.checked ? s.delivery : undefined,
       pending: s.pending || undefined,

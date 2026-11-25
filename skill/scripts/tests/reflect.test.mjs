@@ -94,8 +94,10 @@ test('setup: three same-reason rejections offer a rule; `reflect export` is read
   const lines = [
     ...['onboarding tour', 'onboarding checklist', 'skip onboarding'].map((topic, i) => candidate({
       lens: 'opportunity', kind: 'missing-capability', topic, anchors: [`src/onb-${i}.js`], title: `Onboarding idea ${i}`, evidence: [CODE],
+      predicted_verdict: 'reject', predicted_why: 'onboarding is not where the product is going',
     })),
-    candidate({ lens: 'security-cra', kind: 'secret-exposure', topic: 'plaintext password', title: 'Password compared in plaintext', evidence: [CODE] }),
+    candidate({ lens: 'security-cra', kind: 'secret-exposure', topic: 'plaintext password', title: 'Password compared in plaintext', evidence: [CODE],
+      predicted_verdict: 'accept', predicted_why: 'a direct quote of a plaintext compare' }),
   ];
   writeFileSync(join(work, 'c.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
   const p = cli('propose', '--run', runId, '--file', join(work, 'c.jsonl'));

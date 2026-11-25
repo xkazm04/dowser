@@ -204,8 +204,7 @@ test('local Forge, real core: push, triage over HTTP, pull, rescan, rules and ou
   // as computed - (7, high, S=2, blast low=2) = 7 * 10 * 0.95 / 1.111 * 0.95 = 56.9 - and the inbox never recomputes
   assert.deepEqual([cardA.score, cardA.score_parts.formula, cardA.impact, cardA.effort.score, cardA.risk, cardA.category, cardA.band, cardA.mvp],
     [56.9, 'scan-score/1', 7, 2, 2, 'product', 'ranked', true]);
-  assert.deepEqual([cardA.predicted_verdict, cardA.predicted_by], ['defer', 'dowser-opportunity@1.0.0:memory'], 'no judge verdict, no precedent: the store says defer');
-  assert.equal(cardA.predicted_why, 'no recorded decision on similar work; a person decides');
+  assert.deepEqual(['predicted_verdict', 'predicted_why', 'predicted_by'].filter((k) => k in cardA), [], 'no judge verdict, no precedent: no prediction (absent, never a store-made defer)');
   assert.equal(inbox.groups[0].items[0].ref, ref[fpA], 'the opportunity MVP is pinned at the top of its push group');
   const unscored = inbox.groups[0].items.filter((/** @type {any} */ c) => c.score === undefined);
   assert.equal(unscored.length, 4, 'cards without an impact are unscored: no score key, never 0');

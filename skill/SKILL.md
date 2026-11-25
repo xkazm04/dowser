@@ -280,8 +280,10 @@ For each lens, print one progress line (`<lens>: gathering (tickets 42, code)`),
    `counter-precedent` when it contradicts it; a precedent you named is kept as written. `defer`
    means you cannot tell, not "no history yet". A line without a verdict still lands, but
    `propose` flags it (`warning: no-predicted-verdict`, `unpredicted` in the summary) and the
-   store falls back to the precedent's decision, else `defer`, which no slice's trust can act
-   on: re-propose such a line with your verdict. Never write `score`, `band`, `mvp` or
+   store falls back to the precedent's decision. With no precedent either, the card carries no
+   prediction at all: trust and `quality` leave it out of the agreement and count it only in
+   `coverage` (the share of decided cards that carried a real prediction). Re-propose such a
+   line with your verdict. Never write `score`, `band`, `mvp` or
    `delivery_risk.bus_factor`: the store computes them.
 7. **Budget: write every card, the store ranks.** Write every candidate the pack says to write.
    Do not cut to 4: `verify` allocates the slots in code (section 6) and files the rest in

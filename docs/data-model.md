@@ -131,7 +131,9 @@ absent when none); `run start` neither closes nor refuses them (only the 24 h ru
   card (`lib/predict.mjs`): the judge's verdict, which every propose line must carry and the store never replaces.
   Only a line without one (flagged `warning: no-predicted-verdict`, counted as `unpredicted`) falls back to the
   closest decided precedent's (same lens, a shared anchor or two topic tokens; accepted -> accept, rejected ->
-  reject, snoozed -> defer), else `defer`. `predicted_why` names
+  reject, snoozed -> defer); with no precedent either the card has no prediction (absent; an older store's
+  `:memory` `defer` with "no recorded decision on similar work" is read as absent by trust and `quality`, which
+  report `coverage` beside the agreement). `predicted_why` names
   that precedent with its reason and note. The judge's own `predicted_why` gets it appended only when the text names
   no precedent (no 16-hex fp, not the found one's title), labelled `closest precedent` when its decision matches the
   verdict and `counter-precedent` when it contradicts it; `predicted_by` is `dowser-<lens>@<lens_version>:<model>` (`:memory` when

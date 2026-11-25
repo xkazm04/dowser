@@ -16,13 +16,14 @@
 //    pushed marked `pretriaged_by: machine:dowser`. Nothing else changes: acceptance in Jira stays a person's
 //    click (model.mjs DECIDER_GUARDS is untouched), and the inbox keeps every machine pre-triage open to reject.
 // A person's decision is a transition to accepted / rejected / snoozed by a `human:` or `forge:` decider; it agrees
-// when DECIDED[status] equals the card's predicted_verdict. Cards without a prediction (dowser-proposal/1) do not
-// count. A `delegate:` verdict (a delegate deciding in Jira under a person's delegation) is not a person's decision:
-// it neither earns agreement nor reverses a pre-triage, so the ladder stays human-earned; the memory (precedents,
+// when DECIDED[status] equals the card's predicted_verdict. Cards without a prediction (dowser-proposal/1, a line sent
+// without a verdict and with no precedent, or the store's old `:memory` placeholder - predict.mjs placeholderSql) do
+// not count; `coverage` says what share of the slice's decided items carried a real prediction. A `delegate:`
+// verdict (a delegate deciding in Jira under a person's delegation) is not a person's decision: it neither earns agreement nor reverses a pre-triage, so the ladder stays human-earned; the memory (precedents,
 // rules) still learns from it. Every level change appends one trust_events row (append-only, triggers refuse UPDATE and DELETE).
 // sync_state `trust_through` is the last transition id replayed, so a replay adds nothing.
 import { MACHINE_DECIDER, sliceKey } from './model.mjs';
-import { DECIDED } from './predict.mjs';
+import { DECIDED, placeholderSql } from './predict.mjs';
 import { clean, now, tx } from './store-core.mjs';
 
 /** @import { Db, Row } from './store-core.mjs' */
@@ -41,24 +42,45 @@ export function startOf(slice) {
 export const WINDOW = 20;
 export const AGREEMENT_MIN = 0.9;
 
+/** SQL: the card carries a real prediction (a judge's, or a decided precedent's), not none and not the placeholder. */
+const PREDICTED = `p.predicted_verdict IS NOT NULL AND NOT ${placeholderSql('p')}`;
+
 /**
- * Every person's decision on a predicted card, oldest first, with its slice and whether it agreed.
+ * Every person's decision, oldest first, with its slice and whether it agreed. Only decisions on predicted cards,
+ * unless `all` (then `predicted` tells them apart: coverage).
  * @param {Db} db
- * @returns {{id: number, fp: string, slice: string, agree: boolean, reversal: boolean, by: string, to: string}[]}
+ * @param {{all?: boolean}} [o]
+ * @returns {{id: number, fp: string, slice: string, agree: boolean, reversal: boolean, by: string, to: string, predicted: boolean}[]}
  */
-function decisions(db) {
+function decisions(db, { all = false } = {}) {
   return /** @type {Row[]} */ (db.prepare(
-    `SELECT t.id, t.fp, t.to_status, t.by, p.lens, p.category, p.effort_json, p.predicted_verdict, p.pretriaged_by
+    `SELECT t.id, t.fp, t.to_status, t.by, p.lens, p.category, p.effort_json, p.predicted_verdict, p.pretriaged_by,
+       CASE WHEN ${PREDICTED} THEN 1 ELSE 0 END AS predicted
      FROM transitions t JOIN proposals p ON p.fp = t.fp
      WHERE t.to_status IN ('accepted', 'rejected', 'snoozed') AND (t.by LIKE 'human:%' OR t.by LIKE 'forge:%') -- never delegate:%
-       AND p.predicted_verdict IS NOT NULL ORDER BY t.id`,
+       ${all ? '' : `AND ${PREDICTED}`} ORDER BY t.id`,
   ).all()).map((r) => ({
-    id: Number(r.id), fp: String(r.fp), by: String(r.by), to: String(r.to_status),
+    id: Number(r.id), fp: String(r.fp), by: String(r.by), to: String(r.to_status), predicted: Number(r.predicted) === 1,
     slice: sliceKey({ category: r.category ?? undefined, lens: String(r.lens), effort: JSON.parse(String(r.effort_json)) }),
-    agree: /** @type {Record<string, string>} */ (DECIDED)[String(r.to_status)] === r.predicted_verdict,
+    agree: Number(r.predicted) === 1 && /** @type {Record<string, string>} */ (DECIDED)[String(r.to_status)] === r.predicted_verdict,
     // the machine's pre-triage says accept; any other human verdict on the card reverses it
     reversal: r.pretriaged_by === MACHINE_DECIDER && r.to_status !== 'accepted',
   }));
+}
+
+/**
+ * The share of the items decided in the window (after `after`, each counted once by its latest decision) whose card
+ * carried a real prediction; undefined when nothing was decided (unmeasured, never 0).
+ * @param {{id: number, fp: string, predicted: boolean}[]} list
+ * @param {number} after
+ * @returns {number | undefined}
+ */
+function coverageOf(list, after) {
+  /** @type {Map<string, boolean>} */
+  const latest = new Map();
+  for (const d of list) if (d.id > after) latest.set(d.fp, d.predicted);
+  if (!latest.size) return undefined;
+  return Math.round(([...latest.values()].filter(Boolean).length / latest.size) * 1000) / 1000;
 }
 
 /**
@@ -157,8 +179,9 @@ function cardSlices(db) {
 
 /**
  * `trust [--slice <key>]`: syncs, then reports every slice with history or with a card (a card-only slice at its
- * start level, as `pretriage` sees it) - `{slice, level, ceiling, start, n, agreement?, changed_at?, reason?}` (n
- * and agreement over the slice's current window) - and every trust event, oldest first. `slice` limits both to one
+ * start level, as `pretriage` sees it) - `{slice, level, ceiling, start, n, agreement?, coverage?, changed_at?, reason?}`
+ * (n and agreement over the slice's current window; coverage: the share of the window's decided items that carried a
+ * real prediction, omitted when none was decided) - and every trust event, oldest first. `slice` limits both to one
  * slice, reported at its start level even with no history. `sync: false`
  * reads without replaying (reflect export stays read-only; ingest-verdicts and move have synced already).
  * `events` keeps the newest `maxEvents` when given. `cards: false` lists only slices with history (reflect export:
@@ -170,6 +193,7 @@ function cardSlices(db) {
 export function trustReport(db, { slice, sync = true, maxEvents, cards = true } = {}) {
   if (sync) syncTrust(db);
   const all = decisions(db);
+  const every = decisions(db, { all: true });
   const states = /** @type {Row[]} */ (db.prepare('SELECT * FROM trust_state ORDER BY slice').all());
   const keys = slice !== undefined ? [slice] : [...new Set([...states.map((s) => String(s.slice)), ...(cards ? cardSlices(db) : [])])].sort();
   const slices = keys.map((k) => {
@@ -177,6 +201,7 @@ export function trustReport(db, { slice, sync = true, maxEvents, cards = true } 
     const s = windowStats(all.filter((d) => d.slice === k), Number(st?.window_after ?? 0), Number.MAX_SAFE_INTEGER);
     return /** @type {Row} */ (clean({
       slice: k, level: st ? Number(st.level) : startOf(k), ceiling: CEILING, start: startOf(k), n: s.n, agreement: s.agreement,
+      coverage: coverageOf(every.filter((d) => d.slice === k), Number(st?.window_after ?? 0)),
       changed_at: st?.changed_at, reason: st?.reason,
     }));
   });

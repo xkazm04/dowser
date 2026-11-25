@@ -37,7 +37,7 @@ test('quality per lens version: accept rate, ranked vs reserve, prediction agree
     assert.deepEqual(s.decided, { n: 3, accepted: 1 });
     assert.equal(s.accept_rate, 0.333);
     assert.deepEqual(s.by_band, { ranked: { n: 2, accepted: 1, accept_rate: 0.5 }, reserve: { n: 1, accepted: 0, accept_rate: 0 } });
-    assert.deepEqual(s.prediction, { n: 3, agreed: 2, rate: 0.667 });
+    assert.deepEqual(s.prediction, { n: 3, agreed: 2, rate: 0.667, coverage: 1 });
     assert.deepEqual(s.outcomes, { right: 1, partly: 0, wrong: 0 });
     assert.deepEqual(s.delivery, { checked: 1, resolved: 1, partly: 0, present: 0 });
     assert.equal(s.pending, 1, 'pushed, nobody has decided yet');

@@ -76,7 +76,7 @@ test('predict: the closest decided precedent is quoted with its reason and note;
     assert.match(judged.predicted_why, /^reset is new work \[counter-precedent "Plaintext compare"/, 'a rejected precedent on a predicted accept is labelled the counter-precedent');
     assert.equal(judged.predicted_by, 'dowser-security-cra@1.0.0:m', 'the run model is the predictor');
     const alone = /** @type {any} */ (getProposal(s.db, String(s.prop({ lens: 'doc-drift', kind: 'stale', topic: 'readme port', anchors: ['README.md'] }).fp)));
-    assert.deepEqual([alone.predicted_verdict, alone.predicted_why], ['defer', 'no recorded decision on similar work; a person decides']);
+    assert.deepEqual(['predicted_verdict', 'predicted_why', 'predicted_by'].filter((k) => k in alone), [], 'no verdict and no precedent: no prediction');
   } finally { s.done(); }
 });
 
@@ -135,7 +135,7 @@ test('trust: 20 agreeing human verdicts earn L1 (never above the ceiling); 19 do
     const SLICE = 'product|opportunity|-|S';
     decide(s, 19, 'reject', 'rejected', 'a');
     assert.deepEqual(syncTrust(s.db), [], '19 decisions: not enough');
-    assert.deepEqual(trustReport(s.db, { slice: SLICE }).slices, [{ slice: SLICE, level: 0, ceiling: 1, start: 0, n: 19, agreement: 1 }]);
+    assert.deepEqual(trustReport(s.db, { slice: SLICE }).slices, [{ slice: SLICE, level: 0, ceiling: 1, start: 0, n: 19, agreement: 1, coverage: 1 }]);
     decide(s, 1, 'reject', 'rejected', 'b');
     const ev = syncTrust(s.db);
     assert.deepEqual(ev.map((e) => [e.slice, e.from, e.to, e.n, e.agreement]), [[SLICE, 0, 1, 20, 1]]);

@@ -187,9 +187,13 @@ one's title), the store appends the one it found: as `closest precedent` when it
 matches the verdict, as `counter-precedent` when it contradicts it. A precedent the judge named
 is kept as written. No
 precedent is no reason for `defer`: on a fresh store the judge still judges. A line without a
-verdict is flagged (`warning: no-predicted-verdict`) and falls back to the precedent's decision,
-else `defer`; re-propose it with the judge's verdict. Nothing acts on it at level 0: it is
-measured.
+verdict is flagged (`warning: no-predicted-verdict`) and falls back to the precedent's decision.
+With no precedent either, the card is stored with no prediction (absent, never a store-made
+`defer`); re-propose it with the judge's verdict. An unpredicted card counts neither for nor
+against a slice. Stores written before this rule hold such cards as `defer` by `...:memory` with
+"no recorded decision on similar work"; trust and `quality` read those as unpredicted too. Both
+report `coverage` beside the agreement: the share of decided cards that carried a real prediction.
+Nothing acts on a prediction at level 0: it is measured.
 
 Trust is kept per **slice** `<category>|<lens>|-|<size>` (`lib/trust.mjs`), from the person's
 decisions only (`human:` and `forge:` moves to accepted, rejected or snoozed; a `delegate:`
