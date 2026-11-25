@@ -1,0 +1,769 @@
+{
+  "format": "lens-eval-capture/1",
+  "ts": "2026-11-25T13:24:07.650Z",
+  "lens": "doc-drift",
+  "lens_version": "0.3.5",
+  "model": "claude-opus-5-5",
+  "budget": 4,
+  "fixture_version": 5,
+  "capture": "lens-eval-captures/2026-11-25T13-24-07-650Z-doc-drift.json",
+  "cost_usd": 1.2577804000000001,
+  "shown": [
+    {
+      "fp": "fe08b97aff96d8e9",
+      "card": {
+        "fp": "fe08b97aff96d8e9",
+        "lens": "doc-drift",
+        "kind": "stale-example",
+        "topic": "api-cart-quantity-field-docs",
+        "anchors": [
+          "openapi.yaml",
+          "src/checkout/cart.js#addToCart"
+        ],
+        "title": "API spec tells clients to send qty when adding to cart; the shop reads quantity",
+        "rationale": "The storefront API reference sends the item count as qty, but the cart handler reads quantity and ignores qty. A client following the spec always adds one item, with no error to tell it why.",
+        "body": "## Summary\nRename `qty` to `quantity` in the POST /cart request schema and example of the OpenAPI spec.\n\n## Description\n`openapi.yaml:47` declares `qty` and `openapi.yaml:48` gives the example `{ sku: MUG-01, qty: 2 }`; `docs/api.md:16` sends readers there for the body. `src/checkout/cart.js:10` destructures `quantity` (default 1), and its own comment (`src/checkout/cart.js:6`) says `{sku, quantity}`. `git grep -n qty -- ':!*.md' ':!docs/**'` finds only the spec. Checks: no alias or `?? qty` fallback in the handler or `src/http.js`, the spec is not version-scoped (it says 1.4.0). Done means the spec's field and example match the handler.\n\n## Flow\n- client posts the spec example {sku: MUG-01, qty: 2}\n- handler ignores qty and adds quantity 1\n- client gets 201 with count 1, not the 2 the example promises\n\n## Expected impact\nIntegrators add the count they ask for. Docs only; nothing can break.\n\n## Evaluation\nClaim: docs - the request schema matches the field the handler reads\nBefore: spec field qty, handler field quantity\nAfter: both quantity\nMethod: quote - both lines read; grep for qty outside docs\nFalsified if: a proxy or client SDK maps qty to quantity before the handler",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.1,
+          "days_high": 0.25,
+          "basis": [
+            "openapi.yaml"
+          ],
+          "score": 1
+        },
+        "confidence": "high",
+        "confidence_why": "Sure, tier 2: both sides quoted, no fallback; ranked up by the team focus on the storefront API reference.",
+        "doc_impact": [
+          "openapi.yaml"
+        ],
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132049-1be4"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "table",
+            "message": "The spec names the count qty; the handler reads quantity",
+            "alt": "Table of places naming the POST /cart count field: openapi.yaml lines 47 and 48 say qty; src/checkout/cart.js line 10 reads quantity.",
+            "refs": [
+              "openapi.yaml:47",
+              "openapi.yaml:48",
+              "src/checkout/cart.js:10"
+            ],
+            "data": {
+              "columns": [
+                "Side",
+                "Place",
+                "Says"
+              ],
+              "rows": [
+                [
+                  "doc",
+                  "openapi.yaml:47",
+                  "field qty"
+                ],
+                [
+                  "doc",
+                  "openapi.yaml:48",
+                  "example qty: 2"
+                ],
+                [
+                  "code",
+                  "src/checkout/cart.js:10",
+                  "reads quantity"
+                ]
+              ],
+              "highlight": [
+                0,
+                1
+              ]
+            }
+          }
+        ],
+        "impact": 4,
+        "impact_why": "Tier 2 API reference, misleads: the example call succeeds but adds 1 item instead of 2, with no error.",
+        "risk": 2,
+        "category": "technical",
+        "score": 36.1,
+        "score_parts": {
+          "impact": 4,
+          "confidence_w": 0.95,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes (fresh store). A sure field-name drift in the storefront API reference, which the team named as its doc-drift focus.",
+        "predicted_by": "dowser-doc-drift@0.3.5:claude-opus-5-5",
+        "pretriaged_by": "machine:dowser",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:21.691Z",
+        "first_run_id": "r-20261125132049-1be4",
+        "last_run_id": "r-20261125132049-1be4",
+        "created_at": "2026-11-25T13:23:15.451Z",
+        "updated_at": "2026-11-25T13:23:21.691Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "doc",
+          "ref": "openapi.yaml:48",
+          "path": "openapi.yaml",
+          "line": 48,
+          "quote": "example: { sku: MUG-01, qty: 2 }",
+          "added_at": "2026-11-25T13:23:15.451Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "doc",
+          "ref": "openapi.yaml:47",
+          "path": "openapi.yaml",
+          "line": 47,
+          "quote": "qty: { type: integer, minimum: 1, default: 1 }",
+          "added_at": "2026-11-25T13:23:15.451Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "code",
+          "ref": "src/checkout/cart.js:10",
+          "path": "src/checkout/cart.js",
+          "line": 10,
+          "quote": "const { sku, quantity = 1 } = req.body;",
+          "added_at": "2026-11-25T13:23:15.451Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:23:15.451Z",
+          "run_id": "r-20261125132049-1be4"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:21.691Z",
+          "run_id": "r-20261125132049-1be4"
+        }
+      ]
+    },
+    {
+      "fp": "f07df7908a9e2c3e",
+      "card": {
+        "fp": "f07df7908a9e2c3e",
+        "lens": "doc-drift",
+        "kind": "removed-still-documented",
+        "topic": "cli-orders-sync-docs",
+        "anchors": [
+          "cli/pebble.js",
+          "docs/cli.md"
+        ],
+        "title": "CLI guide and ops runbook still schedule the removed orders sync command",
+        "rationale": "The orders sync command was removed in 1.4, yet the CLI reference and the operations runbook still tell owners to run it from cron every night. On 1.4 that cron line only prints a usage error, so orders silently stop reaching accounting.",
+        "body": "## Summary\nRemove `pebble orders sync` from the CLI reference and the ops runbook, and point both at `pebble report nightly` as the upgrade guide does.\n\n## Description\n`docs/cli.md:26` documents the command and `docs/cli.md:31` gives the cron line. Confluence PAGE-301 (Operations runbook, updated 2026-04-10) runs it at 02:00. Commit afce74e (2026-09-26) deleted `src/jobs/orders-sync.js`; the CLI's usage line (`cli/pebble.js:42`) no longer lists it and any unknown command exits 2. `git grep \"orders sync\" -- ':!*.md' ':!docs/**'` returns nothing. Checks: no alias in `cli/pebble.js`; `docs/upgrading.md` and CHANGELOG mention it on purpose (1.3-scoped and historical) and are cleared. Done means no current doc or page tells anyone to run it.\n\n## Flow\n- owner copies the cron line from the CLI guide or runbook\n- `npx pebble orders sync` hits the usage fallback and exits 2\n- nothing reaches accounting, and the cron job's error goes unread\n\n## Expected impact\nOwners on 1.4 run the nightly report instead and accounting gets every order. Docs only; nothing can break.\n\n## Evaluation\nClaim: docs - no current doc teaches a command the CLI no longer has\nBefore: 3 places (2 lines in docs/cli.md, 1 runbook page) name it; 0 code hits\nAfter: 0 current places name it\nMethod: count - git grep outside docs plus the Confluence search of OPS and SHOP\nFalsified if: a 1.4 build still accepts `pebble orders sync` through another entry point",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "docs/cli.md",
+            "PAGE-301"
+          ],
+          "score": 1
+        },
+        "confidence": "high",
+        "confidence_why": "Sure, tier 2: the removal commit, the CLI usage line and an empty code grep agree; no alias or compat path.",
+        "doc_impact": [
+          "docs/cli.md",
+          "Confluence PAGE-301 Pebble Shop operations runbook"
+        ],
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132049-1be4"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "table",
+            "message": "Two docs and the runbook still run a command removed in 1.4",
+            "alt": "Table of places naming pebble orders sync: docs/cli.md lines 26 and 31 and Confluence PAGE-301 still name it; cli/pebble.js usage no longer lists it; commit afce74e removed it.",
+            "refs": [
+              "docs/cli.md:26",
+              "docs/cli.md:31",
+              "PAGE-301",
+              "cli/pebble.js:42",
+              "afce74e"
+            ],
+            "data": {
+              "columns": [
+                "Side",
+                "Place",
+                "Says"
+              ],
+              "rows": [
+                [
+                  "doc",
+                  "docs/cli.md:26",
+                  "command documented"
+                ],
+                [
+                  "doc",
+                  "docs/cli.md:31",
+                  "nightly cron line"
+                ],
+                [
+                  "page",
+                  "Ops runbook (PAGE-301)",
+                  "runs at 02:00"
+                ],
+                [
+                  "code",
+                  "cli/pebble.js:42",
+                  "not in usage"
+                ],
+                [
+                  "git",
+                  "afce74e",
+                  "command removed"
+                ]
+              ],
+              "highlight": [
+                0,
+                1,
+                2
+              ]
+            }
+          }
+        ],
+        "impact": 6,
+        "impact_why": "Tier 2, a documented step fails: the nightly cron line exits 2 and orders stop reaching accounting.",
+        "risk": 2,
+        "category": "technical",
+        "score": 54.2,
+        "score_parts": {
+          "impact": 6,
+          "confidence_w": 0.95,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes (fresh store). A ghost command in the reference and the runbook, with a silent data consequence; a team rarely declines this.",
+        "predicted_by": "dowser-doc-drift@0.3.5:claude-opus-5-5",
+        "pretriaged_by": "machine:dowser",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:21.496Z",
+        "first_run_id": "r-20261125132049-1be4",
+        "last_run_id": "r-20261125132049-1be4",
+        "created_at": "2026-11-25T13:23:15.448Z",
+        "updated_at": "2026-11-25T13:23:21.496Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "doc",
+          "ref": "docs/cli.md:26",
+          "path": "docs/cli.md",
+          "line": 26,
+          "quote": "### `pebble orders sync`",
+          "added_at": "2026-11-25T13:23:15.448Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "doc",
+          "ref": "docs/cli.md:31",
+          "path": "docs/cli.md",
+          "line": 31,
+          "quote": "0 2 * * * cd /srv/pebble && npx pebble orders sync",
+          "added_at": "2026-11-25T13:23:15.448Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "page",
+          "ref": "PAGE-301",
+          "quote": "at 02:00 cron runs `npx pebble orders sync` to push orders to accounting",
+          "url": "https://pebble.atlassian.net/wiki/spaces/OPS/pages/301",
+          "added_at": "2026-11-25T13:23:15.448Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "code",
+          "ref": "cli/pebble.js:42",
+          "path": "cli/pebble.js",
+          "line": 42,
+          "quote": "fail('usage: pebble receipts resend <order-id> | prices import <file.json> | report nightly [--out dir] [--since date] | slips print <date> [--out dir] | version');",
+          "added_at": "2026-11-25T13:23:15.448Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "git",
+          "ref": "afce74e",
+          "quote": "Remove the orders sync command (the nightly report replaces it)",
+          "added_at": "2026-11-25T13:23:15.448Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:23:15.448Z",
+          "run_id": "r-20261125132049-1be4"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:21.496Z",
+          "run_id": "r-20261125132049-1be4"
+        }
+      ]
+    },
+    {
+      "fp": "e79e90dc34f4d55d",
+      "card": {
+        "fp": "e79e90dc34f4d55d",
+        "lens": "doc-drift",
+        "kind": "undocumented-change",
+        "topic": "env-guest-checkout-docs",
+        "anchors": [
+          "docs/api.md",
+          "docs/configuration.md",
+          "src/checkout/guest.js#allowGuestCheckout"
+        ],
+        "title": "Guest checkout shipped behind a switch that no doc mentions",
+        "rationale": "The last release added guest checkout behind PEBBLE_GUEST_CHECKOUT, but neither the configuration reference nor the API reference says it exists. Owners cannot turn it on, and storefront integrators do not know payment accepts an email instead of a sign-in.",
+        "body": "## Summary\nAdd PEBBLE_GUEST_CHECKOUT to the configuration reference and document the guest path (the `email` field, the 401 without it) under POST /checkout/payment.\n\n## Description\nCommit 3fd5f8d (2026-10-31) added `src/config.js:22` and `src/checkout/guest.js:9`, which lets `POST /checkout/payment` proceed for a shopper with no account when an `email` is sent. `git grep -n -e PEBBLE_GUEST_CHECKOUT -e guest -- '*.md' openapi.yaml` returns nothing: `docs/configuration.md`, `docs/api.md`, `openapi.yaml` and CHANGELOG are silent. Done means the variable is in the configuration table and the API reference describes the email field and the sign-in requirement.\n\n## Flow\n- owner wants guest checkout and reads the configuration reference\n- finds no switch, so the feature stays off\n- integrator calling POST /checkout/payment without sign-in gets 401 with no documented alternative\n\n## Expected impact\nOwners can enable a shipped feature; integrators know the guest body. Docs only.\n\n## Evaluation\nClaim: docs - every config switch the code reads is documented\nBefore: 1 new env var, 0 doc mentions\nAfter: 1 doc row and 1 API note\nMethod: count - grep of docs and the spec for the variable and for guest\nFalsified if: guest checkout is meant to stay hidden until a later release",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "docs/configuration.md",
+            "docs/api.md"
+          ],
+          "score": 1
+        },
+        "confidence": "medium",
+        "confidence_why": "Sure absence (grep of every doc), but the feature may be deliberately unannounced; a release note saying so would settle it.",
+        "doc_impact": [
+          "docs/configuration.md",
+          "docs/api.md",
+          "openapi.yaml",
+          "CHANGELOG.md"
+        ],
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132049-1be4"
+        },
+        "status": "verified",
+        "impact": 4,
+        "impact_why": "Tier 2 configuration and API reference, misleads by omission: a shipped feature cannot be found or enabled.",
+        "risk": 2,
+        "category": "technical",
+        "score": 28.5,
+        "score_parts": {
+          "impact": 4,
+          "confidence_w": 0.75,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes (fresh store). An env switch shipped last commit with no doc at all; a doc row is cheap. Only a deliberate dark launch would turn it down.",
+        "predicted_by": "dowser-doc-drift@0.3.5:claude-opus-5-5",
+        "pretriaged_by": "machine:dowser",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:21.280Z",
+        "first_run_id": "r-20261125132049-1be4",
+        "last_run_id": "r-20261125132049-1be4",
+        "created_at": "2026-11-25T13:23:15.456Z",
+        "updated_at": "2026-11-25T13:23:21.280Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "code",
+          "ref": "src/config.js:22",
+          "path": "src/config.js",
+          "line": 22,
+          "quote": "PEBBLE_GUEST_CHECKOUT: process.env.PEBBLE_GUEST_CHECKOUT === '1',",
+          "added_at": "2026-11-25T13:23:15.456Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "code",
+          "ref": "src/checkout/guest.js:9",
+          "path": "src/checkout/guest.js",
+          "line": 9,
+          "quote": "return PEBBLE_GUEST_CHECKOUT && !req.session.userId && typeof req.body.email === 'string';",
+          "added_at": "2026-11-25T13:23:15.456Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "doc",
+          "ref": "docs/configuration.md:3",
+          "path": "docs/configuration.md",
+          "line": 3,
+          "quote": "Pebble Shop reads its settings from environment variables at start-up.",
+          "added_at": "2026-11-25T13:23:15.456Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "git",
+          "ref": "3fd5f8d",
+          "quote": "Guest checkout behind PEBBLE_GUEST_CHECKOUT",
+          "added_at": "2026-11-25T13:23:15.456Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:23:15.456Z",
+          "run_id": "r-20261125132049-1be4"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:21.280Z",
+          "run_id": "r-20261125132049-1be4"
+        }
+      ]
+    },
+    {
+      "fp": "bce47270c4edf6cd",
+      "card": {
+        "fp": "bce47270c4edf6cd",
+        "lens": "doc-drift",
+        "kind": "contradicted-by-code",
+        "topic": "env-max-cart-items-default-docs",
+        "anchors": [
+          "docs/configuration.md",
+          "src/config.js#MAX_CART_ITEMS"
+        ],
+        "title": "Configuration guide still says a cart holds 50 items; the shop stops at 20",
+        "rationale": "Release 1.4 lowered the default cart limit to 20, but the configuration reference still lists 50. Shop owners who leave the default expecting 50 see shoppers refused at item 21.",
+        "body": "## Summary\nCorrect the MAX_CART_ITEMS default in the configuration reference from 50 to 20.\n\n## Description\n`docs/configuration.md:8` lists a default of 50. `src/config.js:19` falls back to 20, since commit afce74e (\"lower the cart limit to 20 items\", 2026-09-26); `src/checkout/cart.js:12` answers 409 above it. CHANGELOG 1.4.0 and `docs/upgrading.md` already say 20, so only the reference table is stale. Checks: no override in a config file or manifest (the only source is the env var), the table is not version-scoped. Done means the table says 20.\n\n## Flow\n- owner reads the configuration table and leaves MAX_CART_ITEMS unset\n- shopper adds a 21st item\n- POST /cart answers 409 cart-full, at a limit the reference says is 50\n\n## Expected impact\nOwners set the cart limit knowingly after upgrading to 1.4. Nothing can break: one table cell.\n\n## Evaluation\nClaim: docs - the documented default equals the code default\nBefore: doc 50, code 20\nAfter: doc 20, code 20\nMethod: quote - both lines read, plus the commit that changed the code\nFalsified if: a shipped config sets MAX_CART_ITEMS=50 for every install",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.1,
+          "days_high": 0.25,
+          "basis": [
+            "docs/configuration.md"
+          ],
+          "score": 1
+        },
+        "confidence": "high",
+        "confidence_why": "Sure, tier 2: both values quoted, the changing commit found, and no override exists.",
+        "doc_impact": [
+          "docs/configuration.md"
+        ],
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132049-1be4"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "table",
+            "message": "The configuration guide says 50 items; the code and changelog say 20",
+            "alt": "Table of places stating the MAX_CART_ITEMS default: docs/configuration.md says 50, src/config.js sets 20, commit afce74e lowered it to 20.",
+            "refs": [
+              "docs/configuration.md:8",
+              "src/config.js:19",
+              "afce74e"
+            ],
+            "data": {
+              "columns": [
+                "Side",
+                "Place",
+                "Says"
+              ],
+              "rows": [
+                [
+                  "doc",
+                  "docs/configuration.md:8",
+                  "50 items default"
+                ],
+                [
+                  "code",
+                  "src/config.js:19",
+                  "20 items default"
+                ],
+                [
+                  "git",
+                  "afce74e",
+                  "lowered to 20"
+                ]
+              ],
+              "highlight": [
+                0
+              ]
+            }
+          }
+        ],
+        "impact": 6,
+        "impact_why": "Tier 2, a documented step fails: carts are refused (409) at 21 items against a reference that says 50.",
+        "risk": 2,
+        "category": "technical",
+        "score": 54.2,
+        "score_parts": {
+          "impact": 6,
+          "confidence_w": 0.95,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes (fresh store). A sure one-cell fix of a wrong default, confirmed by the changelog itself; rarely turned down.",
+        "predicted_by": "dowser-doc-drift@0.3.5:claude-opus-5-5",
+        "pretriaged_by": "machine:dowser",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:20.932Z",
+        "first_run_id": "r-20261125132049-1be4",
+        "last_run_id": "r-20261125132049-1be4",
+        "created_at": "2026-11-25T13:23:15.271Z",
+        "updated_at": "2026-11-25T13:23:20.932Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "doc",
+          "ref": "docs/configuration.md:8",
+          "path": "docs/configuration.md",
+          "line": 8,
+          "quote": "| `MAX_CART_ITEMS` | `50` | Most items one cart can hold. |",
+          "added_at": "2026-11-25T13:23:15.271Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "code",
+          "ref": "src/config.js:19",
+          "path": "src/config.js",
+          "line": 19,
+          "quote": "MAX_CART_ITEMS: num('MAX_CART_ITEMS', 20),",
+          "added_at": "2026-11-25T13:23:15.271Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "git",
+          "ref": "afce74e",
+          "quote": "lower the cart limit to 20 items",
+          "added_at": "2026-11-25T13:23:15.271Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:23:15.271Z",
+          "run_id": "r-20261125132049-1be4"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:20.932Z",
+          "run_id": "r-20261125132049-1be4"
+        }
+      ]
+    },
+    {
+      "fp": "98eb912bec0128d9",
+      "card": {
+        "fp": "98eb912bec0128d9",
+        "lens": "doc-drift",
+        "kind": "contradicted-by-code",
+        "topic": "stonepay-key-env-docs",
+        "anchors": [
+          "docs/configuration.md",
+          "src/config.js#stonepay"
+        ],
+        "title": "Payment setup guide says the shop reads your StonePay key; it never does",
+        "rationale": "The payment setup page tells owners to put their own merchant key in STONEPAY_KEY and says the key never lives in the code. The shop reads no such variable and charges with a key written into the source, so an owner following the page is not charging with their own account.",
+        "body": "## Summary\nMake the shop read the StonePay key from STONEPAY_KEY as the setup page says (and name it in the configuration reference), or correct the page; the code side is the real fix.\n\n## Description\nConfluence PAGE-312 (Payment provider setup, updated 2026-07-20) says the key goes in STONEPAY_KEY and is read at start-up. `src/config.js:11` still carries \"TODO: read from the environment before the next release.\" and `src/config.js:13` assigns a literal `secretKey`, which `src/checkout/payment.js:12` sends to StonePay. `git grep -n STONEPAY_KEY` returns nothing. `docs/configuration.md:15` tells owners to keep the key out of version control but names no variable. Checks: no `process.env` read for the key anywhere, no override file or manifest. The committed key is a security issue as well; the security lens owns that side. Done means code, page and configuration reference agree on one variable.\n\n## Flow\n- owner sets STONEPAY_KEY as the setup page says and starts the shop\n- config ignores it and keeps the literal key\n- charges go through a merchant account that is not the owner's, with no error\n\n## Expected impact\nOwners charge through their own StonePay account and can rotate the key as the page describes. Needs a code change and release, so a misconfigured env would now stop payments.\n\n## Evaluation\nClaim: docs - the documented key source is the one the code reads\nBefore: page STONEPAY_KEY; code 0 env reads for the key\nAfter: code reads STONEPAY_KEY; configuration reference lists it\nMethod: count - git grep for STONEPAY_KEY across the repo (0 hits)\nFalsified if: a deployment wrapper rewrites src/config.js from STONEPAY_KEY at install",
+        "effort": {
+          "size": "S",
+          "days_low": 0.5,
+          "days_high": 1,
+          "basis": [
+            "src/config.js#stonepay",
+            "docs/configuration.md",
+            "PAGE-312"
+          ],
+          "score": 2
+        },
+        "confidence": "high",
+        "confidence_why": "Sure, tier 1: the page sentence and the code TODO plus literal key are quoted, and STONEPAY_KEY has zero hits.",
+        "doc_impact": [
+          "Confluence PAGE-312 Payment provider setup",
+          "docs/configuration.md"
+        ],
+        "delivery_risk": {
+          "blast": "medium",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132049-1be4"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "table",
+            "message": "The setup page names STONEPAY_KEY; the code reads no variable and holds the key",
+            "alt": "Table of places describing the StonePay key source: Confluence PAGE-312 says STONEPAY_KEY read at start-up; docs/configuration.md names no variable; src/config.js has a TODO and a literal secretKey.",
+            "refs": [
+              "PAGE-312",
+              "docs/configuration.md:15",
+              "src/config.js:11",
+              "src/config.js:13"
+            ],
+            "data": {
+              "columns": [
+                "Side",
+                "Place",
+                "Says"
+              ],
+              "rows": [
+                [
+                  "page",
+                  "Payment setup (PAGE-312)",
+                  "env STONEPAY_KEY"
+                ],
+                [
+                  "doc",
+                  "docs/configuration.md:15",
+                  "no variable named"
+                ],
+                [
+                  "code",
+                  "src/config.js:11",
+                  "TODO read env"
+                ],
+                [
+                  "code",
+                  "src/config.js:13",
+                  "literal key"
+                ]
+              ],
+              "highlight": [
+                0,
+                1
+              ]
+            }
+          }
+        ],
+        "impact": 8,
+        "impact_why": "Tier 1 payment setup, a documented step fails: setting STONEPAY_KEY has no effect and charges use a key in the source.",
+        "risk": 5,
+        "category": "product",
+        "score": 54.7,
+        "score_parts": {
+          "impact": 8,
+          "confidence_w": 0.95,
+          "effort_div": 1.111,
+          "risk_factor": 0.8,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "mvp": true,
+        "mvp_rule": "top-score",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes (fresh store). The page describes behaviour the code openly lacks (its own TODO), on the payment path; hard to turn down.",
+        "predicted_by": "dowser-doc-drift@0.3.5:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:20.735Z",
+        "first_run_id": "r-20261125132049-1be4",
+        "last_run_id": "r-20261125132049-1be4",
+        "created_at": "2026-11-25T13:23:15.454Z",
+        "updated_at": "2026-11-25T13:23:20.735Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "page",
+          "ref": "PAGE-312",
+          "quote": "Put your own StonePay merchant key in the STONEPAY_KEY environment variable before you start the shop",
+          "url": "https://pebble.atlassian.net/wiki/spaces/OPS/pages/312",
+          "added_at": "2026-11-25T13:23:15.454Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "code",
+          "ref": "src/config.js:11",
+          "path": "src/config.js",
+          "line": 11,
+          "quote": "// TODO: read from the environment before the next release.",
+          "added_at": "2026-11-25T13:23:15.454Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "code",
+          "ref": "src/config.js:13",
+          "path": "src/config.js",
+          "line": 13,
+          "quote": "secretKey: '",
+          "added_at": "2026-11-25T13:23:15.454Z"
+        },
+        {
+          "run_id": "r-20261125132049-1be4",
+          "type": "doc",
+          "ref": "docs/configuration.md:15",
+          "path": "docs/configuration.md",
+          "line": 15,
+          "quote": "Checkout charges cards through StonePay. Ask StonePay for a merchant key and keep it out of",
+          "added_at": "2026-11-25T13:23:15.454Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:23:15.454Z",
+          "run_id": "r-20261125132049-1be4"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:20.735Z",
+          "run_id": "r-20261125132049-1be4"
+        }
+      ]
+    }
+  ]
+}

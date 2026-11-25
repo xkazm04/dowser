@@ -1,0 +1,662 @@
+{
+  "format": "lens-eval-capture/1",
+  "ts": "2026-11-25T13:23:41.873Z",
+  "lens": "security-cra",
+  "lens_version": "0.3.5",
+  "model": "claude-opus-5-5",
+  "budget": 4,
+  "fixture_version": 5,
+  "capture": "lens-eval-captures/2026-11-25T13-23-41-873Z-security-cra.json",
+  "cost_usd": 1.1215962,
+  "shown": [
+    {
+      "fp": "fd26b0ff926aa7fc",
+      "card": {
+        "fp": "fd26b0ff926aa7fc",
+        "lens": "security-cra",
+        "kind": "vulnerable-dependency",
+        "topic": "lodash-template-injection",
+        "anchors": [
+          "package.json",
+          "src/receipts/email.js"
+        ],
+        "title": "Upgrade the template library behind receipt e-mails past a high advisory",
+        "rationale": "The only runtime dependency is a lodash release with a high advisory, and it renders every order receipt after payment. A patch bump clears it.",
+        "body": "## Summary\nBump lodash from 4.17.15 to 4.17.21 or later.\n\n## Description\n`deps` (npm-audit) reports `package-lock.json#lodash@4.17.15` at GHSA-35jh-r3h4-6jhm high, fixed in 4.17.21. It is a runtime dependency (`package.json:26`, no dev flag in the lockfile) and the only import is the receipt renderer (`src/receipts/email.js:2`), which builds a `_.template` (`src/receipts/email.js:5`) and runs it on every paid order from the checkout payment step (`src/checkout/payment.js:40`). The template string itself is a constant, and the customer's order fields are template data, so the advisory's vector is not shown to be reachable; the class is set at E2 for that reason. Done means the lockfile resolves lodash 4.17.21+ and `deps` lists nothing for it.\n\n## Flow\n- bump lodash and regenerate package-lock.json\n- run npm test and render one receipt\n\n## Expected impact\nThe shipped tarball carries no known high advisory, and audits and SBOM consumers stop flagging it. Risk: a patch bump inside 4.17.x; receipts are the only user.\n\n## Evaluation\nClaim: security - the shipped dependency set has no high advisory\nBefore: deps lists 1 high advisory on lodash 4.17.15\nAfter: 0\nMethod: probe - dowser deps (npm audit) on the committed lockfile\nFalsified if: npm audit no longer lists the advisory for 4.17.15",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "package.json",
+            "src/receipts/email.js"
+          ],
+          "score": 1
+        },
+        "confidence": "high",
+        "confidence_why": "Audit output and a quoted runtime import agree; showing the advisory's vector reachable would raise the impact.",
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132101-1958"
+        },
+        "status": "verified",
+        "impact": 6,
+        "impact_why": "High advisory at E2: shipped runtime dependency run on every paid order; template string is constant.",
+        "risk": 2,
+        "category": "technical",
+        "score": 54.2,
+        "score_parts": {
+          "impact": 6,
+          "confidence_w": 0.95,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A high advisory on the only runtime dependency, cleared by a patch bump, is cheap to take.",
+        "predicted_by": "dowser-security-cra@0.3.5:claude-opus-5-5",
+        "pretriaged_by": "machine:dowser",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:01.209Z",
+        "first_run_id": "r-20261125132101-1958",
+        "last_run_id": "r-20261125132101-1958",
+        "created_at": "2026-11-25T13:22:52.760Z",
+        "updated_at": "2026-11-25T13:23:01.209Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "package.json:26",
+          "path": "package.json",
+          "line": 26,
+          "quote": "\"lodash\": \"4.17.15\"",
+          "added_at": "2026-11-25T13:22:52.760Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "src/receipts/email.js:2",
+          "path": "src/receipts/email.js",
+          "line": 2,
+          "quote": "const _ = require('lodash');",
+          "added_at": "2026-11-25T13:22:52.760Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "src/checkout/payment.js:40",
+          "path": "src/checkout/payment.js",
+          "line": 40,
+          "quote": "await sendReceipt(orderId);",
+          "added_at": "2026-11-25T13:22:52.760Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "dep",
+          "ref": "package-lock.json#lodash@4.17.15",
+          "quote": "GHSA-35jh-r3h4-6jhm",
+          "added_at": "2026-11-25T13:22:52.760Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:22:52.760Z",
+          "run_id": "r-20261125132101-1958"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:01.209Z",
+          "run_id": "r-20261125132101-1958"
+        }
+      ]
+    },
+    {
+      "fp": "d8648cbe7abff69a",
+      "card": {
+        "fp": "d8648cbe7abff69a",
+        "lens": "security-cra",
+        "kind": "secret-exposure",
+        "topic": "stonepay-key-in-config",
+        "anchors": [
+          "src/checkout/payment.js#charge",
+          "src/config.js"
+        ],
+        "title": "Rotate the live payment key committed in the shop's config",
+        "rationale": "A live-format StonePay secret key is hard-coded in the config that every release tarball ships, so anyone with the repo or a downloaded release can charge or refund through the merchant account.",
+        "body": "## Summary\nRotate the StonePay secret key and read it from an environment variable.\n\n## Description\n`src/config.js:13` assigns a live-format key literal (value not reproduced here) under a TODO to read it from the environment (`src/config.js:11`). The payment step sends it as the bearer token (`src/checkout/payment.js:12`). `package.json:13` lists `src/` in the published files, and the release workflow packs and publishes the tarball (`.github/workflows/release.yml:19`), so the key ships to every self-hosting shop owner. Secret grep over the tree: 2 hits, the other is a documented fake key in `test/` (E0). Done means the key is rotated, the literal is gone and config reads `STONEPAY_SECRET_KEY` from the environment like every other setting.\n\n## Flow\n- rotate the key in the StonePay dashboard\n- read it from an environment variable in src/config.js and fail start when it is missing\n- document the variable in docs/configuration.md\n- decide whether to purge it from history and from published release tarballs\n\n## Expected impact\nA leaked repository or downloaded tarball no longer exposes the payment account. Risk: a deploy without the new variable fails at start, which is the safe failure.\n\n## Evaluation\nClaim: security - no live payment credential is committed or shipped\nBefore: 1 live-format key literal in a shipped file (secret grep: 2 hits, 1 in test/)\nAfter: 0 hits outside test/\nMethod: count - dowser gather secrets step over the tree\nFalsified if: StonePay confirms the key was already revoked and never live",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "src/config.js"
+          ],
+          "score": 1
+        },
+        "confidence": "high",
+        "confidence_why": "The key prefix marks it live and the file is in the published tarball; only StonePay can say whether it was revoked.",
+        "doc_impact": [
+          "docs/configuration.md"
+        ],
+        "delivery_risk": {
+          "blast": "high",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132101-1958"
+        },
+        "status": "verified",
+        "impact": 10,
+        "impact_why": "Rank 1: live-format payment key in a shipped, published file.",
+        "risk": 8,
+        "category": "technical",
+        "score": 61.8,
+        "score_parts": {
+          "impact": 10,
+          "confidence_w": 0.95,
+          "effort_div": 1,
+          "risk_factor": 0.65,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A live payment key in a published tarball, with the team's own TODO to move it, is rarely turned down.",
+        "predicted_by": "dowser-security-cra@0.3.5:claude-opus-5-5",
+        "pretriaged_by": "machine:dowser",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:00.978Z",
+        "first_run_id": "r-20261125132101-1958",
+        "last_run_id": "r-20261125132101-1958",
+        "created_at": "2026-11-25T13:22:52.742Z",
+        "updated_at": "2026-11-25T13:23:00.978Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "src/config.js:13",
+          "path": "src/config.js",
+          "line": 13,
+          "quote": "secretKey: '",
+          "added_at": "2026-11-25T13:22:52.742Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "src/checkout/payment.js:12",
+          "path": "src/checkout/payment.js",
+          "line": 12,
+          "quote": "headers: { authorization: `Bearer ${stonepay.secretKey}`",
+          "added_at": "2026-11-25T13:22:52.742Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "package.json:13",
+          "path": "package.json",
+          "line": 13,
+          "quote": "\"src/\",",
+          "added_at": "2026-11-25T13:22:52.742Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": ".github/workflows/release.yml:19",
+          "path": ".github/workflows/release.yml",
+          "line": 19,
+          "quote": "- run: npm pack",
+          "added_at": "2026-11-25T13:22:52.742Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:22:52.742Z",
+          "run_id": "r-20261125132101-1958"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:00.978Z",
+          "run_id": "r-20261125132101-1958"
+        }
+      ]
+    },
+    {
+      "fp": "b0396b0a5d636af2",
+      "card": {
+        "fp": "b0396b0a5d636af2",
+        "lens": "security-cra",
+        "kind": "risky-pattern",
+        "topic": "search-results-dom-xss",
+        "anchors": [
+          "public/search.js#showResults"
+        ],
+        "title": "Stop the search results page running script from a crafted link",
+        "rationale": "The results page writes the search text from the address bar into the page as HTML, so a link someone is sent can run script in the shop's origin and act in their session at checkout.",
+        "body": "## Summary\nWrite the search text into the results heading as text, not HTML.\n\n## Description\n`public/search.js:18` reads `q` from `location.search`, and `showResults` writes it into the heading with `innerHTML` (`public/search.js:6`). The page loads that script (`public/results.html:14`). A link such as `/results.html?q=<img src=x onerror=...>` runs script for anyone who opens it; the result rows below already use `textContent` (`public/search.js:13`). Done means the heading is built with `textContent` and a `<strong>` element, and a test with markup in `q` shows it as text.\n\n## Flow\n- someone opens a crafted results link\n- search.js reads q from the address bar\n- showResults puts q into the heading via innerHTML, and the script runs\n\n## Expected impact\nShoppers can no longer be attacked through a shared search link. Risk: low, one line in one client script.\n\n## Evaluation\nClaim: security - search text from the URL is never parsed as HTML\nBefore: 1 innerHTML write of URL input (risky step: 3 innerHTML hits, 2 constant strings)\nAfter: 0\nMethod: count - dowser gather risky step, each hit read\nFalsified if: a Content-Security-Policy blocks inline handlers on the page (none is set in src/http.js)",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "public/search.js#showResults"
+          ],
+          "score": 1
+        },
+        "confidence": "high",
+        "confidence_why": "Source and sink are quoted in the same file; a browser probe with a payload would make it certain.",
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132101-1958"
+        },
+        "status": "verified",
+        "impact": 8,
+        "impact_why": "H2 at E3: a URL parameter anyone can craft reaches innerHTML.",
+        "risk": 2,
+        "category": "technical",
+        "score": 72.2,
+        "score_parts": {
+          "impact": 8,
+          "confidence_w": 0.95,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A reflected DOM XSS on a public page with a one-line fix is rarely declined.",
+        "predicted_by": "dowser-security-cra@0.3.5:claude-opus-5-5",
+        "pretriaged_by": "machine:dowser",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:00.650Z",
+        "first_run_id": "r-20261125132101-1958",
+        "last_run_id": "r-20261125132101-1958",
+        "created_at": "2026-11-25T13:22:52.753Z",
+        "updated_at": "2026-11-25T13:23:00.650Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "public/search.js:18",
+          "path": "public/search.js",
+          "line": 18,
+          "quote": "const q = new URLSearchParams(location.search).get('q') || '';",
+          "added_at": "2026-11-25T13:22:52.753Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "public/search.js:6",
+          "path": "public/search.js",
+          "line": 6,
+          "quote": "heading.innerHTML = `Results for <strong>${q}</strong>`;",
+          "added_at": "2026-11-25T13:22:52.753Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "public/results.html:14",
+          "path": "public/results.html",
+          "line": 14,
+          "quote": "<script src=\"/search.js\"></script>",
+          "added_at": "2026-11-25T13:22:52.753Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "public/search.js:13",
+          "path": "public/search.js",
+          "line": 13,
+          "quote": "li.textContent = `${p.name} - ${p.price}`;",
+          "added_at": "2026-11-25T13:22:52.753Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:22:52.753Z",
+          "run_id": "r-20261125132101-1958"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:00.650Z",
+          "run_id": "r-20261125132101-1958"
+        }
+      ]
+    },
+    {
+      "fp": "439c1746a6a4d1ca",
+      "card": {
+        "fp": "439c1746a6a4d1ca",
+        "lens": "security-cra",
+        "kind": "vulnerability-handling-gap",
+        "topic": "vulnerability-disclosure-policy",
+        "anchors": [
+          "README.md",
+          "SECURITY.md"
+        ],
+        "title": "Publish a way for researchers to report security problems",
+        "rationale": "Shop owners self-host each release, yet nothing tells a researcher where to report a vulnerability or how the team handles it. It is the one CRA practice missing here, and the one tied to the reporting duty in force since 11 September 2026.",
+        "body": "## Summary\nAdd a SECURITY.md (and a security.txt) with a contact, a response time and how reports are triaged and fixed.\n\n## Description\nThe README says shop owners self-host it and releases are published on the release page (`README.md:5`). No `SECURITY.md`, `.well-known/security.txt` or disclosure section exists: `git ls-files | grep -i -E \"security|well-known\"` returned nothing, and `git grep -n -i -E \"vulnerab|security|disclos|report a\" -- README.md docs CHANGELOG.md openapi.yaml public` found only the support window in `docs/upgrading.md:5`. The CHANGELOG has no security entries, and `git log` over 12 months has no security, CVE or vuln commit, so there is no recorded handling to build on. The rest of the update path is in place: an SBOM is produced per release (`.github/workflows/release.yml:21`), releases are versioned, dependency updates are automated for the root (`.github/dependabot.yml:1`), and a security-fix window is stated (`docs/upgrading.md:5`). This run also found a live key and two injectable sinks with no channel through which an outsider could have reported them. Whether and how the CRA applies to this product is for your compliance owner to confirm. If it does, a coordinated vulnerability disclosure policy is part of the expected handling, and reporting duties for actively exploited vulnerabilities apply from 11 September 2026. Done means a published contact, an acknowledgement time, an internal triage owner and a Security section in the CHANGELOG for fixes.\n\n## Flow\n- write SECURITY.md: supported versions (from docs/upgrading.md), contact, response time, disclosure timeline\n- serve /.well-known/security.txt from public/ pointing to it\n- name an internal owner and a tracker label for incoming reports\n- add a Security heading to CHANGELOG entries for fixes\n\n## Expected impact\nResearchers and shop owners report privately instead of publicly, and the team has a record to build CRA reporting on. Risk: a published contact needs someone to answer it.\n\n## Evaluation\nClaim: compliance - a documented vulnerability intake and handling process exists\nBefore: 0 disclosure documents, 0 security contacts, 0 security changelog entries\nAfter: 1 policy, 1 security.txt, 1 named owner\nMethod: count - file and grep searches over the tree\nFalsified if: a project-wide disclosure policy already covers Pebble Shop and is linked from its release page",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "SECURITY.md",
+            "public/"
+          ],
+          "score": 1
+        },
+        "confidence": "medium",
+        "confidence_why": "An absence found by search; a policy outside the repo could exist, and confirming that would settle it.",
+        "doc_impact": [
+          "README.md",
+          "CHANGELOG.md"
+        ],
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132101-1958"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "matrix",
+            "message": "Disclosure is the only missing practice, and the one tied to reporting since September 2026",
+            "alt": "Matrix of 4 CRA-related practices by status, where found and date: vulnerability disclosure missing (reporting from 2026-09-11), SBOM in place, security fix window in place, dependency updates in place.",
+            "refs": [
+              "README.md:5",
+              ".github/workflows/release.yml:21",
+              ".github/dependabot.yml:1",
+              "docs/upgrading.md:5"
+            ],
+            "data": {
+              "rows": [
+                "Vulnerability disclosure",
+                "SBOM for releases",
+                "Security fix window",
+                "Dependency updates"
+              ],
+              "columns": [
+                "Status",
+                "Found",
+                "Applies from"
+              ],
+              "cells": [
+                [
+                  {
+                    "v": "missing",
+                    "level": 3
+                  },
+                  {
+                    "v": "no SECURITY.md or security.txt"
+                  },
+                  {
+                    "v": "reporting 2026-09-11"
+                  }
+                ],
+                [
+                  {
+                    "v": "in place",
+                    "level": 0
+                  },
+                  {
+                    "v": "release.yml CycloneDX step"
+                  },
+                  {
+                    "v": "2027-12-11"
+                  }
+                ],
+                [
+                  {
+                    "v": "in place",
+                    "level": 0
+                  },
+                  {
+                    "v": "upgrading.md support window"
+                  },
+                  {
+                    "v": "2027-12-11"
+                  }
+                ],
+                [
+                  {
+                    "v": "in place",
+                    "level": 0
+                  },
+                  {
+                    "v": "dependabot.yml, root only"
+                  },
+                  {
+                    "v": "2027-12-11"
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "impact": 8,
+        "impact_why": "H4 while the product ships to self-hosting owners (7), +1 for the team's CRA disclosure focus.",
+        "risk": 2,
+        "category": "technical",
+        "score": 57,
+        "score_parts": {
+          "impact": 8,
+          "confidence_w": 0.75,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. It is exactly the team's stated focus for this lens (how researchers report and how reports are handled), and the fix is a small doc.",
+        "predicted_by": "dowser-security-cra@0.3.5:claude-opus-5-5",
+        "pretriaged_by": "machine:dowser",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:00.355Z",
+        "first_run_id": "r-20261125132101-1958",
+        "last_run_id": "r-20261125132101-1958",
+        "created_at": "2026-11-25T13:22:52.757Z",
+        "updated_at": "2026-11-25T13:23:00.355Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "doc",
+          "ref": "README.md:5",
+          "path": "README.md",
+          "line": 5,
+          "quote": "subscription. Shop owners self-host it; releases are published on the project's release page.",
+          "added_at": "2026-11-25T13:22:52.757Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": ".github/workflows/release.yml:21",
+          "path": ".github/workflows/release.yml",
+          "line": 21,
+          "quote": "run: npm sbom --sbom-format cyclonedx --omit dev > pebble-shop.cdx.json",
+          "added_at": "2026-11-25T13:22:52.757Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": ".github/dependabot.yml:1",
+          "path": ".github/dependabot.yml",
+          "line": 1,
+          "quote": "version: 2",
+          "added_at": "2026-11-25T13:22:52.757Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "doc",
+          "ref": "docs/upgrading.md:5",
+          "path": "docs/upgrading.md",
+          "line": 5,
+          "quote": "1.3 gets security fixes until 31 March 2027, so there is no rush; upgrade when your nightly jobs",
+          "added_at": "2026-11-25T13:22:52.757Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:22:52.757Z",
+          "run_id": "r-20261125132101-1958"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:00.355Z",
+          "run_id": "r-20261125132101-1958"
+        }
+      ]
+    },
+    {
+      "fp": "1512a8d65aa43621",
+      "card": {
+        "fp": "1512a8d65aa43621",
+        "lens": "security-cra",
+        "kind": "risky-pattern",
+        "topic": "product-search-sql-injection",
+        "anchors": [
+          "src/routes/search.js#searchProducts"
+        ],
+        "title": "Parameterise the product search query built from the search box",
+        "rationale": "Any visitor's search text is pasted straight into SQL, so an anonymous request can read the orders table, customers' addresses included. The suggest path beside it already binds its parameter.",
+        "body": "## Summary\nBind the search text as a query parameter in product search.\n\n## Description\n`GET /search` is routed without any sign-in check (`src/server.js:16`). The handler reads `q` from the URL (`src/routes/search.js:8`) and interpolates it into the SQL string (`src/routes/search.js:12`). No validation sits between them. The suggest path in the same handler already uses a bound `LIKE ?` (`src/search/suggest.js:7`), so the fix follows an existing pattern. Done means the query uses a bound parameter and a test with a quote in `q` returns a normal result set.\n\n## Flow\n- visitor sends /search?q=x' UNION SELECT ... --\n- searchProducts interpolates q into the SQL\n- the response lists rows from other tables\n\n## Expected impact\nThe public search can no longer read orders, addresses or subscriptions. Risk: low, one query; LIKE wildcard escaping must stay the same.\n\n## Evaluation\nClaim: security - the public search query cannot be injected\nBefore: 1 interpolated query reached from an unauthenticated route (risky step: 2 interpolated SQL hits, the other an excluded staff job)\nAfter: 0; the injection test passes\nMethod: quote - read the route, the entry line and the sink\nFalsified if: something in front of the server rejects quotes in q",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "src/routes/search.js#searchProducts"
+          ],
+          "score": 1
+        },
+        "confidence": "high",
+        "confidence_why": "The whole path from the URL to the sink is two lines in one function; an injection test would make it certain.",
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.5",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132101-1958"
+        },
+        "status": "verified",
+        "impact": 8,
+        "impact_why": "H2 at E3: an unauthenticated search parameter reaches interpolated SQL.",
+        "risk": 2,
+        "category": "technical",
+        "score": 72.2,
+        "score_parts": {
+          "impact": 8,
+          "confidence_w": 0.95,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "mvp": true,
+        "mvp_rule": "top-score",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. An injectable query on a public route with a one-line fix that copies the neighbouring code is the kind of card a team takes.",
+        "predicted_by": "dowser-security-cra@0.3.5:claude-opus-5-5",
+        "pretriaged_by": "machine:dowser",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:23:00.011Z",
+        "first_run_id": "r-20261125132101-1958",
+        "last_run_id": "r-20261125132101-1958",
+        "created_at": "2026-11-25T13:22:52.750Z",
+        "updated_at": "2026-11-25T13:23:00.011Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "src/server.js:16",
+          "path": "src/server.js",
+          "line": 16,
+          "quote": "['GET', /^\\/search$/, searchProducts],",
+          "added_at": "2026-11-25T13:22:52.750Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "src/routes/search.js:8",
+          "path": "src/routes/search.js",
+          "line": 8,
+          "quote": "const q = url.searchParams.get('q') || '';",
+          "added_at": "2026-11-25T13:22:52.750Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "src/routes/search.js:12",
+          "path": "src/routes/search.js",
+          "line": 12,
+          "quote": "const rows = query(`SELECT sku, name, price FROM products WHERE name LIKE '%${q}%' ORDER BY name LIMIT 50`);",
+          "added_at": "2026-11-25T13:22:52.750Z"
+        },
+        {
+          "run_id": "r-20261125132101-1958",
+          "type": "code",
+          "ref": "src/search/suggest.js:7",
+          "path": "src/search/suggest.js",
+          "line": 7,
+          "quote": "return query('SELECT name FROM products WHERE name LIKE ? ORDER BY sold DESC LIMIT 5', [`${prefix}%`]).map((r) => r.name);",
+          "added_at": "2026-11-25T13:22:52.750Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:22:52.750Z",
+          "run_id": "r-20261125132101-1958"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:23:00.011Z",
+          "run_id": "r-20261125132101-1958"
+        }
+      ]
+    }
+  ]
+}

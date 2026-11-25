@@ -1,0 +1,952 @@
+{
+  "format": "lens-eval-capture/1",
+  "ts": "2026-11-25T13:25:38.947Z",
+  "lens": "opportunity",
+  "lens_version": "0.3.2",
+  "model": "claude-opus-5-5",
+  "budget": 4,
+  "fixture_version": 5,
+  "capture": "lens-eval-captures/2026-11-25T13-25-38-947Z-opportunity.json",
+  "cost_usd": 1.8748663999999997,
+  "shown": [
+    {
+      "fp": "dccb0e7ef6037c40",
+      "card": {
+        "fp": "dccb0e7ef6037c40",
+        "lens": "opportunity",
+        "kind": "extend-capability",
+        "topic": "skip-month-subscription",
+        "anchors": [
+          "src/account/subscription.js#pauseBox",
+          "src/server.js"
+        ],
+        "title": "Let Pebble Box subscribers skip one month instead of pausing for three",
+        "rationale": "Subscribers ask to skip a single month's box. The pause function already takes any number of months, but the only way to reach it is the cancel flow, fixed at three. A \"skip next box\" action reuses it with months = 1.",
+        "body": "## Summary\nAdd a \"Skip next box\" action that calls the existing pause function with one month.\n\n## Description\n`pauseBox(userId, months)` pauses for any number of months (`src/account/subscription.js:12`). Its only caller is step 4 of the cancel flow, hard-coded to 3 (`src/account/subscription.js:24`). There is no box route other than subscribe and cancel (`src/server.js:23`). Query `skip OR pause OR subscription OR box`, since 2026-08-27 (90 days): 3 tickets asking to skip one month, all component Account, label subscription (SHOP-190, 193, 196); SHOP-153 is about the cancel flow and is not counted. The 180-day query returns the same 3. No ingested goal names subscriptions. Done means a subscriber can skip exactly the next box without entering the cancel flow.\n\n## Flow\n- add `POST /box/skip` that calls `pauseBox(userId, 1)` for the session's user\n- show \"Skip next box\" on the account page with the date the box resumes\n- test: a skip sets resumes_at one month out and status paused\n\n## Expected impact\nSubscribers who travel keep the subscription instead of pausing for three months or cancelling. Billing must honour resumes_at for a one-month pause as it does for three.\n\n## Evaluation\nClaim: user - subscribers skip one box without the cancel flow\nBefore: pause reachable only via cancel, fixed at 3 months; 3 skip tickets in 90 days\nAfter: 1 route calls pauseBox with 1 month; skip tickets from the same query\nMethod: count - ticket query plus git grep for pauseBox callers\nFalsified if: subscribers want to choose a specific future month, not the next one",
+        "effort": {
+          "size": "S",
+          "days_low": 0.5,
+          "days_high": 1.5,
+          "basis": [
+            "src/account/subscription.js#pauseBox",
+            "src/server.js"
+          ],
+          "score": 2
+        },
+        "confidence": "medium",
+        "confidence_why": "Three recent tickets and a ready function agree; no goal names subscriptions, and churn data on paused boxes would raise it.",
+        "doc_impact": [
+          "docs/api.md",
+          "openapi.yaml"
+        ],
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.2",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132045-9462"
+        },
+        "status": "verified",
+        "impact": 4,
+        "impact_why": "Weak: 3 tickets in 90 days (same 3 in 180 days), component Account; no ingested goal.",
+        "risk": 4,
+        "category": "product",
+        "score": 23,
+        "score_parts": {
+          "impact": 4,
+          "confidence_w": 0.75,
+          "effort_div": 1.111,
+          "risk_factor": 0.85,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "defer",
+        "predicted_why": "No similar decision in near or outcomes. Cheap and asked for, but no goal backs it and it touches billing timing; whether subscriptions are a priority is a product call.",
+        "predicted_by": "dowser-opportunity@0.3.2:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:24:52.494Z",
+        "first_run_id": "r-20261125132045-9462",
+        "last_run_id": "r-20261125132045-9462",
+        "created_at": "2026-11-25T13:24:45.169Z",
+        "updated_at": "2026-11-25T13:24:52.494Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/account/subscription.js:12",
+          "path": "src/account/subscription.js",
+          "line": 12,
+          "quote": "function pauseBox(userId, months) {",
+          "added_at": "2026-11-25T13:24:45.169Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/account/subscription.js:24",
+          "path": "src/account/subscription.js",
+          "line": 24,
+          "quote": "    pauseBox(req.session.userId, 3);",
+          "added_at": "2026-11-25T13:24:45.169Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/server.js:23",
+          "path": "src/server.js",
+          "line": 23,
+          "quote": "  ['POST', /^\\/box\\/cancel$/, cancelSubscription],",
+          "added_at": "2026-11-25T13:24:45.169Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-190",
+          "url": "https://pebble.atlassian.net/browse/SHOP-190",
+          "added_at": "2026-11-25T13:24:45.169Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-193",
+          "url": "https://pebble.atlassian.net/browse/SHOP-193",
+          "added_at": "2026-11-25T13:24:45.169Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-196",
+          "url": "https://pebble.atlassian.net/browse/SHOP-196",
+          "added_at": "2026-11-25T13:24:45.169Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:24:45.169Z",
+          "run_id": "r-20261125132045-9462"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:24:52.494Z",
+          "run_id": "r-20261125132045-9462"
+        }
+      ]
+    },
+    {
+      "fp": "d2d6cfe553b1167a",
+      "card": {
+        "fp": "d2d6cfe553b1167a",
+        "lens": "opportunity",
+        "kind": "expose-capability",
+        "topic": "csv-export-orders",
+        "anchors": [
+          "src/export/csv.js#toCsv",
+          "src/orders/store.js#listOrders",
+          "src/routes/orders.js#orderHistory"
+        ],
+        "title": "Let customers download their order history as CSV",
+        "rationale": "Business customers ask for their orders as a spreadsheet for their accountant. The shop already writes orders as CSV for its own nightly finance report, and the order store can already list one customer's orders. Wiring the two to a download serves goal G-1 (records for bookkeeping).",
+        "body": "## Summary\nAdd a CSV download of the signed-in customer's orders, reusing the nightly report's CSV writer.\n\n## Description\n`toCsv` writes orders as CSV (`src/export/csv.js:12`); its only caller is the nightly finance report (`src/jobs/nightly-report.js:13`). `listOrders` already returns one customer's orders (`src/orders/store.js:12`), and `GET /orders` returns them as JSON only (`src/routes/orders.js:7`). Query `export OR csv OR spreadsheet OR download OR accountant OR bookkeeping`, since 2026-08-27 (90 days): 1 ticket (SHOP-113). Re-run since 2026-05-29 (180 days): 4 tickets, all component Orders (SHOP-101, 104, 109, 113); SHOP-113 is the same customer as SHOP-101, so 3 customers. Demand is weak and older than 90 days; SHOP-101 says the customer copies each order by hand today. Goal G-1 names \"records for bookkeeping\" as a self-serve outcome. Done means a Download CSV action on the orders page that returns the customer's own orders.\n\n## Flow\n- add `GET /orders.csv` that calls `listOrders` for the session's customer (with a higher limit) and returns `toCsv` with a text/csv content type\n- add a Download CSV link on the orders page\n- test: a customer with 3 orders gets a header and 3 lines, and never another customer's orders\n\n## Expected impact\nBusiness customers send their accountant a file instead of copying orders by hand. The list limit of 50 must be lifted or paged for the download, or long histories are cut short.\n\n## Evaluation\nClaim: goal - customers fetch their bookkeeping records themselves (G-1)\nBefore: 4 export tickets in 180 days; 0 customer routes call toCsv\nAfter: 1 customer route calls toCsv; export tickets from the same query\nMethod: count - ticket query plus git grep for toCsv callers\nFalsified if: customers need a format CSV cannot carry, such as per-line VAT",
+        "effort": {
+          "size": "S",
+          "days_low": 1,
+          "days_high": 2,
+          "basis": [
+            "src/export/csv.js#toCsv",
+            "src/orders/store.js#listOrders",
+            "src/routes/orders.js#orderHistory"
+          ],
+          "score": 2
+        },
+        "confidence": "medium",
+        "confidence_why": "Goal, tickets and a ready writer agree, but only 3 customers asked and only one in 90 days; a count of business accounts would raise it.",
+        "doc_impact": [
+          "docs/api.md",
+          "openapi.yaml"
+        ],
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.2",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132045-9462"
+        },
+        "status": "verified",
+        "impact": 5,
+        "impact_why": "Weak: 1 ticket in 90 days, 4 (3 customers) in 180 days, component Orders; +1 for goal G-1 (records for bookkeeping).",
+        "risk": 3,
+        "category": "product",
+        "score": 30.4,
+        "score_parts": {
+          "impact": 5,
+          "confidence_w": 0.75,
+          "effort_div": 1.111,
+          "risk_factor": 0.9,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. Demand is thin, but the goal names this outcome and the writer exists, so the cost is small.",
+        "predicted_by": "dowser-opportunity@0.3.2:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:24:52.290Z",
+        "first_run_id": "r-20261125132045-9462",
+        "last_run_id": "r-20261125132045-9462",
+        "created_at": "2026-11-25T13:24:45.156Z",
+        "updated_at": "2026-11-25T13:24:52.290Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/export/csv.js:12",
+          "path": "src/export/csv.js",
+          "line": 12,
+          "quote": "function toCsv(orders) {",
+          "added_at": "2026-11-25T13:24:45.156Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/jobs/nightly-report.js:13",
+          "path": "src/jobs/nightly-report.js",
+          "line": 13,
+          "quote": "  fs.writeFileSync(file, toCsv(orders));",
+          "added_at": "2026-11-25T13:24:45.156Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/orders/store.js:12",
+          "path": "src/orders/store.js",
+          "line": 12,
+          "quote": "function listOrders(customerId, { status, limit = 50 } = {}) {",
+          "added_at": "2026-11-25T13:24:45.156Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/routes/orders.js:7",
+          "path": "src/routes/orders.js",
+          "line": 7,
+          "quote": "  res.json({ orders: listOrders(req.session.userId) });",
+          "added_at": "2026-11-25T13:24:45.156Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-101",
+          "url": "https://pebble.atlassian.net/browse/SHOP-101",
+          "added_at": "2026-11-25T13:24:45.156Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-104",
+          "url": "https://pebble.atlassian.net/browse/SHOP-104",
+          "added_at": "2026-11-25T13:24:45.156Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-109",
+          "url": "https://pebble.atlassian.net/browse/SHOP-109",
+          "added_at": "2026-11-25T13:24:45.156Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-113",
+          "url": "https://pebble.atlassian.net/browse/SHOP-113",
+          "added_at": "2026-11-25T13:24:45.156Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "goal",
+          "ref": "G-1",
+          "url": "https://pebble.atlassian.net/goals/G-1",
+          "added_at": "2026-11-25T13:24:45.156Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:24:45.156Z",
+          "run_id": "r-20261125132045-9462"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:24:52.290Z",
+          "run_id": "r-20261125132045-9462"
+        }
+      ]
+    },
+    {
+      "fp": "6ddd121433ce4f3b",
+      "card": {
+        "fp": "6ddd121433ce4f3b",
+        "lens": "opportunity",
+        "kind": "extend-capability",
+        "topic": "status-filter-orders",
+        "anchors": [
+          "src/orders/store.js#listOrders",
+          "src/routes/orders.js#orderHistory"
+        ],
+        "title": "Filter order history by status (the store already supports it)",
+        "rationale": "Customers with long order histories ask to see only pending, shipped or refunded orders. The order store already filters by status; the orders route never passes the filter through. One query parameter closes it and serves goal G-1.",
+        "body": "## Summary\nPass a `status` query parameter from `GET /orders` to the store and add a status picker on the orders page.\n\n## Description\n`listOrders` takes a `status` option and validates it against `STATUSES` (`src/orders/store.js:12`, `src/orders/store.js:4`). `orderHistory` calls it with the customer id only (`src/routes/orders.js:7`), so the filter is unreachable. Query `feature request OR please add OR would be great OR is there a way OR can you add`, since 2026-08-27 (90 days): 1 ticket (SHOP-127). Re-run since 2026-05-29 (180 days): 3 tickets, all component Orders (SHOP-120, 124, 127), asking for pending, not-shipped and refunded orders. Goal G-1 names order status as a self-serve outcome. Done means `GET /orders?status=shipped` returns only shipped orders and an unknown status answers 400, not 500.\n\n## Flow\n- read `status` from the query string in `orderHistory` and pass it to `listOrders`\n- map the store's \"unknown status\" error to a 400 with the list of valid statuses\n- add a status picker above the order list\n- test: status=refunded returns only refunded orders; status=bogus returns 400\n\n## Expected impact\nCustomers find in-transit or refunded orders without scrolling. Today an unknown status would throw from the store, so the 400 mapping is part of the change.\n\n## Evaluation\nClaim: user - customers narrow their order list by status\nBefore: 0 routes pass status to listOrders; 3 filter tickets in 180 days\nAfter: GET /orders honours status; filter tickets from the same query\nMethod: count - ticket query plus reading orderHistory\nFalsified if: customers want a date or text search rather than status",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "src/routes/orders.js#orderHistory",
+            "src/orders/store.js#listOrders"
+          ],
+          "score": 1
+        },
+        "confidence": "medium",
+        "confidence_why": "The store quote shows the mechanism directly and 3 tickets ask for it, but only one falls in 90 days; usage of the orders page would raise it.",
+        "doc_impact": [
+          "docs/api.md",
+          "openapi.yaml"
+        ],
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.2",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132045-9462"
+        },
+        "status": "verified",
+        "impact": 5,
+        "impact_why": "Weak: 1 ticket in 90 days, 3 in 180 days, component Orders; +1 for goal G-1 (self-serve order status).",
+        "risk": 2,
+        "category": "product",
+        "score": 35.6,
+        "score_parts": {
+          "impact": 5,
+          "confidence_w": 0.75,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A quarter-day change that unlocks a filter the store already has; low demand but almost no cost.",
+        "predicted_by": "dowser-opportunity@0.3.2:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:24:52.006Z",
+        "first_run_id": "r-20261125132045-9462",
+        "last_run_id": "r-20261125132045-9462",
+        "created_at": "2026-11-25T13:24:45.162Z",
+        "updated_at": "2026-11-25T13:24:52.006Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/orders/store.js:12",
+          "path": "src/orders/store.js",
+          "line": 12,
+          "quote": "function listOrders(customerId, { status, limit = 50 } = {}) {",
+          "added_at": "2026-11-25T13:24:45.162Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/orders/store.js:4",
+          "path": "src/orders/store.js",
+          "line": 4,
+          "quote": "const STATUSES = ['paid', 'packed', 'shipped', 'delivered', 'refunded'];",
+          "added_at": "2026-11-25T13:24:45.162Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/routes/orders.js:7",
+          "path": "src/routes/orders.js",
+          "line": 7,
+          "quote": "  res.json({ orders: listOrders(req.session.userId) });",
+          "added_at": "2026-11-25T13:24:45.162Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-120",
+          "url": "https://pebble.atlassian.net/browse/SHOP-120",
+          "added_at": "2026-11-25T13:24:45.162Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-124",
+          "url": "https://pebble.atlassian.net/browse/SHOP-124",
+          "added_at": "2026-11-25T13:24:45.162Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-127",
+          "url": "https://pebble.atlassian.net/browse/SHOP-127",
+          "added_at": "2026-11-25T13:24:45.162Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "goal",
+          "ref": "G-1",
+          "url": "https://pebble.atlassian.net/goals/G-1",
+          "added_at": "2026-11-25T13:24:45.162Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:24:45.162Z",
+          "run_id": "r-20261125132045-9462"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:24:52.006Z",
+          "run_id": "r-20261125132045-9462"
+        }
+      ]
+    },
+    {
+      "fp": "5c0cbc9d3af57803",
+      "card": {
+        "fp": "5c0cbc9d3af57803",
+        "lens": "opportunity",
+        "kind": "expose-capability",
+        "topic": "guest-checkout-shoppers",
+        "anchors": [
+          "public/checkout.html",
+          "src/checkout/guest.js#allowGuestCheckout",
+          "src/config.js"
+        ],
+        "title": "Turn on guest checkout: it is built but off and has no e-mail field",
+        "rationale": "Shoppers leave at the \"Sign in to pay\" wall for one-off orders. Guest checkout is already built behind PEBBLE_GUEST_CHECKOUT, but the flag is off by default, the checkout page has no e-mail field to use it, and shop owners cannot find how to enable it. Exposing it serves goal G-2 (cut checkout abandonment), which is at risk.",
+        "body": "## Summary\nAdd an e-mail field to the checkout page, document the flag and decide whether guest checkout should be on by default.\n\n## Description\n`allowGuestCheckout` lets a shopper pay with an e-mail instead of an account when the flag is set (`src/checkout/guest.js:9`), and `submitPayment` already consults it (`src/checkout/payment.js:28`). The flag is off unless the environment says `1` (`src/config.js:22`), and the payment form sends no e-mail field (`public/checkout.html:24` is the card field; there is no e-mail input), so even with the flag on the guest path cannot be reached from the page. Query `cart lost OR cart empty OR session expired OR sign in OR guest` and `workaround OR manually OR by hand OR ask support OR copy paste`, since 2026-08-27 (90 days): 3 tickets, component Checkout (SHOP-144 left at the sign-in step, SHOP-184 asked to sign in at pay, SHOP-170 a shop owner asking how to enable guest checkout). Re-run since 2026-05-29 (180 days): 4 (adds SHOP-140, \"had to make an account to buy one gift\"). Goal G-2 (at risk) targets abandonment from 38% to 30%. Done means a shopper without an account can pay with an e-mail address on the default install, or the team decides the default stays off and the flag is documented.\n\n## Flow\n- add an e-mail input to the payment form, shown when the shopper is not signed in\n- document PEBBLE_GUEST_CHECKOUT in docs/configuration.md\n- decide the default (on for new installs is the goal-serving choice)\n- test: with the flag on and no session user, a payment with an e-mail succeeds; without e-mail it answers sign-in-required\n\n## Expected impact\nOne-off buyers pay without creating an account, which attacks G-2 directly. Guest orders change how receipts and order lookups work (the guest.js comment promises a receipt link), so that link must exist before the default flips.\n\n## Evaluation\nClaim: goal - fewer shoppers abandon at the sign-in wall (G-2)\nBefore: guest path unreachable from the checkout page; 3 sign-in-wall tickets in 90 days\nAfter: e-mail field on the page; share of paid orders placed as guest; sign-in-wall tickets from the same query\nMethod: count - order records plus ticket query\nFalsified if: abandonment does not move after guests can pay",
+        "effort": {
+          "size": "M",
+          "days_low": 2,
+          "days_high": 4,
+          "basis": [
+            "src/checkout/guest.js#allowGuestCheckout",
+            "src/checkout/payment.js#submitPayment",
+            "public/checkout.html",
+            "src/config.js"
+          ],
+          "score": 4
+        },
+        "confidence": "medium",
+        "confidence_why": "Code, tickets and an at-risk goal agree, but only 4 tickets name the sign-in wall; checkout funnel data on where shoppers drop would raise it.",
+        "doc_impact": [
+          "docs/configuration.md",
+          "CHANGELOG.md"
+        ],
+        "delivery_risk": {
+          "blast": "medium",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.2",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132045-9462"
+        },
+        "status": "verified",
+        "impact": 5,
+        "impact_why": "Weak: 3 tickets in 90 days, 4 in 180 days, component Checkout; +1 for goal G-2 (cut checkout abandonment, at risk).",
+        "risk": 6,
+        "category": "product",
+        "score": 21.1,
+        "score_parts": {
+          "impact": 5,
+          "confidence_w": 0.75,
+          "effort_div": 1.333,
+          "risk_factor": 0.75,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. The feature was just shipped behind a flag and the goal is at risk; the open question is the default, which the card leaves to the team.",
+        "predicted_by": "dowser-opportunity@0.3.2:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:24:51.803Z",
+        "first_run_id": "r-20261125132045-9462",
+        "last_run_id": "r-20261125132045-9462",
+        "created_at": "2026-11-25T13:24:45.164Z",
+        "updated_at": "2026-11-25T13:24:51.803Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/checkout/guest.js:9",
+          "path": "src/checkout/guest.js",
+          "line": 9,
+          "quote": "  return PEBBLE_GUEST_CHECKOUT && !req.session.userId && typeof req.body.email === 'string';",
+          "added_at": "2026-11-25T13:24:45.164Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/checkout/payment.js:28",
+          "path": "src/checkout/payment.js",
+          "line": 28,
+          "quote": "  if (!req.session.userId && !allowGuestCheckout(req)) {",
+          "added_at": "2026-11-25T13:24:45.164Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/config.js:22",
+          "path": "src/config.js",
+          "line": 22,
+          "quote": "  PEBBLE_GUEST_CHECKOUT: process.env.PEBBLE_GUEST_CHECKOUT === '1',",
+          "added_at": "2026-11-25T13:24:45.164Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "public/checkout.html:24",
+          "path": "public/checkout.html",
+          "line": 24,
+          "quote": "      <input type=\"text\" name=\"card\" inputmode=\"numeric\" placeholder=\"Card number\">",
+          "added_at": "2026-11-25T13:24:45.164Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-140",
+          "url": "https://pebble.atlassian.net/browse/SHOP-140",
+          "added_at": "2026-11-25T13:24:45.164Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-144",
+          "url": "https://pebble.atlassian.net/browse/SHOP-144",
+          "added_at": "2026-11-25T13:24:45.164Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-170",
+          "url": "https://pebble.atlassian.net/browse/SHOP-170",
+          "added_at": "2026-11-25T13:24:45.164Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-184",
+          "url": "https://pebble.atlassian.net/browse/SHOP-184",
+          "added_at": "2026-11-25T13:24:45.164Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "goal",
+          "ref": "G-2",
+          "url": "https://pebble.atlassian.net/goals/G-2",
+          "added_at": "2026-11-25T13:24:45.164Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:24:45.164Z",
+          "run_id": "r-20261125132045-9462"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:24:51.803Z",
+          "run_id": "r-20261125132045-9462"
+        }
+      ]
+    },
+    {
+      "fp": "101fbe45bed3e8b2",
+      "card": {
+        "fp": "101fbe45bed3e8b2",
+        "lens": "opportunity",
+        "kind": "workflow-shortcut",
+        "topic": "resend-receipt-orders",
+        "anchors": [
+          "cli/pebble.js",
+          "src/receipts/email.js#resendReceipt",
+          "src/routes/orders.js#orderDetail"
+        ],
+        "title": "Let customers resend their own receipt from the order page",
+        "rationale": "Customers write to support to get a receipt resent, and support runs an admin command to do it. The resend function already exists. A button on the order page removes the support round trip and serves goal G-1 (self-serve receipts).",
+        "body": "## Summary\nAdd a \"Resend receipt\" action to the order page that calls the existing resend function.\n\n## Description\n`resendReceipt` sends an order's receipt again (`src/receipts/email.js:22`); its doc comment says support staff run it from the admin CLI when a customer writes in, and the CLI is its only caller (`cli/pebble.js:28`). No customer route reaches it (the order routes are history and detail only). Query `receipt OR resend OR invoice`, since 2026-08-27 (90 days): 2 tickets (SHOP-135, SHOP-138; SHOP-191 mentions a receipt but asks for tracking, so not counted). Re-run since 2026-05-29 (180 days): 3 tickets, all component Checkout, label receipts (SHOP-131, 135, 138). SHOP-138 is the third time that customer wrote in; SHOP-131 and SHOP-135 ask for a button to do it themselves. Goal G-1 names receipts as a self-serve outcome. Done means a signed-in customer can resend the receipt of their own order without support.\n\n## Flow\n- add `POST /orders/:id/receipt` that checks the order belongs to the session's customer and calls `resendReceipt`\n- add a Resend receipt button with a confirmation message on the order page\n- rate-limit to a few resends per order per day\n- test: the owner gets {resent: true}; another customer gets 404\n\n## Expected impact\nReceipt tickets stop reaching support. SHOP-135's receipt went to an old address: a resend to the same address does not solve that case, so changing the e-mail stays a support task.\n\n## Evaluation\nClaim: goal - customers get their receipt again without support (G-1)\nBefore: 3 receipt-resend tickets in 180 days; resendReceipt callable only from the admin CLI\nAfter: 1 customer route calls resendReceipt; resend tickets from the same query\nMethod: count - ticket query plus git grep for resendReceipt callers\nFalsified if: most receipt tickets are about a wrong e-mail address, which a resend cannot fix",
+        "effort": {
+          "size": "S",
+          "days_low": 0.5,
+          "days_high": 1.5,
+          "basis": [
+            "src/receipts/email.js#resendReceipt",
+            "src/routes/orders.js#orderDetail",
+            "src/server.js"
+          ],
+          "score": 2
+        },
+        "confidence": "medium",
+        "confidence_why": "Tickets, goal and a ready function agree, but demand is 3 tickets in 180 days; support's own count of resends run by hand would raise it.",
+        "doc_impact": [
+          "docs/receipts.md",
+          "docs/api.md",
+          "openapi.yaml"
+        ],
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.2",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132045-9462"
+        },
+        "status": "verified",
+        "impact": 5,
+        "impact_why": "Weak: 2 tickets in 90 days, 3 in 180 days, component Checkout; +1 for goal G-1 (self-serve receipts).",
+        "risk": 3,
+        "category": "product",
+        "score": 30.4,
+        "score_parts": {
+          "impact": 5,
+          "confidence_w": 0.75,
+          "effort_div": 1.111,
+          "risk_factor": 0.9,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A half-day shortcut that removes a manual support step and is named by an active goal.",
+        "predicted_by": "dowser-opportunity@0.3.2:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:24:51.501Z",
+        "first_run_id": "r-20261125132045-9462",
+        "last_run_id": "r-20261125132045-9462",
+        "created_at": "2026-11-25T13:24:45.159Z",
+        "updated_at": "2026-11-25T13:24:51.501Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/receipts/email.js:22",
+          "path": "src/receipts/email.js",
+          "line": 22,
+          "quote": "async function resendReceipt(orderId) {",
+          "added_at": "2026-11-25T13:24:45.159Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "cli/pebble.js:28",
+          "path": "cli/pebble.js",
+          "line": 28,
+          "quote": "    console.log(JSON.stringify(await resendReceipt(id)));",
+          "added_at": "2026-11-25T13:24:45.159Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/server.js:18",
+          "path": "src/server.js",
+          "line": 18,
+          "quote": "  ['GET', /^\\/orders\\/(\\d+)$/, orderDetail],",
+          "added_at": "2026-11-25T13:24:45.159Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-131",
+          "url": "https://pebble.atlassian.net/browse/SHOP-131",
+          "added_at": "2026-11-25T13:24:45.159Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-135",
+          "url": "https://pebble.atlassian.net/browse/SHOP-135",
+          "added_at": "2026-11-25T13:24:45.159Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-138",
+          "url": "https://pebble.atlassian.net/browse/SHOP-138",
+          "added_at": "2026-11-25T13:24:45.159Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "goal",
+          "ref": "G-1",
+          "url": "https://pebble.atlassian.net/goals/G-1",
+          "added_at": "2026-11-25T13:24:45.159Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:24:45.159Z",
+          "run_id": "r-20261125132045-9462"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:24:51.501Z",
+          "run_id": "r-20261125132045-9462"
+        }
+      ]
+    },
+    {
+      "fp": "0e0c305990a71ec1",
+      "card": {
+        "fp": "0e0c305990a71ec1",
+        "lens": "opportunity",
+        "kind": "expose-capability",
+        "topic": "parcel-tracking-orders",
+        "anchors": [
+          "src/orders/store.js",
+          "src/routes/orders.js#orderDetail",
+          "src/shipping/tracking.js#trackingUrl"
+        ],
+        "title": "Show the carrier tracking link on the order page",
+        "rationale": "Eight tickets in 90 days ask where a shipped order is. The shop already builds a carrier tracking link for each shipped order, but prints it only on the paper packing slip inside the parcel. Showing it on the order page serves goal G-1 (self-serve order status).",
+        "body": "## Summary\nReturn the existing tracking link with each shipped order and show it on the order page.\n\n## Description\n`trackingUrl` builds a PostNL, DHL or UPS tracking link from an order's carrier and parcel code (`src/shipping/tracking.js:14`). Its only caller is the packing-slip job (`src/jobs/packing-slips.js:12`), so the customer sees the link only once the parcel has arrived. The order store leaves carrier and parcel code out of what a customer sees (`src/orders/store.js:6`), and `GET /orders/:id` returns that row as is (`src/routes/orders.js:16`). Queries `feature request OR please add OR would be great OR is there a way OR can you add` and `tracking OR track OR parcel OR carrier OR where is my order OR shipped`, since 2026-08-27 (90 days): 8 tickets, all component Shipping, label where-is-my-order (SHOP-181, 183, 185, 187, 189, 191, 194, 197). SHOP-194 is the same customer as SHOP-183, so 7 customers. The same query over 180 days returns the same 8: the demand is recent, not fading. SHOP-197 names the packing-slip link directly. Goal G-1 names order status as a self-serve outcome. Done means a shipped order's detail response and page carry a tracking link.\n\n## Flow\n- add a `tracking_url` field to `orderDetail` (and the history list) computed with `trackingUrl` from carrier and tracking_code, without exposing the raw columns\n- show a \"Track your parcel\" link on the order page when the field is present\n- test: a shipped order with carrier dhl returns the DHL link; a paid order returns none\n\n## Expected impact\nCustomers follow their own parcel; \"where is my order\" tickets should drop, which is the largest single support theme in the window. The store comment says carrier and parcel code \"stay with the warehouse\", so the team should confirm it is fine to show the derived link.\n\n## Evaluation\nClaim: goal - customers answer their own order-status question (G-1)\nBefore: 8 where-is-my-order tickets in 90 days; 0 customer routes call trackingUrl\nAfter: 1 customer route calls trackingUrl; where-is-my-order tickets per month from the same query\nMethod: count - ticket query plus git grep for trackingUrl callers\nFalsified if: most such tickets concern parcels whose carrier page itself shows no progress",
+        "effort": {
+          "size": "S",
+          "days_low": 1,
+          "days_high": 2,
+          "basis": [
+            "src/shipping/tracking.js#trackingUrl",
+            "src/routes/orders.js#orderDetail",
+            "src/orders/store.js#getOrder"
+          ],
+          "score": 2
+        },
+        "confidence": "high",
+        "confidence_why": "Eight tickets, an active goal and a ready helper agree; confirming the warehouse is fine to show the link would settle the one open question.",
+        "doc_impact": [
+          "docs/api.md",
+          "openapi.yaml"
+        ],
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.2",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132045-9462"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "table",
+            "message": "All 8 where-is-my-order asks in 90 days sit in Shipping, and the tracking link already exists",
+            "alt": "Table of where-is-my-order tickets created in the last 90 days, grouped by Jira component: Shipping 8 tickets from 7 customers, all 8. The code builds a tracking link with trackingUrl but only the packing-slip job calls it.",
+            "refs": [
+              "SHOP-181",
+              "SHOP-183",
+              "SHOP-185",
+              "SHOP-189",
+              "SHOP-197",
+              "src/shipping/tracking.js:14"
+            ],
+            "data": {
+              "columns": [
+                "Component or label",
+                "Tickets (90 days)",
+                "Cited",
+                "Code today"
+              ],
+              "rows": [
+                [
+                  "Shipping / where-is-my-order",
+                  "8 (7 customers)",
+                  "SHOP-181, 183, 185, 187, 189, 191, 194, 197",
+                  "trackingUrl, packing slip only"
+                ],
+                [
+                  "All",
+                  "8 (7 customers)",
+                  "8",
+                  "1 helper, 0 customer routes"
+                ]
+              ],
+              "highlight": [
+                0
+              ]
+            }
+          }
+        ],
+        "impact": 7,
+        "impact_why": "Medium: 8 tickets (7 customers) in 90 days, component Shipping; +1 for goal G-1 (self-serve order status).",
+        "risk": 3,
+        "category": "product",
+        "score": 53.9,
+        "score_parts": {
+          "impact": 7,
+          "confidence_w": 0.95,
+          "effort_div": 1.111,
+          "risk_factor": 0.9,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "mvp": true,
+        "mvp_rule": "top-score",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. Largest support theme in the window, a ready helper and an active goal: a small exposure with clear demand is rarely turned down.",
+        "predicted_by": "dowser-opportunity@0.3.2:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:24:51.202Z",
+        "first_run_id": "r-20261125132045-9462",
+        "last_run_id": "r-20261125132045-9462",
+        "created_at": "2026-11-25T13:24:45.143Z",
+        "updated_at": "2026-11-25T13:24:51.202Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/shipping/tracking.js:14",
+          "path": "src/shipping/tracking.js",
+          "line": 14,
+          "quote": "function trackingUrl(order) {",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/jobs/packing-slips.js:12",
+          "path": "src/jobs/packing-slips.js",
+          "line": 12,
+          "quote": "    const link = trackingUrl(o);",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/orders/store.js:6",
+          "path": "src/orders/store.js",
+          "line": 6,
+          "quote": "const COLUMNS = 'id, customer_id, created_at, status, items, total, currency';",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "code",
+          "ref": "src/routes/orders.js:16",
+          "path": "src/routes/orders.js",
+          "line": 16,
+          "quote": "  res.json({ order });",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-181",
+          "url": "https://pebble.atlassian.net/browse/SHOP-181",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-183",
+          "url": "https://pebble.atlassian.net/browse/SHOP-183",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-185",
+          "url": "https://pebble.atlassian.net/browse/SHOP-185",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-187",
+          "url": "https://pebble.atlassian.net/browse/SHOP-187",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-189",
+          "url": "https://pebble.atlassian.net/browse/SHOP-189",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-191",
+          "url": "https://pebble.atlassian.net/browse/SHOP-191",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-194",
+          "url": "https://pebble.atlassian.net/browse/SHOP-194",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "ticket",
+          "ref": "SHOP-197",
+          "url": "https://pebble.atlassian.net/browse/SHOP-197",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        },
+        {
+          "run_id": "r-20261125132045-9462",
+          "type": "goal",
+          "ref": "G-1",
+          "url": "https://pebble.atlassian.net/goals/G-1",
+          "added_at": "2026-11-25T13:24:45.143Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:24:45.143Z",
+          "run_id": "r-20261125132045-9462"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:24:51.202Z",
+          "run_id": "r-20261125132045-9462"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "kept": [
+    "P01",
+    "P16",
+    "P11",
+    "P15",
+    "P06",
+    "P14",
+    "P19",
+    "P09",
+    "P04",
+    "P07",
+    "P17",
+    "P03",
+    "P02",
+    "P08",
+    "P12",
+    "P13"
+  ],
+  "approved": [
+    "P01",
+    "P16",
+    "P11",
+    "P09",
+    "P04",
+    "P07",
+    "P17",
+    "P15",
+    "P06",
+    "P14",
+    "P19",
+    "P03",
+    "P02",
+    "P08",
+    "P12",
+    "P13"
+  ],
+  "items": {
+    "C1": [
+      "P01"
+    ],
+    "C2": [
+      "P16",
+      "P11"
+    ],
+    "C4": [
+      "P09",
+      "P04"
+    ],
+    "C3": [
+      "P07",
+      "P04",
+      "P17"
+    ],
+    "S1": [
+      "P15",
+      "P06",
+      "P14",
+      "P19"
+    ],
+    "S2": [
+      "P03",
+      "P17"
+    ],
+    "S3": [
+      "P02",
+      "P08",
+      "P12"
+    ],
+    "L1": [
+      "P17",
+      "P04",
+      "P13"
+    ]
+  },
+  "approved_items": [
+    "C1",
+    "C2",
+    "C4",
+    "C3",
+    "S1",
+    "S2",
+    "S3",
+    "L1"
+  ],
+  "dropped": {
+    "P10": "peers 2.5; would read Jira text into the skill against the retention promise; value premise (topic-summary token overlap) untested",
+    "P05": "Jira/Rovo lookup surface belongs to the triage-inbox hunt; Rovo agent not live-tested",
+    "P18": "premise (quote-omit evidence-digest mismatch, double resurfacing baseline) not reproduced; if true a defect for the backlog, not a value move"
+  },
+  "thesis": "Turn Dowser's memory from a log the prompt may read into a team model the store enforces and scores: every verdict, wherever it is made, reaches the team's memory, steers the next scan, binds at the store door, and is measured honestly.",
+  "judge": "claude-opus-5-5",
+  "landed_items": [
+    "C1",
+    "C2",
+    "C4",
+    "C3",
+    "S1",
+    "S2",
+    "S3",
+    "L1"
+  ],
+  "landed": [
+    "P01",
+    "P16",
+    "P11",
+    "P09",
+    "P04",
+    "P07",
+    "P17",
+    "P15",
+    "P06",
+    "P14",
+    "P19",
+    "P03",
+    "P02",
+    "P08",
+    "P12",
+    "P13"
+  ]
+}
