@@ -1,98 +1,154 @@
 # Dowser
 
-Dowser finds what your product should do next. It joins user pain, code capability and
-organizational intent into evidence-backed backlog proposals.
+**Dowser tells a software team what to build next, and shows the evidence.**
 
-**Status: design.** The original plan (cloud scans on Forge, Codegeist 2026) is in
-[docs/project-documentation.md](docs/project-documentation.md). The working deviation: scans run
-**locally**, as a skill in an LLM CLI (Claude Code, Codex CLI) against a checked-out repo. The
-skill carries the procedures and a per-project memory that learns from triage, and its scripts
-connect to the core architecture.
+AI made code cheap to write. Deciding *what* to write is now the bottleneck, and most backlogs are guesses.
+Dowser reads your repository, your Jira tickets and your Confluence pages, and asks four questions:
 
-## Use
+| Lens | The question it asks |
+| --- | --- |
+| Opportunity | What do users ask for that the code almost supports? |
+| UX friction and wellbeing | Where do users struggle, get stuck or get hurt? |
+| Doc drift | Which docs no longer tell the truth about the code? |
+| Security and CRA | What is unsafe, or would fail the EU Cyber Resilience Act? |
 
-### Install
+Each answer is a proposal card: a title, why it matters, **quoted evidence** (code lines, tickets, doc
+passages), impact, effort and confidence. Every quote is checked against the source before the card is shown,
+and a card whose evidence cannot be found is dropped. Your team accepts, rejects, snoozes or merges each card
+in a triage inbox in Jira. An accepted card becomes a Jira issue. A rejected card, with its reason, teaches the
+next scan what not to propose again.
 
-You need Node.js 22.13 or newer and either Claude Code or Codex CLI. From a clone of this
-repository:
+Built for **Codegeist 2026** (Apps for Software Teams) on Atlassian Forge. Demo video and installation link:
+see the Devpost submission.
 
-```sh
-node skill/install.mjs --harness claude              # -> ~/.claude/skills/dowser
-node skill/install.mjs --harness codex               # -> $CODEX_HOME/skills/dowser (~/.codex/skills/dowser)
-node skill/install.mjs --harness codex --dry-run     # print the plan, change nothing
-node skill/install.mjs --check --harness claude      # is a newer release out? (npm run check-update)
-```
-
-`--scope project` installs into the current folder instead (`.claude/skills/dowser` or
-`.agents/skills/dowser`). `--dev-link` links the installed skill to this checkout, so edits apply
-at once. `--check [--from <git url or path>]` compares the installed copy with the newest release
-tag (see Updating). Exit codes: 0 ok (for `--check`: checked, behind or not), 2 bad arguments,
-3 cannot install (for `--check`: nothing installed, or no source to compare with), 4 `--check`
-could not list the release tags.
-
-### Updating
-
-A copy install does not follow this repository. It records what it is in `install.json` beside the
-skill (version, harness, scope, install time, and the source commit and repository). `node
-skill/install.mjs --check --harness claude` (or `npm run check-update`) lists the source's release
-tags (`vX.Y.Z`) and prints a notice when a newer one exists. It is the only network call, made only
-when you ask; no scan checks for updates. To update, `git pull` here and run the installer again
-with the same arguments. A `--dev-link` install follows the checkout, so `git pull` alone updates
-it. Security fixes go to the newest release only: see [SECURITY.md](SECURITY.md).
-
-### First run
-
-Open Claude Code or Codex CLI inside the project you want to scan, and type:
+## How it works
 
 ```
-/dowser                       # sweep the whole project
+ your repo ──► Dowser skill in Claude Code / Codex ──► rovo:mcp tools ──► Dowser for Jira
+   (local)       4 lenses, verified evidence,           (13 tools)          triage inbox, issues,
+                 per-project memory                                         evidence panel, Confluence byline
+        ▲                                                                          │
+        └──────────────── verdicts flow back before the next scan ◄────────────────┘
+```
+
+- **The skill** (`skill/`) runs on your machine inside Claude Code or Codex CLI, with the model you already
+  use. It never edits the project it scans. Its memory lives in `~/.dowser/`.
+- **Dowser for Jira** (`forge/`) is a Forge app with five parts:
+  - a `rovo:mcp` server whose tools a coding agent calls: push proposals, pull verdicts, read tickets and pages
+    as sources;
+  - a Jira triage inbox, an opportunity map and a Learning tab;
+  - an evidence panel on every issue Dowser created;
+  - a doc-drift byline on Confluence pages;
+  - a Rovo agent that lists, explains and decides proposals in chat.
+- **The contract** between the two is `docs/contracts/forge-mcp-2.md`.
+
+## Try it in 60 seconds (no local setup)
+
+1. Install **Dowser for Jira** from the installation link in the submission.
+2. Open **Apps > Dowser > Inbox** in Jira and choose **Load the sample**. The sample is a real Dowser scan of this
+   public repository, not mock data.
+3. Triage a few cards: **Accept** creates a Jira issue (labelled `dowser-sample`), **Reject** asks for a reason,
+   and **Snooze** takes a date. The keyboard works too (`j`/`k`, then the letters shown on the buttons).
+4. Open the created issue and choose **Dowser evidence** from its app actions to see where the card came from.
+5. When you are done, choose **Remove sample data**.
+
+## Connect a coding agent (the MCP path)
+
+1. **Enable the tools** (site admin, once). Go to admin.atlassian.com > your organization > **Apps** >
+   **Sites** > your site > **Connected apps**, and expand **Dowser**. Then choose **View app details** >
+   **Details** > **TOOLS** > **Enable tools**.
+2. **Add the server** to your agent:
+
+   ```sh
+   # Claude Code (then run /mcp to sign in)
+   claude mcp add --transport http dowser https://mcp.atlassian.com/forge/68371a5c-644f-4311-b1c8-8d9582995796
+   ```
+
+   ```toml
+   # Codex CLI: ~/.codex/config.toml, then `codex mcp login dowser`
+   [mcp_servers.dowser]
+   url = "https://mcp.atlassian.com/forge/68371a5c-644f-4311-b1c8-8d9582995796"
+   ```
+
+3. **Install the skill** (Node.js 22.13 or newer) from a clone of this repository:
+
+   ```sh
+   node skill/install.mjs --harness claude     # -> ~/.claude/skills/dowser
+   node skill/install.mjs --harness codex      # -> ~/.codex/skills/dowser
+   ```
+
+4. Open the agent inside any repository and type `/dowser`. In Codex, say "use the dowser skill". The kept
+   proposals land in the Jira inbox. The decisions made there come back on the next scan.
+
+The **Settings** tab's setup checklist counts the tool calls that have reached Dowser, so you can see that the
+connection works. Every tool runs as the signed-in person and reads only what that person can see. Details:
+[docs/forge-app.md](docs/forge-app.md#connect-an-external-mcp-client).
+
+## Using the skill
+
+```
+/dowser                          # sweep the whole project
 /dowser goal: self-serve reporting
 /dowser area: src/checkout
+/dowser build DW-12              # implement one accepted item on a branch (never commits or pushes by itself)
 ```
 
-(In Codex, ask for the skill by name if `/dowser` is not offered: "use the dowser skill".)
+- **Two modes.** *Developer* mode is dense, with file and line inline. *Guided* mode uses plain language for
+  product people. Dowser asks which one on the first run. Say "switch to guided" or "switch to developer" at any time.
+- **A ranked budget.** A scan shows its 16 best cards, each lens's top pick first. The rest wait in reserve and
+  are never thrown away.
+- **Memory that learns.** Rejected, merged and snoozed items stay suppressed across later scans. After repeated
+  rejections for the same reason, Dowser offers a rule. Accepted items become examples for the lens.
+- **Earned trust.** Where Dowser's predicted verdicts keep matching yours, it may pre-sort a card into the inbox,
+  marked "machine pre-triaged". Acceptance always stays human.
+- **Incremental scans.** The first scan reads the whole project. Later scans read what changed, with a full scan
+  every 14 days.
+- **Works offline from Jira.** Without the Forge connection, Dowser runs on code and docs only and says which
+  lenses were partial.
+- **Privacy.** `prefs set quotes=omit` pushes a hash of each quoted line instead of its text. See
+  [SECURITY.md](SECURITY.md).
 
-On the first run Dowser asks whether you want **developer** or **guided** mode, and remembers the
-answer. It checks the environment, then runs four lenses: Opportunity, UX friction and
-wellbeing, Doc drift, and Security and CRA. It re-checks every quoted line of evidence against
-the code, scores every proposal and shows you the top 16 (each lens's top pick first); the rest
-are kept in reserve, never thrown away. You keep, reject (with a reason), snooze or merge
-each one, except the cards Dowser pre-sorts: where its predictions have earned trust (technical
-findings such as doc drift and security start there), a ranked card it expects you to accept
-skips this dialog and goes to the inbox marked "machine pre-triaged". Dowser names those cards
-when it skips them, and you still accept, reject or snooze each one in Jira; Dowser never
-accepts anything itself. When the Dowser Forge app is connected, the proposals you kept go to the Dowser inbox
-in Jira, and the decisions made there come back into Dowser's memory before the next scan.
+Updating: `node skill/install.mjs --check --harness claude` tells you when a newer release tag exists. Then
+`git pull` and run the installer again. A `--dev-link` install follows the checkout.
 
-Without the Forge connection Dowser still runs, on code and docs only. It tells you which lenses
-were partial and why. To connect the Jira inbox, install the Dowser for Jira app on your site
-([docs/forge-app.md](docs/forge-app.md#install-on-a-development-site)), then add its MCP server to
-Claude Code or Codex ([Connect an external MCP client](docs/forge-app.md#connect-an-external-mcp-client)).
+## Does it work? Dowser on Dowser
 
-The first scan reads the whole project. Later scans read only what changed since the last one,
-with a full scan again every 14 days, or when the last scanned version is gone from the history.
+Dowser was hardened by scanning itself ten times, with an agent playing the team: deciding every card, building
+what it accepted and rating the outcome ([docs/evals/campaign/REPORT.md](docs/evals/campaign/REPORT.md)).
 
-Dowser never changes the project it scans. Its memory lives in `~/.dowser/`, outside the project.
+| | Result |
+| --- | --- |
+| Proposals | 65, and every one was real when checked against the code |
+| Verdicts | 58 accepted, 3 snoozed, 2 merged, 2 rejected |
+| Outcomes of built items | 48 right, 10 partly, 0 wrong |
+| Cost | $51.67 for all ten scans ($3.54 to $6.91 per incremental scan) |
 
-### Developer or guided
+Among the finds were a high-severity XSS advisory in a dependency bundled into the Jira app's UI, and a contract
+field silently dropped between the skill and the app while every test on both sides passed. The report also
+lists what Dowser could not see: runtime crashes and code structure.
 
-| | Developer | Guided |
-| --- | --- | --- |
-| For | people who read code | product managers and others who do not |
-| Triage | an overview table of every proposal first, then the cards | the same, in plain words |
-| Cards | file and line inline, fingerprint shown | title and rationale first, evidence behind "show evidence" |
-| Setup problems | the failing check | one plain-language fix at a time |
-| Words | git and code terms | no "commit", "diff" or "SHA" |
+## Status and limits
 
-Switch at any time by saying "switch to guided" (or "developer"). Cards are short by default; say
-"full cards" to add each card's summary and description, or "compact" to go back. Say "share as markdown"
-to get the kept proposals of the last scan as markdown for a doc or a slide (evidence by reference, no
-quoted code). Teams that must not send source lines to Jira set `prefs set quotes=omit`: pushed cards
-then carry a hash of each quoted line instead of its text (SECURITY.md). Ask "why this one?" about any
-proposal: Dowser answers from the evidence it stored and does not rescan.
+- Pre-release (0.x). The Forge app runs on Jira and Confluence Cloud.
+- Teamwork Graph goals are read only once Atlassian allowlists the app. Until then, the Opportunity lens runs
+  without goals and says so.
+- Scanning needs Claude Code or Codex CLI on your machine. Dowser does not run a model on Forge.
 
 ## Develop
 
-Security problems: see [SECURITY.md](SECURITY.md). Gates: `npm run typecheck` and `npm test`. Layout and rules for agents are in
-[AGENTS.md](AGENTS.md). Design runs live in `.spark/` (gitignored); the overlay is
-`.claude/spark/config.md`.
+| What | Where |
+| --- | --- |
+| Agent rules, layout and gates | [AGENTS.md](AGENTS.md) |
+| Forge app: modules, data, surfaces | [docs/forge-app.md](docs/forge-app.md) |
+| The skill-to-app contract | [docs/contracts/forge-mcp-2.md](docs/contracts/forge-mcp-2.md) |
+| Local memory model | [docs/data-model.md](docs/data-model.md) |
+| Browser tests | [e2e/README.md](e2e/README.md) |
+| Security reports | [SECURITY.md](SECURITY.md) |
+
+Gates: `npm run typecheck` and `npm test`. When `forge/` changes, also run `npm run forge:typecheck`,
+`npm run forge:test` and `npm run forge:check-shared`. Run the real Forge core locally with no Jira site:
+`npm run local:forge`, then `npm run local:ui`.
+
+## License
+
+[MIT](LICENSE)

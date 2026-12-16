@@ -1,6 +1,7 @@
 {
   "name": "dowser-forge",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Dowser for Jira: the Forge app behind forge-mcp-2 (inbox, evidence panel, Rovo agent, rovo:mcp tools).",
   "type": "module",
