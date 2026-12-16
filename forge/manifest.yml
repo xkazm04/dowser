@@ -12,6 +12,15 @@ app:
       required: true
     confluence:
       required: false
+  rovo:
+    tag: dowser
+    description: Evidence-backed backlog proposals from code scans, triaged in Jira and pulled by agents
+    keywords:
+      - backlog
+      - triage
+      - proposals
+      - evidence
+      - doc-drift
 
 modules:
   sql:
