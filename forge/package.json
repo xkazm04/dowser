@@ -17,12 +17,12 @@
     "build:ui": "npm --prefix static/app run build"
   },
   "dependencies": {
-    "@forge/api": "^8.4.0",
+    "@forge/api": "^8.6.0",
     "@forge/resolver": "^2.0.2",
-    "@forge/sql": "^4.0.9"
+    "@forge/sql": "^4.0.12"
   },
   "devDependencies": {
-    "@types/node": "~26.6.6",
+    "@types/node": "~26.6.12",
     "typescript": "~7.0.2"
   },
   "overrides": {
