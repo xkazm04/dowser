@@ -124,3 +124,63 @@ Still to do for v2:
    not a live build.
 3. App UI tonight: P1 only (recommended, about 3 to 4 hours with gates), or P1 and P2.
 4. Voice: the operator's own voice (recommended; judges respond to a person), or captions with music only.
+
+## 7. Decided (operator, 2026-12-20 evening) and what was done overnight
+
+Decisions: the story is **managing the backlogs of several projects with cross-project analysis**; the spine case is
+**docs that lie**, with **scan quality that improves from the team's decisions**; the **fix scene is in**; **all of
+the Forge UI** gets a styling pass (P1 and P2 at least); the voice-over is an **ElevenLabs voice** cast once the
+picture is ready.
+
+Done (commit `9ff7be8`, gates green: typecheck, 394 + 301 unit tests, shared check, UI build, e2e fixture + local
+136/136 after the fixes below):
+
+- `components/polish.css`, loaded last, every colour an ADS token (light and dark checked). Card detail: score pill,
+  impact / effort / confidence / evidence as tiles in words, "Dowser predicts" callout, "Docs to update" chips,
+  supporting views as cards, evidence as file excerpts with a path header; the formula, predictor id and delivery
+  risk behind "How this was scored". "MVP" reads "Top pick", "Machine pre-triaged" reads "Agent pre-checked",
+  "single owner" reads "one person knows this code".
+- Dialogs: reject reasons as tiles (two columns, keyboard numbers kept); the Accept preview reads as the Jira issue
+  (type, key, label, summary).
+- Learning: four headline numbers (accepted, repeats, rules learned, top reason to say no); rule offers read "Dowser
+  suggests a rule"; **All projects** shows the portfolio: company-wide numbers, lens yield across projects, one row
+  per project (one `reflect.data` call per inbox, no backend change).
+- Confluence: the banner leads with "This page may be out of date"; the byline shows "The page says" with the stale
+  text struck through, and "Draft the fix as a comment" as the primary button.
+- `tools/demo/shots.mjs` screenshots every surface (fixture) for review; `record.mjs` / `compose.mjs` are the v2
+  recorder (not yet rendered end to end).
+
+### Real material for the new story (all three repositories are public)
+
+| Project | Store | Doc drift cards | Best "docs that lie" cards |
+| --- | --- | --- | --- |
+| Plumbline | `~/.dowser/projects/github-com-xkazm04-plumbline` (1 run) | 6 | "README quickstart verifies against a trust file no step creates" (72.2); "Desk's publish steps sign before writing the lock, so the signature fails" (72.2) |
+| Personas | `~/.temper/homes/personas-temper/...` (6 runs) | 27 | "Schedules guide sends readers to a backfill action that no screen has"; "Docs send people to a catalog audit script that was deleted" |
+| Dowser | `~/.dowser/projects/github-com-xkazm04-dowser` (4 runs) and the temper store (8 runs) | 50 | "Getting-started guide says Dowser never edits your project, but build mode does" |
+
+Self-improvement proof that is real and quotable (campaign report, 10 scans, simulated team, say so on screen):
+every rejected, snoozed and merged item stayed out of every later scan, including a rejected one with fresh ticket
+demand; `partly` outcome ratings made the next scan frame follow-ups; 65 of 65 cards real.
+
+### Revised arc (about 2:30)
+
+| Time | Beat | On screen |
+| --- | --- | --- |
+| 0:00 | Hook | A Confluence page with the banner "This page may be out of date"; the byline: "The page says ..." struck through |
+| 0:10 | Promise | Card: "Dowser reads your code and tells you where your docs, UX and security drifted" |
+| 0:16 | Portfolio | Learning, All projects: 3 projects, open proposals, which lens pays off where |
+| 0:30 | Scan | Claude Code, `/dowser` on one project (condensed from a real run, labelled) |
+| 0:45 | Decide | Inbox: the README quickstart card; tiles, contract-vs-code view, the quote; Accept, the issue preview |
+| 1:10 | Say no | Reject weak cards with a reason; Learning shows "Dowser suggests a rule"; accept the rule |
+| 1:30 | It improves | Next push: 0% repeats, the rejected kind stays out; the campaign numbers |
+| 1:50 | Fix | `/dowser build DW-n` fixes the doc; the diff; the issue moves on; the banner is gone |
+| 2:15 | Proof, try it | 65 of 65 real; install, Load the sample |
+
+### Still open
+
+1. Demo data: seed the local stack (or the live site) with the three projects' real outboxes, then the triage
+   history that produces a rule offer; check the core's rule-drafting condition first.
+2. The fix scene for real: `/dowser build` on a Personas doc-drift card in a branch (Personas law: commit on a branch,
+   never push). This is a paid agent run on a public repo, so it waits for the operator's go. Plumbline is not on
+   the allowed scan list, so its cards can be shown but not built.
+3. Render the v2 recorder end to end on the new scene, then the ElevenLabs voice to the final cut.
