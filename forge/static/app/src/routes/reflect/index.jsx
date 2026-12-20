@@ -17,6 +17,7 @@ import { LensDot } from '../inbox/parts.jsx';
 import { safeHref } from '../../safeHref.js';
 import { SampleStrip, defaultInbox, inboxOption, sampleShown } from '../../components/SampleStrip.jsx';
 import { ToastRegion } from '../../components/Toast.jsx';
+import { Portfolio } from './Portfolio.jsx';
 import { useCommitWindow } from '../../components/useCommitWindow.js';
 
 function useReflect(projectKey) {
@@ -39,6 +40,9 @@ function useReflect(projectKey) {
   return { ...state, reload: () => fetchData(false), refresh: () => fetchData(true), patch };
 }
 
+/** The select value of the portfolio view (every inbox); no project key can be "*". */
+const ALL = '*';
+
 export default function Reflect({ context }) {
   const inboxes = useAsync(() => call('settings.get').then((r) => r.inboxes ?? []), []);
   const [projectKey, setProjectKey] = useState('');
@@ -48,7 +52,7 @@ export default function Reflect({ context }) {
     if (list.length > 0) setProjectKey(defaultInbox(list));
   }, [inboxes.status, inboxes.data, projectKey]);
   const cw = useCommitWindow();
-  const sample = inboxes.status === 'ready' ? sampleShown(inboxes.data, projectKey) : undefined;
+  const sample = inboxes.status === 'ready' && projectKey !== ALL ? sampleShown(inboxes.data, projectKey) : undefined;
 
   return (
     <main className="dwr-page">
@@ -59,6 +63,7 @@ export default function Reflect({ context }) {
           <label className="dwr-field">
             <span className="dwr-visually-hidden">Inbox</span>
             <select className="dwr-select" value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
+              {inboxes.data.length > 1 && <option value={ALL}>All projects ({inboxes.data.length})</option>}
               {inboxes.data.map((i) => <option key={i.project_key} value={i.project_key}>{inboxOption(i, i.open ?? 0)}</option>)}
             </select>
           </label>
@@ -74,7 +79,8 @@ export default function Reflect({ context }) {
           <p>An inbox appears when a scan first pushes proposals. Run <code>/dowser</code> in Claude Code or Codex, in the repository.</p>
         </section>
       )}
-      {projectKey && <Body key={projectKey} projectKey={projectKey} />}
+      {projectKey === ALL && inboxes.status === 'ready' && <Portfolio inboxes={inboxes.data} onOpen={setProjectKey} />}
+      {projectKey && projectKey !== ALL && <Body key={projectKey} projectKey={projectKey} />}
       <ToastRegion cw={cw} />
     </main>
   );
@@ -125,6 +131,49 @@ export function digestLines(d) {
   return lines;
 }
 
+/**
+ * The headline numbers above the digest: what was accepted, how much of the last push repeated, the rules Dowser has
+ * learned from the decisions, and the top reason to say no. Each tile states its number in words too.
+ * @param {{d: any}} p
+ */
+function Kpis({ d }) {
+  const proposed = (d.lens_yield ?? []).reduce((n, y) => n + y.proposed, 0);
+  const accepted = (d.lens_yield ?? []).reduce((n, y) => n + y.accepted, 0);
+  const latest = (d.pushes ?? [])[0];
+  const rules = d.rules ?? [];
+  const learned = rules.filter((x) => x.state === 'accepted').length;
+  const offered = rules.filter((x) => x.state === 'offered').length;
+  const rejects = d.rejects ?? [];
+  const byReason = new Map();
+  for (const x of rejects) byReason.set(x.reason, (byReason.get(x.reason) ?? 0) + x.count);
+  const top = [...byReason.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (proposed === 0 && !latest && rules.length === 0) return null;
+  return (
+    <div className="dwr-kpis" aria-hidden="true">
+      <div className="dwr-kpi dwr-kpi--good">
+        <span className="dwr-kpi__label">Accepted</span>
+        <span className="dwr-kpi__value">{proposed > 0 ? `${Math.round((accepted / proposed) * 100)}%` : '-'}</span>
+        <span className="dwr-kpi__note">{accepted} of {proposed} proposals</span>
+      </div>
+      <div className="dwr-kpi">
+        <span className="dwr-kpi__label">Repeats in the last scan</span>
+        <span className="dwr-kpi__value">{latest?.dup_rate !== undefined ? `${Math.round(latest.dup_rate * 100)}%` : latest ? '0%' : '-'}</span>
+        <span className="dwr-kpi__note">{latest ? `${latest.created} new, ${latest.updated} already known` : 'No scan yet'}</span>
+      </div>
+      <div className="dwr-kpi dwr-kpi--brand">
+        <span className="dwr-kpi__label">Rules learned</span>
+        <span className="dwr-kpi__value">{learned}</span>
+        <span className="dwr-kpi__note">{offered > 0 ? `${offered} more suggested from your decisions` : 'from repeated decisions'}</span>
+      </div>
+      <div className="dwr-kpi">
+        <span className="dwr-kpi__label">Top reason to say no</span>
+        <span className="dwr-kpi__value dwr-kpi__value--text">{top ? (REASON_LABELS[top[0]] ?? top[0]) : 'None yet'}</span>
+        <span className="dwr-kpi__note">{top ? `${top[1]} of ${rejects.reduce((n, x) => n + x.count, 0)} rejects` : 'Reject with a reason to teach the scan'}</span>
+      </div>
+    </div>
+  );
+}
+
 function Body({ projectKey }) {
   const r = useReflect(projectKey);
   const d = r.data;
@@ -132,6 +181,7 @@ function Body({ projectKey }) {
   if (r.status === 'error') return <ErrorState what="The Learning data" error={r.error} onRetry={r.reload} />;
   return (
     <>
+      {r.status === 'ready' && <Kpis d={d} />}
       <section className="dwr-digest" aria-label="Summary">
         {r.status === 'loading' && (
           <div role="status" aria-label="Loading the summary" aria-busy="true">
@@ -269,7 +319,7 @@ function RuleOffer({ rule, projectKey, onDecided }) {
   return (
     <article className="dwr-need" aria-label={`Offered rule for ${LENS_LABELS[rule.lens] ?? rule.lens}`}>
       <div className="dwr-need__meta">
-        <Lozenge appearance="new">Rule offer</Lozenge>
+        <span className="dwr-need__kicker">Dowser suggests a rule</span>
         <LensDot lens={rule.lens} /><span>{LENS_LABELS[rule.lens] ?? rule.lens}</span>
         <span className="dwr-need__when">offered {formatDay(rule.offered_at)}</span>
       </div>

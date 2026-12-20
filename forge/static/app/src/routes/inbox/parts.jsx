@@ -63,3 +63,24 @@ export function RowSignals({ card }) {
 export function Kbd({ children }) {
   return <kbd className="dwr-kbd" aria-hidden="true">{children}</kbd>;
 }
+
+/** Impact in words (the number stays beside it): 8-10 high, 5-7 medium, 1-4 low. @param {number} n */
+export const impactWord = (n) => (n >= 8 ? 'High' : n >= 5 ? 'Medium' : 'Low');
+/** Effort sizes in words. */
+export const EFFORT_WORDS = { XS: 'Tiny', S: 'Small', M: 'Medium', L: 'Large', XL: 'Very large' };
+
+/**
+ * One signal tile of the reading pane: a label, the value in words, a 0..1 level bar and the reason in one line or
+ * three. `tone` colours the bar only; the value is always written.
+ * @param {{label: string, value: React.ReactNode, level?: number, tone?: 'good'|'warn'|'bad'|'info', note?: React.ReactNode}} p
+ */
+export function Tile({ label, value, level, tone = 'info', note }) {
+  return (
+    <div className="dwr-tile">
+      <div className="dwr-tile__label">{label}</div>
+      <div className="dwr-tile__value">{value}</div>
+      {level !== undefined && <div className={`dwr-tile__bar dwr-tile__bar--${tone}`} aria-hidden="true"><span style={{ width: `${Math.round(Math.max(0.06, Math.min(1, level)) * 100)}%` }} /></div>}
+      {note && <div className="dwr-tile__note">{note}</div>}
+    </div>
+  );
+}

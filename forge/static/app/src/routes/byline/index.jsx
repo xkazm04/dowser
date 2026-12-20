@@ -96,7 +96,7 @@ export default function Byline({ context }) {
             {data.data.cards.map((card) => {
               const why = whyNamed(card, pageId);
               return (
-                <li key={card.ref}>
+                <li key={card.ref} className={`dw-byline__item dw-byline__item--${card.lens}`}>
                   <div className="dw-row" style={{ gap: 6 }}>
                     {href
                       ? <a href={`${href}?ref=${encodeURIComponent(card.ref)}`} target="_blank" rel="noreferrer noopener" onClick={(e) => openExternal(e, `${href}?ref=${encodeURIComponent(card.ref)}`)} title="Open in the Dowser inbox in Jira">{card.ref}</a>
@@ -110,7 +110,7 @@ export default function Byline({ context }) {
                   </div>
                   <span className="dw-byline__title">{card.title}</span>
                   {why.kind === 'quote'
-                    ? <blockquote className="dw-quote" style={{ marginLeft: 0 }}>{why.text}</blockquote>
+                    ? <blockquote className="dw-quote dw-byline__quote" style={{ marginLeft: 0 }}>{card.lens === 'doc-drift' ? <><span className="dw-byline__says">The page says</span><span className="dw-byline__old">{why.text}</span></> : why.text}</blockquote>
                     : <p className="dw-byline__why">{why.text}</p>}
                   {card.page_edited_since_decision && <p className="dw-byline__why">This page was edited after the decision: the next scan re-checks it.</p>}
                   {card.lens === 'doc-drift' && !card.sample && <DraftFix pageId={pageId} card={card} />}

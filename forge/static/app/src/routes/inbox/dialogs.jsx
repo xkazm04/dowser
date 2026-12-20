@@ -132,6 +132,11 @@ export function AcceptDialog({ card, onClose, onDone, onFailed, onBeforeSubmit }
       <div className="dw-field">
         <span className="dw-label">Issue preview</span>
         <div className="dw-preview" tabIndex={0} role="region" aria-label="Preview of the Jira issue">
+          <div className="dw-preview__head" aria-hidden="true">
+            <span className="dw-preview__type">{types.find((t) => t.id === issueType)?.name ?? 'Issue'}</span>
+            <span className="dw-preview__key">{project || meta?.inbox?.jira_project_key || 'PROJECT'}-new</span>
+            <span className="dw-preview__label">dowser</span>
+          </div>
           <div className="dw-preview__summary">{preview.summary}</div>
           {card.sample && <div className="dw-md"><p>Created from Dowser sample data: a scan of Dowser's own public repository. The issue is labelled <code>dowser-sample</code>.</p></div>}
           <div className="dw-md">

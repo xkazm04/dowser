@@ -5,6 +5,7 @@ import { Router } from './router.jsx';
 import './components/theme.css';
 import './components/brand.css';
 import './components/reading.css';
+import './components/polish.css';
 
 // Jira's light/dark theme: the host loads the design tokens (`--ds-*`) and sets the colour mode on <html>.
 // A failure only costs the theme (theme.css falls back to the light token values), so it is not fatal.

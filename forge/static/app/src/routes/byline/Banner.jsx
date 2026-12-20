@@ -19,8 +19,9 @@ export default function Banner({ context }) {
   const edited = drift.some((c) => c.page_edited_since_decision);
   return (
     <main className="dw-root dw-banner" role="region" aria-label="Dowser doc drift">
-      <Mark size={16} />
+      <span className="dw-banner__icon"><Mark size={18} /></span>
       <p className="dw-banner__text">
+        <strong className="dw-banner__lead">This page may be out of date. </strong>
         {plural(drift.length, 'Dowser finding')} {drift.length === 1 ? 'says' : 'say'} this page may no longer match the code.
         {edited ? ' The page was edited since: the next scan re-checks it.' : ' Open Dowser in the page byline for the evidence and a drafted fix.'}
       </p>

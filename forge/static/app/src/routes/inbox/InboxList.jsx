@@ -115,7 +115,7 @@ function Row({ card, group, leaving, current, checked, onToggle, onSelect, rowRe
   return (
     <li className={`dwr-item${leaving ? ' dwr-item--leaving' : ''}`} aria-hidden={leaving || undefined}>
       <div className="dwr-item__inner">
-        <div className={`dwr-row${current ? ' dwr-row--current' : ''}${checked ? ' dwr-row--checked' : ''}`}>
+        <div className={`dwr-row dwr-row--${card.lens}${current ? ' dwr-row--current' : ''}${checked ? ' dwr-row--checked' : ''}`}>
           <span className="dwr-row__check">
             {isOpen && (
               <input type="checkbox" className="dwr-checkbox" checked={checked} onChange={onToggle} aria-label={`Check ${card.ref}`} />
@@ -129,9 +129,9 @@ function Row({ card, group, leaving, current, checked, onToggle, onSelect, rowRe
                 <span className="dwr-ref">{card.ref}</span>
                 <span className="dwr-row__lens">{LENS_SHORT[card.lens] ?? card.lens}</span>
                 {card.sample && <SampleChip />}
-                {card.mvp && <span className="dwr-mark dwr-mark--mvp" title={`The top proposal of the ${LENS_SHORT[card.lens] ?? card.lens} lens in this scan`}>MVP</span>}
+                {card.mvp && <span className="dwr-mark dwr-mark--mvp" title={`The top proposal of the ${LENS_SHORT[card.lens] ?? card.lens} lens in this scan`}>Top pick</span>}
                 {change && <span className={`dwr-mark dwr-mark--${change}`}>{CHANGE_SHORT[change]}</span>}
-                {card.pretriaged_by === MACHINE_DECIDER && <span className="dwr-mark dwr-mark--machine" title="Machine pre-triaged: the scan's trust in this kind of proposal let it skip the pre-triage. Accepting stays your call.">Pre-triaged</span>}
+                {card.pretriaged_by === MACHINE_DECIDER && <span className="dwr-mark dwr-mark--machine" title="Agent pre-checked: the scan's trust in this kind of proposal let it skip the pre-triage. Accepting stays your call.">Pre-checked</span>}
                 {!isOpen && <Lozenge appearance={STATUS_APPEARANCE[card.status] ?? 'default'}>{STATUS_LABELS[card.status] ?? card.status}</Lozenge>}
                 {card.issue_ref && <span className="dwr-ref">{card.issue_ref}</span>}
               </span>
