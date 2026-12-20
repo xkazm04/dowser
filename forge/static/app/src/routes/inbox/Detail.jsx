@@ -14,7 +14,7 @@ import {
   CHANGE_LABELS, EVIDENCE_LABELS, LENS_LABELS, LEVEL_LABELS, MACHINE_DECIDER, STATUS_APPEARANCE, STATUS_LABELS, VERDICT_LABELS, comesBack,
   deltaLine, evidenceStrength, plural, scoreBreakdown,
 } from '../../components/labels.js';
-import { EFFORT_WORDS, LENS_SHORT, LensDot, Meter, Pips, Tile, effortDays, impactWord } from './parts.jsx';
+import { EFFORT_WORDS, LENS_SHORT, LensDot, Meter, Pips, Spark, Tile, effortDays, impactWord } from './parts.jsx';
 import { safeHref } from '../../safeHref.js';
 
 function Risk({ risk }) {
@@ -73,8 +73,7 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
     <article className={`dwr-detail${compact ? ' dwr-detail--compact' : ''}`} aria-labelledby={titleId}>
       <header className="dwr-detail__head">
         <span className="dwr-detail__meta">
-          <LensDot lens={card.lens} />
-          <span>{LENS_LABELS[card.lens] ?? card.lens}</span>
+          <span className={`dwr-lenschip dwr-lenschip--${card.lens}`}><LensDot lens={card.lens} />{LENS_LABELS[card.lens] ?? card.lens}</span>
           <span className="dwr-ref">{card.ref}</span>
           {card.sample && <SampleChip />}
           {marker && (marker === 'reopened'
@@ -113,7 +112,7 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
 
       {card.predicted_verdict && (
         <div className={`dwr-predict dwr-predict--${card.predicted_verdict}`}>
-          <span className="dwr-predict__label">Dowser predicts</span>
+          <span className="dwr-predict__label"><Spark />Dowser predicts</span>
           <strong className="dwr-predict__verdict">{VERDICT_LABELS[card.predicted_verdict] ?? card.predicted_verdict}</strong>
           {card.predicted_why && <span className="dwr-predict__why">{card.predicted_why}</span>}
         </div>

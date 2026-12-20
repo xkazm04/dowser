@@ -84,3 +84,12 @@ export function Tile({ label, value, level, tone = 'info', note }) {
     </div>
   );
 }
+
+/** The AI mark: a four-point spark, for anything a model wrote or predicted. Decorative. */
+export function Spark({ size = 14 }) {
+  return (
+    <svg className="dw-spark" width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 0c.5 3.9 2.6 6.4 8 8-5.4 1.6-7.5 4.1-8 8-.5-3.9-2.6-6.4-8-8 5.4-1.6 7.5-4.1 8-8Z" fill="currentColor" />
+    </svg>
+  );
+}

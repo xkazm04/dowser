@@ -328,3 +328,173 @@
   :root .dwr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px 16px 0; }
   :root fieldset.dw-radio-list:has(input[name="dw-reason"]) { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ===================================================================================================================
+   AI tooling layer (iteration rounds, Dec 21). One accent for what a model wrote, predicted or suggested: the Dowser
+   gradient (indigo -> violet -> amber), never behind body text. Glass-light surfaces, soft depth, quiet motion.
+   =================================================================================================================== */
+:root {
+  --dw-ai-1: #5B5BF7; --dw-ai-2: #A35BF0; --dw-ai-3: #F5A524;
+  --dw-ai: linear-gradient(120deg, var(--dw-ai-1) 0%, var(--dw-ai-2) 55%, var(--dw-ai-3) 100%);
+  --dw-ai-soft: linear-gradient(120deg, rgba(91, 91, 247, .10), rgba(163, 91, 240, .08) 55%, rgba(245, 165, 36, .10));
+  --dw-ring: 0 0 0 1px rgba(9, 30, 66, .06), 0 1px 2px rgba(9, 30, 66, .06), 0 8px 24px -12px rgba(9, 30, 66, .18);
+}
+:root[data-color-mode="dark"] {
+  --dw-ai-soft: linear-gradient(120deg, rgba(120, 120, 255, .16), rgba(180, 110, 255, .12) 55%, rgba(245, 165, 36, .12));
+  --dw-ring: 0 0 0 1px rgba(255, 255, 255, .07), 0 8px 24px -12px rgba(0, 0, 0, .6);
+}
+.dw-spark { flex: none; vertical-align: -2px; margin-right: 6px; color: var(--dw-ai-2); }
+
+/* Brand: wordmark beside the mark, and a gradient hairline under every bar */
+:root .dwr-toolbar__mark { align-items: center; gap: 8px; margin-right: 8px; }
+:root .dwr-wordmark { font-size: 15px; font-weight: 800; letter-spacing: -.02em; background: var(--dw-ai); -webkit-background-clip: text; background-clip: text; color: transparent; }
+:root .dwr-toolbar, :root .dwr-page__bar { box-shadow: none; }
+:root .dwr-toolbar::after, :root .dwr-page__bar::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--dw-ai); opacity: .55;
+}
+:root .dwr-page__bar { position: relative; }
+
+/* Lens chip in the detail header */
+:root .dwr-lenschip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; font-weight: 600; font-size: 12px;
+  background: var(--ds-background-neutral, #0515240F); color: var(--ds-text, #292A2E);
+}
+:root .dwr-lenschip--opportunity { background: var(--ds-background-accent-blue-subtlest, #E9F2FE); }
+:root .dwr-lenschip--ux-friction { background: var(--ds-background-accent-purple-subtlest, #F8EEFE); }
+:root .dwr-lenschip--doc-drift { background: var(--ds-background-accent-teal-subtlest, #E7F9FF); }
+:root .dwr-lenschip--security-cra { background: var(--ds-background-accent-red-subtlest, #FFECEB); }
+:root .dwr-detail__meta .dwr-ref { padding: 2px 6px; border-radius: 6px; background: var(--ds-background-neutral, #0515240F); }
+
+/* Score: the gradient pill (white text on the gradient keeps >= 4.5:1 at every stop but the last third; the number
+   sits left of centre on the indigo-violet part) */
+:root .dwr-score { background: var(--dw-ai); box-shadow: 0 6px 16px -6px rgba(91, 91, 247, .55); border-radius: 12px; }
+:root .dwr-row--current .dwr-sig__score { background: var(--dw-ai-1); }
+
+/* Predictions and suggestions: the AI card - soft gradient fill, gradient border */
+:root .dwr-predict, :root .dwr-predict--accept, :root .dwr-predict--reject, :root .dwr-predict--defer, :root .dwr-predict--snooze {
+  position: relative; background: var(--dw-ai-soft); border: 1px solid transparent; border-radius: 14px;
+  background-clip: padding-box; box-shadow: var(--dw-ring);
+}
+:root .dwr-predict::before {
+  content: ""; position: absolute; inset: -1px; border-radius: 15px; padding: 1px; background: var(--dw-ai);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none;
+}
+:root .dwr-predict__label { display: inline-flex; align-items: center; color: var(--ds-text, #292A2E); }
+:root .dwr-predict__verdict { display: inline-block; justify-self: start; padding: 2px 10px; border-radius: 999px; font-size: 13px; background: var(--ds-surface, #FFFFFF); box-shadow: var(--dw-ring); }
+:root .dwr-predict--accept .dwr-predict__verdict { color: var(--ds-text-success, #4C6B1F); }
+:root .dwr-predict--reject .dwr-predict__verdict { color: var(--ds-text-danger, #AE2E24); }
+:root .dwr-need { border-left: 0; position: relative; box-shadow: var(--dw-ring); border: 0; }
+:root .dwr-need::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--dw-ai); }
+:root .dwr-need__kicker { display: inline-flex; align-items: center; color: var(--ds-text, #292A2E); }
+
+/* Surfaces: borderless cards on a ring shadow */
+:root .dwr-tile, :root .dwr-art, :root .dwr-ev__item, :root .dwr-sec, :root .dwr-kpi, :root .dwr-row, :root .dw-byline__item, :root .dw-preview {
+  border-color: transparent; box-shadow: var(--dw-ring);
+}
+:root .dwr-tile { background: var(--ds-surface-raised, #FFFFFF); }
+:root .dwr-kpi::before { background: var(--ds-border, #0B120E24); height: 3px; }
+:root .dwr-kpi--good::before { background: var(--ds-background-success-bold, #6A9A23); }
+:root .dwr-kpi--brand::before { background: var(--dw-ai); }
+:root .dwr-list { background: var(--ds-surface-sunken, #F7F8F9); }
+:root .dwr-row:hover { box-shadow: var(--dw-ring), 0 10px 24px -14px rgba(9, 30, 66, .35); transform: translateY(-1px); }
+:root .dwr-row { transition: box-shadow .15s ease, transform .15s ease, background .15s ease; }
+:root .dwr-row--current, :root .dwr-row--current:hover { box-shadow: 0 0 0 2px var(--dw-ai-1), 0 10px 24px -14px rgba(91, 91, 247, .5); transform: none; }
+:root .dwr-row--current::before { background: var(--dw-ai); }
+
+/* Motion: the reading pane and pages arrive, never bounce */
+@keyframes dw-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+:root .dwr-detail, :root .dwr-kpis, :root .dwr-port, :root .dwr-digest { animation: dw-rise .22s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  :root .dwr-detail, :root .dwr-kpis, :root .dwr-port, :root .dwr-digest { animation: none; }
+  :root .dwr-row, :root .dwr-row:hover { transition: none; transform: none; }
+}
+
+/* ---- Round 2: pages sit on a tinted ground, the mark leads every heading, the heat map takes the AI scale ---------- */
+:root .dwr-page { background: var(--ds-surface-sunken, #F7F8F9); min-height: 100vh; max-width: none; }
+:root .dwr-page__bar { background: var(--ds-surface, #FFFFFF); }
+:root .dwr-page > *:not(.dwr-page__bar):not(.dw-sample) { max-width: 1120px; }
+:root .dwr-page--narrow > *:not(.dwr-page__bar):not(.dw-sample) { max-width: 900px; }
+:root .dwr-page__h1 { display: inline-flex; align-items: center; gap: 10px; }
+:root .dwr-page__h1::before {
+  content: ""; width: 26px; height: 26px; flex: none; border-radius: 8px; background: var(--dw-ai);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22V12M12 12 5 3M12 12l7-9' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='20' r='2.4'/%3E%3C/svg%3E") center / 22px no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22V12M12 12 5 3M12 12l7-9' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='20' r='2.4'/%3E%3C/svg%3E") center / 22px no-repeat;
+}
+:root .dwr-page__intro { color: var(--ds-text-subtle, #505258); }
+:root .dw-heat__cell { border-radius: 10px; height: 44px; transition: transform .12s ease; }
+:root .dw-heat__cell--1 { background: var(--ds-background-accent-purple-subtlest, #F8EEFE); }
+:root .dw-heat__cell--2 { background: var(--ds-background-accent-purple-subtler, #EED7FC); }
+:root .dw-heat__cell--3 { background: var(--ds-background-accent-purple-subtle, #C97CF4); }
+:root .dw-heat__cell--4 { background: linear-gradient(135deg, var(--dw-ai-1), var(--dw-ai-2)); color: #FFFFFF; box-shadow: 0 6px 14px -6px rgba(91, 91, 247, .6); }
+:root .dw-heat__cell:hover { transform: scale(1.04); }
+:root .dw-dialog select, :root .dwr-page select.dw-select, :root .dwr-page .dw-input { border-radius: 8px; }
+:root .dwr-settings td { padding-top: 16px; padding-bottom: 16px; }
+@media (prefers-reduced-motion: reduce) { :root .dw-heat__cell { transition: none; } :root .dw-heat__cell:hover { transform: none; } }
+
+/* ---- Round 3: the list and the toolbar ------------------------------------------------------------------------- */
+/* Rows say less: score and size stay, the dot and bar meters give way (the screen-reader line still says all four) */
+:root .dwr-row .dwr-pips, :root .dwr-row .dwr-meter { display: none; }
+:root .dwr-sig { grid-template-columns: auto auto; gap: 6px; }
+:root .dwr-sig__effort {
+  min-width: 26px; padding: 1px 6px; border-radius: 6px; font-size: 11px; line-height: 16px;
+  background: var(--ds-surface, #FFFFFF); box-shadow: inset 0 0 0 1px var(--ds-border, #0B120E24); color: var(--ds-text-subtle, #505258);
+}
+:root .dwr-sig__score { font-size: 12px; line-height: 18px; min-width: 44px; }
+:root .dwr-row__meta { gap: 10px; }
+:root .dwr-row__id .dwr-ref { color: var(--ds-text-subtlest, #6B6E76); }
+:root .dwr-mark--machine { display: inline-flex; align-items: center; gap: 3px; }
+:root .dwr-mark--machine::before {
+  content: ""; width: 9px; height: 9px; background: var(--dw-ai-2);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0c.5 3.9 2.6 6.4 8 8-5.4 1.6-7.5 4.1-8 8-.5-3.9-2.6-6.4-8-8 5.4-1.6 7.5-4.1 8-8Z'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0c.5 3.9 2.6 6.4 8 8-5.4 1.6-7.5 4.1-8 8-.5-3.9-2.6-6.4-8-8 5.4-1.6 7.5-4.1 8-8Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+:root .dwr-group__head { color: var(--ds-text-subtlest, #6B6E76); font-weight: 700; }
+
+/* Toolbar controls: one height, one radius, quiet fills */
+:root .dwr-select, :root .dwr-filter { height: 34px; border-radius: 10px; }
+:root .dwr-seg { border-radius: 12px; padding: 3px; background: var(--ds-background-neutral, #0515240F); }
+:root .dwr-seg__btn { border-radius: 9px; height: 28px; }
+:root .dwr-seg__btn[aria-pressed="true"] { box-shadow: var(--dw-ring); }
+:root .dwr-filter { display: inline-flex; align-items: center; padding: 0 12px; }
+:root .dwr-filter .dw-spark { margin-right: 6px; }
+:root .dwr-filter[aria-pressed="true"] { background: var(--dw-ai-soft); color: var(--ds-text, #292A2E); box-shadow: inset 0 0 0 1px var(--dw-ai-2); }
+:root .dwr-runline { color: var(--ds-text-subtlest, #6B6E76); }
+:root .dwr-iconbtn { border-radius: 10px; }
+
+/* Decision bar: the primary action carries weight; keyboard hints recede */
+:root .dwr-decide .dw-btn--primary { box-shadow: 0 6px 16px -8px rgba(24, 104, 219, .7); }
+:root .dwr-decide .dwr-kbd { opacity: .55; }
+:root .dwr-decide__hint { opacity: .8; }
+
+/* ---- Round 4: dialogs, banner, first run, setup -------------------------------------------------------------- */
+:root dialog.dw-dialog::backdrop { background: rgba(9, 16, 36, .45); backdrop-filter: blur(3px); }
+:root dialog.dw-dialog { animation: dw-rise .18s ease-out both; }
+:root .dw-dialog .dw-field > label, :root .dw-dialog .dw-field > .dw-label {
+  font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ds-text-subtle, #505258);
+}
+:root .dw-preview__facts tbody tr:nth-child(odd) { background: var(--ds-surface-sunken, #F7F8F9); }
+:root .dw-preview__facts th, :root .dw-preview__facts td { padding: 6px 10px !important; }
+:root .dw-preview__facts thead { display: none; }
+:root .dw-preview__facts { border-radius: 8px; overflow: hidden; }
+:root .dw-dialog__foot .dw-btn--primary { box-shadow: 0 6px 16px -8px rgba(24, 104, 219, .7); }
+
+:root .dw-banner {
+  background: linear-gradient(90deg, var(--ds-background-warning, #FFF5DB), var(--ds-surface, #FFFFFF) 85%);
+  box-shadow: inset 3px 0 0 var(--ds-border-warning, #E06C00), var(--dw-ring); border-radius: 10px;
+}
+:root .dw-banner__close { background: transparent; border-color: transparent; color: var(--ds-text-subtle, #505258); }
+:root .dw-banner__close:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240F); }
+
+:root .dw-first__h { background: var(--dw-ai); -webkit-background-clip: text; background-clip: text; color: transparent; }
+:root .dw-first__card { border-color: transparent; box-shadow: var(--dw-ring); }
+:root .dw-first__card--sample { position: relative; box-shadow: var(--dw-ring), 0 18px 40px -22px rgba(91, 91, 247, .55); }
+:root .dw-first__card--sample::before {
+  content: ""; position: absolute; inset: -1px; border-radius: 13px; padding: 1.5px; background: var(--dw-ai); pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+:root .dw-first__card--sample .dw-first__n { background: var(--dw-ai); }
+:root .dw-setup__step::before { background: var(--dw-ai-soft); color: var(--ds-text, #292A2E); }
+:root .dw-setup__status--ok { background: var(--ds-background-success, #EFFFD6); box-shadow: inset 0 0 0 1px var(--ds-border-success, #6A9A23); }
+:root .dw-setup pre, :root .dw-setup code { border-radius: 8px; }
+:root .dw-setup pre.dwr-code, :root .dw-first__body pre.dwr-code { background: #0F1424; color: #E6EAF5; border-radius: 10px; padding: 12px 14px; }
+:root[data-color-mode="dark"] .dw-setup pre.dwr-code, :root[data-color-mode="dark"] .dw-first__body pre.dwr-code { background: #0B0E17; }

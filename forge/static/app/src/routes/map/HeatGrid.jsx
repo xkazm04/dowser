@@ -69,7 +69,7 @@ export function HeatGrid({ areas, cellUrl, onCell }) {
                     : (
                       <span className="dw-row" style={{ gap: 6, flexWrap: 'nowrap' }}>
                         <span>{area.authors_90d}</span>
-                        {singleAuthor(area) && <Lozenge appearance="removed">Bus factor 1</Lozenge>}
+                        {singleAuthor(area) && <Lozenge appearance="removed">One owner</Lozenge>}
                       </span>
                     )}
                 </td>

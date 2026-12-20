@@ -41,7 +41,7 @@ try {
     await page.goto(`${vite.url}#${s.hash}`);
     await page.locator(s.ready).first().waitFor({ timeout: 15000 }).catch(() => {});
     if (s.act) await s.act(page).catch((e) => process.stderr.write(`${s.name}: ${e.message}\n`));
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(900);
     await page.screenshot({ path: join(out, `${s.name}.png`), fullPage: args.includes('--full') });
   }
 } finally {

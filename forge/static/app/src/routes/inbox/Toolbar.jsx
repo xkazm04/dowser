@@ -2,6 +2,7 @@
 // with a way to clear it), the machine pre-triaged filter, the last-push line and the help button. With no inbox at all
 // (`bare`: the first-run state) there is nothing to filter, so only the mark and the help button stay.
 import React from 'react';
+import { Spark } from './parts.jsx';
 import { Mark } from '../../components/Brand.jsx';
 import { inboxOption } from '../../components/SampleStrip.jsx';
 import { LENSES, LENS_LABELS, STATUSES, STATUS_LABELS, formatDate } from '../../components/labels.js';
@@ -46,7 +47,7 @@ export function Toolbar({ inboxes, decided, projectKey, onProject, status, onSta
   const countTitle = narrowed ? 'Whole inbox: the lens, area and pre-triaged filters do not change this count' : undefined;
   return (
     <header className="dwr-toolbar">
-      <span className="dwr-toolbar__mark"><Mark size={16} /></span>
+      <span className="dwr-toolbar__mark"><Mark size={16} /><span className="dwr-wordmark" aria-hidden="true">Dowser</span></span>
       {bare && <span className="dwr-spacer" />}
       {!bare && inboxes.length > 0 && (
         <label className="dwr-field">
@@ -85,7 +86,7 @@ export function Toolbar({ inboxes, decided, projectKey, onProject, status, onSta
         <button type="button" className="dwr-seg__btn dwr-filter" aria-pressed={pretriaged} onClick={() => onPretriaged(!pretriaged)}
           aria-label="Only machine pre-triaged proposals"
           title="Only the proposals the scan pre-triaged on its own (a kind of proposal where its predictions matched yours)">
-          Pre-triaged
+          <Spark size={12} />Agent pre-checked
         </button>
       )}
       <span className="dwr-spacer" />

@@ -13,7 +13,7 @@ import { BarTrend, HBars, StackedBar } from './charts.jsx';
 import { readDupRate, readyToRate, trustChangeReason, withOutcome, withRule } from './readouts.js';
 import './reflect.css';
 import './learn.css';
-import { LensDot } from '../inbox/parts.jsx';
+import { LensDot, Spark } from '../inbox/parts.jsx';
 import { safeHref } from '../../safeHref.js';
 import { SampleStrip, defaultInbox, inboxOption, sampleShown } from '../../components/SampleStrip.jsx';
 import { ToastRegion } from '../../components/Toast.jsx';
@@ -319,7 +319,7 @@ function RuleOffer({ rule, projectKey, onDecided }) {
   return (
     <article className="dwr-need" aria-label={`Offered rule for ${LENS_LABELS[rule.lens] ?? rule.lens}`}>
       <div className="dwr-need__meta">
-        <span className="dwr-need__kicker">Dowser suggests a rule</span>
+        <span className="dwr-need__kicker"><Spark />Dowser suggests a rule</span>
         <LensDot lens={rule.lens} /><span>{LENS_LABELS[rule.lens] ?? rule.lens}</span>
         <span className="dwr-need__when">offered {formatDay(rule.offered_at)}</span>
       </div>
