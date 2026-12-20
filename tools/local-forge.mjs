@@ -24,6 +24,7 @@
 //                `local-user` -> "Local Operator" are always there.
 //     --account  the Atlassian account id every call runs as (default local-user)
 //     --reset    delete the db file first
+//   env DOWSER_LOCAL_MCP_URL: the MCP server address the setup checklist shows (unset: "not known here").
 //
 // Exit codes: 0 stopped, 2 bad arguments, 3 the seed or the db is unusable.
 import { createServer } from 'node:http';
@@ -134,7 +135,11 @@ export function localForge(o) {
   const deps = {
     db, now, log: (line) => { console.error(line); },
     jira: localJira(raw, () => site.browseBase, now), users: localUsers(raw), sources: localSources(raw), perms: localPerms(),
-    links: { inboxUrl: async (ref) => `${UI_ORIGIN}/#inbox&ref=${encodeURIComponent(ref)}` },
+    // DOWSER_LOCAL_MCP_URL: the address the setup checklist shows (a deployed app derives it from its app id).
+    links: {
+      inboxUrl: async (ref) => `${UI_ORIGIN}/#inbox&ref=${encodeURIComponent(ref)}`,
+      mcpUrl: () => process.env.DOWSER_LOCAL_MCP_URL || undefined,
+    },
   };
   const account = o.account ?? DEFAULT_ACCOUNT;
   const serial = serializer();

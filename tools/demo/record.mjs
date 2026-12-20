@@ -4,7 +4,10 @@
 // when ffmpeg is on PATH). Captions and highlights are drawn as overlays in the top page, so they show over a
 // Forge iframe too. The live Jira profile is the e2e one (sign in once with `node e2e/live/sign-in.mjs`).
 //
-//   node tools/demo/record.mjs <scene.mjs> [--profile live|fresh] [--out <dir>] [--size 1920x1080]
+//   node tools/demo/record.mjs <scene.mjs> [--profile live|fresh] [--out <dir>] [--size 1920x1080] [--viewport 1440x810]
+//
+// --viewport smaller than --size scales the page up in the video, so dense UI text stays readable on YouTube.
+// DEMO_PACE (default 1) multiplies every wait, to leave room for a voice-over.
 //
 // A scene module exports `default async function (d)`; `d` is the director below. A scene only reads and clicks;
 // it never submits anything a viewer would not expect (an Accept in the demo is a deliberate step of the script).
@@ -26,6 +29,8 @@ if (!sceneFile) {
   process.exit(2);
 }
 const [width, height] = opt('size', '1920x1080').split('x').map(Number);
+const [vw, vh] = opt('viewport', '1440x810').split('x').map(Number);
+const PACE = Number(process.env.DEMO_PACE || 1);
 const outDir = resolve(opt('out', join(tmpdir(), 'dowser-demo')));
 const rawDir = join(outDir, 'raw');
 mkdirSync(rawDir, { recursive: true });
@@ -34,12 +39,13 @@ const profile = opt('profile', 'fresh') === 'live'
   : join(tmpdir(), `dowser-demo-profile-${Date.now()}`);
 
 const OVERLAY_CSS = `
-#dw-demo-cap{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483647;max-width:72%;
- padding:14px 26px;border-radius:12px;background:rgba(9,30,66,.92);color:#fff;font:600 26px/1.35 system-ui,sans-serif;
+#dw-demo-cap{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);z-index:2147483647;max-width:72%;
+ padding:12px 22px;border-radius:12px;background:rgba(9,30,66,.92);color:#fff;font:600 21px/1.35 system-ui,sans-serif;
  box-shadow:0 8px 32px rgba(0,0,0,.35);transition:opacity .35s;pointer-events:none;text-align:center}
+#dw-demo-cap.top{bottom:auto;top:44px}
 #dw-demo-title{position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;align-items:center;
- justify-content:center;background:#0b1f3a;color:#fff;font:700 64px/1.2 system-ui,sans-serif;transition:opacity .5s}
-#dw-demo-title small{display:block;margin-top:18px;font:400 30px/1.4 system-ui,sans-serif;opacity:.85}
+ justify-content:center;background:#0b1f3a;color:#fff;font:700 46px/1.2 system-ui,sans-serif;transition:opacity .5s;text-align:center;padding:0 60px}
+#dw-demo-title small{display:block;margin-top:18px;font:400 24px/1.4 system-ui,sans-serif;opacity:.85}
 .dw-demo-ring{position:fixed;z-index:2147483645;border:4px solid #ffab00;border-radius:10px;pointer-events:none;
  box-shadow:0 0 0 9999px rgba(0,0,0,.28);transition:all .3s}`;
 
@@ -56,12 +62,12 @@ async function ensureOverlay(page) {
 
 const context = await chromium.launchPersistentContext(profile, {
   headless: false,
-  viewport: { width, height },
+  viewport: { width: vw, height: vh },
   recordVideo: { dir: rawDir, size: { width, height } },
-  args: [`--window-size=${width},${height}`],
+  args: [`--window-size=${vw},${vh + 90}`],
 });
 const page = context.pages()[0] ?? (await context.newPage());
-const wait = (/** @type {number} */ ms) => page.waitForTimeout(ms);
+const wait = (/** @type {number} */ ms) => page.waitForTimeout(ms * PACE);
 
 /** The director a scene receives. */
 const d = {
@@ -81,14 +87,15 @@ const d = {
     await page.evaluate(() => document.getElementById('dw-demo-title')?.remove());
   },
   /** Caption at the bottom; stays `ms`, then fades. Pass ms 0 to leave it up until the next caption. */
-  async caption(/** @type {string} */ text, ms = 3500) {
+  async caption(/** @type {string} */ text, ms = 3500, /** @type {'bottom' | 'top'} */ at = 'bottom') {
     await ensureOverlay(page);
-    await page.evaluate((t) => {
+    await page.evaluate(([t, where]) => {
       let el = document.getElementById('dw-demo-cap');
       if (!el) { el = document.createElement('div'); el.id = 'dw-demo-cap'; document.body.appendChild(el); }
       el.textContent = t;
+      el.className = where === 'top' ? 'top' : '';
       el.style.opacity = '1';
-    }, text);
+    }, [text, at]);
     if (ms > 0) { await wait(ms); await d.uncaption(); }
   },
   async uncaption() {

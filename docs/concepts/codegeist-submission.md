@@ -11,7 +11,7 @@ page refuses automated fetches, so it was not re-read today).
 | 1 | "Above legal age of majority in country of residence". Excluded: Belarus, Brazil, Crimea, Cuba, Iran, North Korea, Myanmar, Quebec, Russia, Sudan, Syria | Assumed OK | Confirm on the form | Operator |
 | 2 | "Build an app using Atlassian's Forge platform and integrate with at least one Atlassian product" | **Met** | Jira global page, Jira issue panel, Confluence byline and banner, `rovo:mcp`, `rovo:agent`, `rovo:skill` | - |
 | 3 | Category | **Met** | "Apps for Software Teams". The category text names "issue triage that actually understands what matters", which is close to Dowser's own pitch | Pick it on the form |
-| 4 | "Provide access ... an installation link for the judges", via *Start sharing your app* | **Partly met** (2026-12-11) | Production 2.1.0 deployed (lint clean, `app.rovo` set, eligible for Runs on Atlassian; CLI 16.1.0, signed in from `.env`). Still to do: turn on sharing in the developer console, then test the link on a clean site | Operator: sharing; agent: clean-site test |
+| 4 | "Provide access ... an installation link for the judges", via *Start sharing your app* | **Partly met** (2026-12-11) | Production 2.2.0 deployed 2026-12-17 (lint clean, `app.rovo` set, Dependabot fixes in, eligible for Runs on Atlassian). Sharing is on and the link is kept out of the public repo (it goes in the Devpost form). Clean test site: `one-atlas-wsat.atlassian.net` (from `forge site provision`, expires 2027-03-16). Still to do: install from the link there and walk the judge path | Operator: sharing; agent: clean-site test |
 | 5 | The app must work for judges from Jan 5 to Feb 3, 2027 (rules) | Not verified | Production install, and no dependence on a dev site that expires. A `forge site provision` site lasts 90 days, so it is fine as a test site but not as the app's home | Operator |
 | 6 | "Demo Video ... under 5 minutes ... uploaded to YouTube and made public". Judges need not watch past 3 minutes (rules) | **Missing** | See sections 3 to 5 | Both |
 | 7 | "Identify which category and bonus prizes ... Provide any necessary materials for the bonus prizes" | Not started | One bonus only (rules: at most one grand prize and one bonus). Target **Best app with Atlassian MCP**: "a Forge app that exposes tools via the Rovo MCP server using the `rovo:mcp` module ... combined with open-source skill.md files" | Both |
@@ -156,3 +156,65 @@ that the campaign's "team" was the agent playing a team (the report says so; hid
 zero-setup install and sample (0:15-1:30), then A's accept/reject/learn loop and the live CLI push (1:30-3:00).
 Depth goes after 3:00. If one variant must be picked as-is, pick **B**: it answers the tie-breaker criterion, and the
 judges' own first minute will match the video.
+
+## 6. The recording (plan B: the real Forge core, run locally)
+
+The live site would not sign in from an automated browser, so the Jira scenes run on the real Forge core and the real
+Custom UI on this machine (`tools/demo/stack.mjs`; every call goes through the app's own dispatch door and
+migrations). The cards that land are the **real cards of the Nov 6 self-scan** (`dowser.mjs outbox` on a copy of
+its store, pushed over the MCP door by `tools/demo/push-real.mjs`). The verdict pull is a live call. The scan's
+terminal is condensed from that run's own summary, and the screen says so.
+
+Retake: `bash tools/demo/restart-stack.sh`, then
+`DEMO_PACE=1.3 DEMO_OUTBOX=<outbox.json> DEMO_AREAS=<areas.json> node tools/demo/record.mjs tools/demo/scenes/blended.mjs --out <dir>`.
+Stop the stack before running e2e: vite 8.4 allows one dev server per app folder (`restart-stack.sh` stops it first, or end `stack.mjs` with Ctrl+C).
+Take 3 (2:27, 1080p) is the cut: `C:\Users\kazda\Videos\dowser-demo\take3-blended.mp4`.
+
+### Voice-over, timed to take 3
+
+| Time | On screen | Say |
+|---|---|---|
+| 0:00 | Title: AI writes code faster... | "AI made code cheap. Deciding *what* to build is now the bottleneck, and most backlogs are guesses." |
+| 0:06 | Title: Dowser tells your team... | "Dowser reads your code, your Jira tickets and your Confluence pages, and proposes what to build next, with the evidence quoted." |
+| 0:12 | Title: 65 proposals, 65 real | "We pointed it at its own code ten times. Sixty-five proposals, every one real; fifty-eight built." |
+| 0:19 | First-run screen | "Install Dowser for Jira and this is your first screen. No setup: load a sample..." |
+| 0:24 | Sample inbox | "...a real scan of Dowser's own public repository." |
+| 0:31 | A card and its evidence | "Every card says what to build, why, how big, and how sure Dowser is. Every quote was re-checked against the code before you see it." |
+| 0:38 | Terminal: `/dowser` | "The scan runs in your own coding agent, Claude Code or Codex. Four lenses: what users almost have, where they struggle, which docs lie, and what's unsafe. Seven cards verified, pushed to Jira over MCP." |
+| 0:59 | Inbox picker | "And here they are in Jira." |
+| 1:07 | DW-10 highlighted | "The top pick is a real access-control bypass Dowser found in its own code: a stray space in a key skipped the access check. We fixed it the same week." |
+| 1:14 | Accept dialog | "Accept creates the Jira issue, with the score explained and the evidence attached." |
+| 1:27 | Reject dialog | "Reject asks why. The reason is not a formality: it teaches the next scan what to leave out." |
+| 1:42 | Terminal: verdict pull | "The next scan starts by pulling every decision back: accepted becomes an example, rejected stays out for good." |
+| 1:53 | Evidence panel on DOW-1 | "On the issue itself, the evidence panel keeps the why next to the work." |
+| 2:00 | Settings: MCP checklist | "Dowser's tools are a Rovo MCP server, and the skill is open source, so any MCP agent can join the loop." |
+| 2:06 | Opportunity map | "The map shows where the proposals cluster..." |
+| 2:12 | Learning | "...and Learning shows what your decisions taught Dowser, and where its predictions earned trust." |
+| 2:19 | End title | "Dowser. Know what to build next." |
+
+### Devpost text (draft)
+
+**Category:** Apps for Software Teams. **Bonus:** Best app with Atlassian MCP.
+
+**What it does.** Dowser tells a software team what to build next, with the evidence. A skill in Claude Code or
+Codex scans the repository through four lenses (Opportunity, UX friction and wellbeing, Doc drift, Security and
+CRA), reads Jira tickets and Confluence pages as sources, re-checks every quoted line against the code, and pushes
+ranked proposal cards to **Dowser for Jira**. The team accepts (a Jira issue is created with the evidence), rejects
+with a reason, snoozes or merges. Every decision flows back to the next scan, which stops proposing what was
+rejected.
+
+**How it meets the technology requirement.** A Forge app (Runs on Atlassian eligible) with a `rovo:mcp` server of 13
+tools, a Jira global page (inbox, opportunity map, Learning, Settings), a Jira issue panel, a Confluence byline and
+banner, a `rovo:agent` with three actions and a `rovo:skill`. Data lives in Forge SQL with migrations; every status
+move is compare-and-set. The open-source skill (MIT, `skill/SKILL.md`) is what third-party agents add.
+
+**MCP bonus materials.** Server: `https://mcp.atlassian.com/forge/68371a5c-644f-4311-b1c8-8d9582995796`. Skill:
+https://github.com/xkazm04/dowser (`node skill/install.mjs --harness claude|codex`). Setup: README, "Connect a coding
+agent".
+
+**Testing instructions.** Install from the link, open Apps > Dowser > Inbox, choose **Load the sample**, then
+Settings to pick the Jira project Accept creates issues in. To try the MCP path, enable the app's tools in
+admin.atlassian.com (README) and add the server to Claude Code.
+
+**Honest limits.** Teamwork Graph goals are read only once Atlassian allowlists the app. The video's Jira scenes
+run on the app's real core locally; the deployed app is the same code (production 2.2.0).
