@@ -1,0 +1,23 @@
+{
+  "voice_id": "yowihdMvSeXt55R5MCGX",
+  "model_id": "eleven_multilingual_v2",
+  "settings": { "stability": 0.5, "similarity_boost": 0.8, "style": 0.15, "use_speaker_boost": true },
+  "duration": 168,
+  "lines": [
+    { "at": 0.4, "end": 6.4, "text": "A real README, in a public repository. Step five of its quickstart can never pass." },
+    { "at": 6.9, "end": 13.4, "text": "Nobody filed a ticket. Dowser found it by reading the code." },
+    { "at": 13.8, "end": 19.9, "text": "Both sides are quoted: the line in the README, and the code that fails." },
+    { "at": 20.3, "end": 26.4, "text": "Docs, UX and security drift in every codebase. Dowser reads the code and tells you where." },
+    { "at": 27.1, "end": 42.7, "text": "Here are three real open-source projects, scanned by Dowser, in one Jira site. Every repository gets its own inbox, and this page adds them up: which kinds of finding get accepted, and where each backlog stands." },
+    { "at": 43.4, "end": 60.9, "text": "A developer runs slash Dowser in Claude Code or Codex. Four lenses read the repository: product opportunities, UX friction, doc drift and security. Every quote is checked against the code again before anything is sent." },
+    { "at": 61.7, "end": 72.5, "text": "Proposals land in a triage inbox in Jira, ranked by score. Each one explains itself: impact, effort, and how sure the scan is." },
+    { "at": 72.9, "end": 83.0, "text": "Accept turns it into a real Jira issue in your project, with the evidence attached." },
+    { "at": 83.7, "end": 103.4, "text": "Not every true finding is worth doing. This one is real, but it's a file path in a contributor guide, and this team fixes those when they touch the code. So they reject it, with a reason. The reason is what Dowser learns from." },
+    { "at": 104.3, "end": 115.3, "text": "On the next scan, Dowser pulls in the team's decisions. Three rejections share a pattern, so it drafts a rule. Nothing changes until a person accepts it." },
+    { "at": 115.8, "end": 127.4, "text": "In Learning, someone reviews the draft, can edit the wording, and accepts it. From now on, every scan of this project follows it." },
+    { "at": 127.8, "end": 134.4, "text": "Over ten scans of one repository, nothing the team rejected ever came back." },
+    { "at": 135.1, "end": 153.3, "text": "Accepted work goes to your coding agent. Slash Dowser build reads the brief, tells Jira the work has started, and makes the fix on a branch. The guide now says what the click really does, and the dead code behind the old promise is gone." },
+    { "at": 153.7, "end": 160.4, "text": "Every project's drift, decided by your team, and learned by the scan." },
+    { "at": 160.8, "end": 167.6, "text": "Install Dowser for Jira, load the sample, then run slash Dowser on your own repository." }
+  ]
+}
