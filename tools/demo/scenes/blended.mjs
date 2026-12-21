@@ -13,59 +13,7 @@
 /// <reference lib="dom" />
 import { pushOutbox, readStack } from '../push-real.mjs';
 import { withMcp } from '../../../e2e/lib/mcp.mjs';
-
-const TERM_CSS = `
-*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;
- background:radial-gradient(900px 520px at 50% 40%,#13284d 0%,#0a1630 50%,#050912 100%);font-family:"Segoe UI Variable Display","Segoe UI",system-ui}
-#tag{color:#8ea3c4;font:500 14px/1 inherit;letter-spacing:.06em;margin-bottom:14px;padding:7px 14px;border-radius:999px;background:rgba(255,255,255,.05)}
-#win{width:1180px;height:660px;border-radius:14px;overflow:hidden;background:#0d1117;box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)}
-#bar{height:40px;display:flex;align-items:center;gap:8px;padding:0 16px;background:#161b22;border-bottom:1px solid #222a35}
-#bar i{width:12px;height:12px;border-radius:50%;display:block}#bar span{flex:1;text-align:center;color:#8b949e;font:500 14px/1 inherit;margin-right:52px}
-#t{padding:22px 28px;color:#c9d1d9;font:17px/1.6 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap}
-.p{color:#7ee787}.d{color:#8b949e}.a{color:#79c0ff}.w{color:#F5A524;font-weight:700}.b{font-weight:700;color:#fff}.ok{color:#7ee787}
-.box{margin-top:10px;padding:14px 18px;border:1px solid #3d2f12;border-left:4px solid #F5A524;border-radius:8px;background:rgba(245,165,36,.06)}`;
-
-/**
- * A terminal window: each line is typed (prompt lines), printed, or shown with a spinner that resolves to its result.
- * @param {any} d @param {string} tag @param {string} title
- * @param {{text: string, cls?: string, type?: boolean, spin?: number, done?: string, box?: boolean, wait?: number}[]} lines
- */
-async function terminal(d, tag, title, lines) {
-  await d.page.setContent(`<html><head><style>${TERM_CSS}</style></head><body><div id="tag"></div><div id="win"><div id="bar">
-    <i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span></span></div><div id="t"></div></div></body></html>`);
-  await d.page.evaluate((/** @type {string[]} */ [a, b]) => {
-    /** @type {HTMLElement} */ (document.getElementById('tag')).textContent = a;
-    /** @type {HTMLElement} */ (document.querySelector('#bar span')).textContent = b;
-  }, [tag, title]);
-  for (const l of lines) {
-    await d.page.evaluate((/** @type {any} */ l) => new Promise((done) => {
-      const parent = l.box ? (document.querySelector('#t .box:last-child') ?? (() => { const b = document.createElement('div'); b.className = 'box'; document.getElementById('t')?.appendChild(b); return b; })()) : /** @type {HTMLElement} */ (document.getElementById('t'));
-      const el = document.createElement('div');
-      if (l.cls) el.className = l.cls;
-      parent.appendChild(el);
-      if (l.spin) {
-        const f = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
-        let i = 0;
-        const id = setInterval(() => { el.textContent = `${f[i++ % f.length]} ${l.text}`; }, 80);
-        setTimeout(() => {
-          clearInterval(id);
-          el.innerHTML = '';
-          const ok = document.createElement('span'); ok.className = 'ok'; ok.textContent = '✓ ';
-          const tx = document.createElement('span'); tx.textContent = `${l.text}`;
-          const dn = document.createElement('span'); dn.className = 'b'; dn.textContent = l.done ? `  ${l.done}` : '';
-          el.append(ok, tx, dn);
-          done(undefined);
-        }, l.spin);
-        return;
-      }
-      if (!l.type) { el.textContent = l.text; done(undefined); return; }
-      let i = 0;
-      const tick = () => { el.textContent = l.text.slice(0, ++i); if (i < l.text.length) setTimeout(tick, 42); else done(undefined); };
-      tick();
-    }), l);
-    await d.wait(l.wait ?? 500);
-  }
-}
+import { terminal } from './lib.mjs';
 
 /** @param {any} d */
 export default async function (d) {
@@ -178,7 +126,7 @@ export default async function (d) {
   await d.wait(300);
   await d.focus(dlg, { zoom: 1.5, ms: 0, note: { kicker: 'Reject', title: 'Reasons are training data', body: 'Not worth it, wrong area, already known: each reason steers what the lenses look for next time.' } });
   await d.wait(1800);
-  await d.click(dlg.getByText('Not worth it', { exact: true }));
+  await d.click(dlg.getByRole('radio', { name: /Not worth it/ }));
   await d.wait(1200);
   await d.click(dlg.getByRole('button', { name: 'Reject', exact: true }));
   d.unfocus();

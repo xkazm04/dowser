@@ -193,19 +193,20 @@ function stateAt(c) {
 const LOGO = '<svg viewBox="0 0 24 24"><path d="M12 22V12M12 12 5 3M12 12l7-9" fill="none" stroke="#4C9AFF" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="20" r="2" fill="#F5A524"/></svg>';
 const STAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 *{box-sizing:border-box}html,body{margin:0;width:${W}px;height:${H}px;overflow:hidden;background:#050912}
-body{font-family:"Segoe UI Variable Display","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+:root{--ff:"Segoe UI Variable Display","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}[hidden]{display:none!important}
+body{font-family:var(--ff);-webkit-font-smoothing:antialiased}
 #cam{position:absolute;left:0;top:0;width:${W}px;height:${H}px;transform-origin:0 0}
 #frame{width:${W}px;height:${H}px;display:block}
 #spot{position:absolute;border-radius:14px;box-shadow:0 0 0 3px #F5A524,0 0 0 4000px rgba(4,9,20,.58),0 0 40px 8px rgba(245,165,36,.35);pointer-events:none}
 #note{position:absolute;width:${NOTE_W}px;padding:24px 28px 26px;border-radius:18px;background:rgba(10,17,34,.94);color:#fff;
  box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.08);border-left:6px solid #F5A524}
-#note .k{font:700 15px/1.2 inherit;letter-spacing:.14em;text-transform:uppercase;color:#F5A524;margin-bottom:10px}
-#note .t{font:650 29px/1.22 inherit}
-#note .b{font:400 21px/1.45 inherit;color:#c7d2e4;margin-top:12px}
+#note .k{font:700 15px/1.2 var(--ff);letter-spacing:.14em;text-transform:uppercase;color:#F5A524;margin-bottom:10px}
+#note .t{font:650 29px/1.22 var(--ff)}
+#note .b{font:400 21px/1.45 var(--ff);color:#c7d2e4;margin-top:12px}
 #say{position:absolute;left:50%;max-width:1380px;padding:18px 34px 20px;border-radius:18px;background:rgba(8,14,30,.88);color:#fff;
- font:600 34px/1.3 inherit;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.07)}
+ font:600 34px/1.3 var(--ff);text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.07)}
 #rail{position:absolute;right:28px;top:22px;display:flex;align-items:center;gap:6px;padding:8px 10px 8px 14px;border-radius:999px;
- background:rgba(8,14,30,.86);box-shadow:0 10px 30px rgba(0,0,0,.35);color:#fff;font:600 17px/1 inherit}
+ background:rgba(8,14,30,.86);box-shadow:0 10px 30px rgba(0,0,0,.35);color:#fff;font:600 17px/1 var(--ff)}
 #rail svg{width:24px;height:24px;margin-right:6px}
 #rail .s{padding:7px 13px;border-radius:999px;color:rgba(255,255,255,.5)}
 #rail .s.on{background:#F5A524;color:#0b1020}
@@ -220,15 +221,15 @@ body{font-family:"Segoe UI Variable Display","Segoe UI Variable Text","Segoe UI"
  -webkit-mask-image:radial-gradient(900px 600px at 50% 45%,#000 30%,transparent 75%)}
 #card>*{position:relative}
 #card .logo{width:84px;height:84px;margin-bottom:34px}
-#card .k{font:700 22px/1.2 inherit;letter-spacing:.2em;text-transform:uppercase;color:#F5A524;margin-bottom:24px}
-#card .t{font:700 74px/1.1 inherit;letter-spacing:-.015em;max-width:1500px}
+#card .k{font:700 22px/1.2 var(--ff);letter-spacing:.2em;text-transform:uppercase;color:#F5A524;margin-bottom:24px}
+#card .t{font:700 74px/1.1 var(--ff);letter-spacing:-.015em;max-width:1500px}
 #card .t em{font-style:normal;color:#F5A524}
-#card .u{font:400 33px/1.4 inherit;color:#b8c5dc;margin-top:28px;max-width:1300px}
+#card .u{font:400 33px/1.4 var(--ff);color:#b8c5dc;margin-top:28px;max-width:1300px}
 #card .stats{display:flex;gap:28px;margin-top:56px}
 #card .st{min-width:250px;padding:26px 30px;border-radius:20px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.09)}
-#card .st b{display:block;font:700 64px/1 inherit;color:#fff;font-variant-numeric:tabular-nums}
-#card .st span{display:block;margin-top:12px;font:500 20px/1.3 inherit;color:#9fb0cc}
-#card .f{position:absolute;bottom:58px;font:500 22px/1.4 inherit;color:#7f91b0}
+#card .st b{display:block;font:700 64px/1 var(--ff);color:#fff;font-variant-numeric:tabular-nums}
+#card .st span{display:block;margin-top:12px;font:500 20px/1.3 var(--ff);color:#9fb0cc}
+#card .f{position:absolute;bottom:58px;font:500 22px/1.4 var(--ff);color:#7f91b0}
 #card.end .t{font-size:96px}
 </style></head><body>
 <div id="cam"><img id="frame"></div><div id="spot" hidden></div><div id="note" hidden></div>

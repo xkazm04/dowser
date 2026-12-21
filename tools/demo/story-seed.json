@@ -1,0 +1,8 @@
+{
+  "users": { "local-user": "Maya Chen" },
+  "projects": [
+    { "key": "DOW", "name": "Dowser", "issue_types": [{ "id": "10001", "name": "Story" }] },
+    { "key": "PER", "name": "Personas", "issue_types": [{ "id": "10001", "name": "Story" }] },
+    { "key": "PLB", "name": "Plumbline", "issue_types": [{ "id": "10001", "name": "Story" }] }
+  ]
+}

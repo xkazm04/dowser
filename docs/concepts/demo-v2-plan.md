@@ -184,3 +184,25 @@ demand; `partly` outcome ratings made the next scan frame follow-ups; 65 of 65 c
    never push). This is a paid agent run on a public repo, so it waits for the operator's go. Plumbline is not on
    the allowed scan list, so its cards can be shown but not built.
 3. Render the v2 recorder end to end on the new scene, then the ElevenLabs voice to the final cut.
+
+## 8. Demo data, the fix and the scene (2026-12-21)
+
+- **Data** (`tools/demo/seed-story.mjs`, stack started with `DEMO_SEED=tools/demo/story-seed.json`: Jira projects DOW,
+  PER and PLB): the three public repositories' real cards pushed over the MCP door from copies of their stores
+  (157 cards: Dowser 49 with its 29 accepts and 6 snoozes replayed, Personas 90, Plumbline 18). Simulated and said so
+  on screen: two Personas doc-drift rejections (`not-worth-it`, file paths in contributor guides) and one accept (the
+  fix card). The decider is a fictional "Maya Chen".
+- **The rule offer is real.** The core never drafts rules; the skill does (`rules offer`: a lens, reason and topic token
+  shared by 3 rejected cards). The scene rejects the third card on camera, then `learn()` runs the skill's loop on the
+  Personas copy (verdicts pull, ingest, `offerRules`, `dowser_reflect_sync`) and the Learning tab shows the draft:
+  "Do not propose doc-drift items about paths (rejected 3x as not-worth-it)".
+- **The fix is real.** Most of the 27 Personas doc lies from Nov 6 no longer hold upstream; DW-170 ("Observability guide
+  promises a failure bar opens that day's runs") still did. Build mode changed it in a worktree
+  (`../personas-dw170`, branch `dowser/DW-170`, from origin/master 459850e, **not committed, not pushed**): the guide
+  says what the click does and the stored date nobody read is removed; Personas tsc, eslint and the 18 tests of those
+  modules pass; all 3 `done_when` lines are gone. The diff is `Videos/dowser-demo/fix/DW-170.diff`; the scene makes the
+  work tool calls (`dowser_work_get`, `dowser_work_report started`) live.
+- **Scene**: `tools/demo/scenes/docs-lie.mjs` (cold open on the Plumbline README card, the promise, then Every project,
+  Scan, Decide, Learn, Fix, receipts, try it). Shared terminal and diff windows in `tools/demo/scenes/lib.mjs`.
+- Departure from the arc above: the cold open is the Plumbline README, not a Confluence banner, because no real card
+  quotes a Confluence page; a fixture page would be the one invented thing on screen.
