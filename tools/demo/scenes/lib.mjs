@@ -81,12 +81,14 @@ export async function diffWindow(d, tag, title, diff, o = {}) {
     const add = f.lines.filter((l) => l.startsWith('+')).length;
     const del = f.lines.filter((l) => l.startsWith('-')).length;
     const fold = Object.entries(o.fold ?? {}).find(([k]) => f.path.endsWith(k));
-    rows.push({ cls: 'f', text: f.path, small: fold ? `+${add} −${del}  ${fold[1]}` : `+${add} −${del}` });
+    rows.push({ cls: 'f', text: f.path, small: fold ? `+${add} −${del}  ${fold[1]}` : `+${add} −${del}`, path: f.path });
     if (fold) continue;
     f.lines.forEach((l, i) => {
       const changed = l.startsWith('+') || l.startsWith('-');
       const near = changed || f.lines[i - 1]?.match(/^[+-]/) || f.lines[i + 1]?.match(/^[+-]/);
-      if (near) rows.push({ cls: l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : 'ctx', text: l || ' ' });
+      // a context line is there to place the change, so a long one (a whole paragraph) is cut short
+      const text = !changed && l.length > 110 ? `${l.slice(0, 108)}…` : l || ' ';
+      if (near) rows.push({ cls: l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : 'ctx', text, path: f.path });
     });
   }
   await d.page.setContent(`<html><head><style>${DIFF_CSS}</style></head><body><div id="tag"></div><div id="win"><div id="bar">
@@ -95,12 +97,16 @@ export async function diffWindow(d, tag, title, diff, o = {}) {
     /** @type {HTMLElement} */ (document.getElementById('tag')).textContent = a;
     /** @type {HTMLElement} */ (document.querySelector('#bar span')).textContent = b;
     const t = /** @type {HTMLElement} */ (document.getElementById('t'));
+    /** @type {HTMLElement | undefined} */
+    let block;
     for (const r of rs) {
+      // each file's rows sit in one block, data-path = the file, so a recorder can find a file's change on screen
+      if (r.cls === 'f') { block = document.createElement('div'); block.className = 'fb'; block.dataset.path = r.path; t.appendChild(block); }
       const el = document.createElement('div');
       el.className = r.cls;
       el.textContent = r.text;
       if (r.small) { const s = document.createElement('small'); s.textContent = r.small; el.appendChild(s); }
-      t.appendChild(el);
+      (block ?? t).appendChild(el);
     }
   }, [tag, title, rows]);
 }
