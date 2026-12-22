@@ -68,7 +68,8 @@ test('who closes is said with the measured number and its source', async ({ page
 
 test('a long ticket opens short, unfolds, and shows its code as code', async ({ page }) => {
   await page.goto(at('check&run=real'));
-  await page.getByRole('button', { name: /DWB-1 / }).click();
+  const head = page.getByRole('button', { name: /DWB-1 / });
+  if (await head.getAttribute('aria-expanded') !== 'true') await head.click(); // the page opens the easiest ticket by itself
   const row = page.locator('#dck-t-DWB-1');
   await expect(row.getByText('Load Settings in parts')).toBeVisible();
   await expect(row.getByText('Done means:')).toHaveCount(0);
@@ -107,3 +108,9 @@ for (const width of [1440, 1024, 720]) {
     }
   });
 }
+
+test('a finished ticket says only what its quotes prove: the recording\'s false "no test" sentence is nowhere on the page', async ({ page }) => {
+  await page.goto(at('check&run=real'));
+  await expect(page.getByText('The spaced-key bypass is fixed').first()).toBeVisible();
+  await expect(page.getByText(/No regression test/)).toHaveCount(0);
+});

@@ -23,6 +23,7 @@
 
 import real from '../replay/recorded-run.json';
 import { EXAMPLE_REPO, isExample } from '../replay/example.js';
+import { claimOf } from '../../../../src/core/audit/text.mjs';
 import { presenceFixture } from './presence-fixture.js';
 
 /**
@@ -349,7 +350,7 @@ export function auditFixture(key, p, params) {
       const t = items.find((i) => i.key === p.key);
       if (!t?.verdict || !t.quotes?.length) throw fail('bad-input', 'There is no proof to post for this ticket');
       const word = { built: 'Already done', contradicted: "Doesn't match the code", real: 'Still real', unclear: "Can't tell" }[/** @type {Verdict} */ (t.verdict)];
-      return { text: [`${word}. ${t.headline}`, ...t.quotes.map((/** @type {any} */ q) => `${q.path}:${q.line}\n${q.text}`), `Checked by Dowser against ${run.repo} at ${String(run.head_sha).slice(0, 7)}. Each quoted line was found in the file.`].join('\n\n') };
+      return { text: [`${word}. ${claimOf(t.verdict, t.headline)}`, ...t.quotes.map((/** @type {any} */ q) => `${q.path}:${q.line}\n${q.text}`), `Checked by Dowser against ${run.repo} at ${String(run.head_sha).slice(0, 7)}. Each quoted line was found in the file.`].join('\n\n') };
     }
     case 'audit.latest': return mine && (!p.jira_project || mine.jira_project === p.jira_project) ? { ...snapshot(mine), ...backlogOf(mine, params) } : { items: [], gaps: [] };
     case 'audit.apply': {

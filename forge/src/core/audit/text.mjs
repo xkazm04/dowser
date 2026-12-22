@@ -42,12 +42,25 @@ export function oneLine(v, max) {
 export function sentences(v, max) {
   const s = squash(typeof v === 'string' ? v : '');
   if (s.length <= max) return s;
-  const ends = [...s.slice(0, max + 1).matchAll(/[.!?]["')\]]?(?= )/g)].filter((m) => !/\b(e\.g|i\.e|etc|vs|no)\.$/i.test(s.slice(0, m.index + 1)));
-  const end = ends.at(-1);
-  if (end) return s.slice(0, end.index + end[0].length);
+  const end = endsIn(s.slice(0, max + 1)).at(-1);
+  if (end) return s.slice(0, end);
   const cut = s.slice(0, max);
   const space = cut.lastIndexOf(' ');
   return `${(space > 0 ? cut.slice(0, space) : cut.slice(0, max - 1)).replace(/[\s,;:.]+$/, '')}…`;
+}
+
+/** Where each sentence inside `s` ends; the last one, with nothing after it, is not listed. @param {string} s @returns {number[]} */
+const endsIn = (s) => [...s.matchAll(/[.!?]["')\]]?(?= )/g)].filter((m) => !/\b(e\.g|i\.e|etc|vs|no)\.$/i.test(s.slice(0, m.index + 1))).map((m) => m.index + m[0].length);
+
+/**
+ * What is shown of the model's headline. For "already done" only its first sentence: that is the claim the quotes stand for.
+ * What the model adds after it ("no test was found") is checked by nothing, and it would be posted to Jira. The stored
+ * headline and the recording keep the whole text. @template T @param {unknown} verdict @param {T} headline @returns {T | string}
+ */
+export function claimOf(verdict, headline) {
+  if (verdict !== 'built' || typeof headline !== 'string') return headline;
+  const s = squash(headline);
+  return s.slice(0, endsIn(s)[0] ?? s.length);
 }
 
 /** Lines of a file, without line ends. @param {string} text */

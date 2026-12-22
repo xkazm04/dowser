@@ -8,7 +8,7 @@ import { logLine } from '../observe.mjs';
 import { checkError } from './errors.mjs';
 import { permalink, repoUrlOf } from './archive.mjs';
 import { GAP_ORD, gapsOf, itemRows } from './runs.mjs';
-import { oneLine } from './text.mjs';
+import { claimOf, oneLine } from './text.mjs';
 import { AUDIT_ACTIONS, LIMITS } from './types.mjs';
 
 /**
@@ -75,7 +75,7 @@ export function proofComment(run, item, now, closes = false) {
   return {
     type: 'doc', version: 1,
     content: [
-      para([text(`${word}. `, [{ type: 'strong' }]), text(item.headline)]),
+      para([text(`${word}. `, [{ type: 'strong' }]), text(claimOf(verdict, item.headline))]),
       ...quoteBlocks(run, JSON.parse(item.quotes_json ?? '[]')),
       signed(run, now),
       para([text(closes ? CLOSED : ENDINGS[verdict])]),
@@ -95,9 +95,9 @@ function noProof(item, key) {
   return !item.verdict || item.verdict === 'unclear' || !JSON.parse(item.quotes_json ?? '[]').length ? 'There is no proof to post for this ticket' : undefined;
 }
 
-/** `audit.preview`: the comment of one ticket as text, nothing written. @param {Deps} d @param {Row} run @param {string} key @param {import('./readers.mjs').Sees} may @returns {Promise<string>} */
+/** `audit.preview`: the comment of one ticket as text, nothing written; so also for tickets that are not in Jira, as the example's. @param {Deps} d @param {Row} run @param {string} key @param {import('./readers.mjs').Sees} may @returns {Promise<string>} */
 export async function previewOf(d, run, key, may) {
-  needPostable(run);
+  if (!run.head_sha) throw checkError('bad-input', NO_CODE);
   const item = may(key) ? await itemOf(d, run, key) : undefined;
   const no = noProof(item, key);
   if (no) throw checkError(no === NOT_HERE ? 'not-found' : 'bad-input', no);

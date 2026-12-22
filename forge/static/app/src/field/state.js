@@ -2,6 +2,8 @@
 // The field map's state: a pure reduction of the check's event stream (forge/src/core/audit/types.mjs AuditEvent), so the
 // live page, a recorded run and the film draw from one code path. Start every run from emptyField(): seq restarts at 1.
 
+import { claimOf } from '../../../../src/core/audit/text.mjs';
+
 /**
  * @typedef {import('../../../../src/core/audit/types.mjs').AuditEvent} AuditEvent
  * @typedef {import('../../../../src/core/audit/types.mjs').Verdict} Verdict
@@ -72,7 +74,8 @@ function change(s, e) {
       return held ? { agents } : { agents, tickets: withTicket(s, key, (t) => ({ ...t, struck: [...t.struck, { path, line, text }] })) };
     }
     case 'ticket.verdict': {
-      const { agent, key, verdict, confidence, headline, quotes } = e.data;
+      const { agent, key, verdict, confidence, quotes } = e.data;
+      const headline = claimOf(verdict, e.data.headline);
       const tickets = withTicket(s, key, (t) => ({ ...t, agent, verdict, confidence, headline, quotes }));
       const path = quotes[0]?.path ?? s.agents.find((a) => a.agent === agent)?.path;
       return { tickets, counts: countVerdicts(tickets), agents: withAgent(s, { agent, ...(path ? { path } : {}) }) };

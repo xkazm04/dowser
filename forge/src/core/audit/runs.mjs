@@ -10,6 +10,7 @@ import { logLine } from '../observe.mjs';
 import { checkError } from './errors.mjs';
 import { repoUrlOf } from './archive.mjs';
 import { BODY_SHOWN } from './prompt.mjs';
+import { claimOf } from './text.mjs';
 import { LIMITS, PRICE, VERDICTS } from './types.mjs';
 
 /**
@@ -56,7 +57,7 @@ export function toItem(r) {
   const quotes = parsed(r.quotes_json);
   const applied = r.applied_at && r.applied_as && r.applied_as !== 'posting' ? omitAbsent({ as: r.applied_as, at: r.applied_at, issue_key: r.applied_issue }) : undefined;
   return omitAbsent({
-    key: r.ticket_key, title: r.title, body: r.body ? (r.body.length > BODY_SHOWN ? `${r.body.slice(0, BODY_SHOWN)}…` : r.body) : undefined, url: r.url, verdict: r.verdict, confidence: r.confidence, headline: r.headline,
+    key: r.ticket_key, title: r.title, body: r.body ? (r.body.length > BODY_SHOWN ? `${r.body.slice(0, BODY_SHOWN)}…` : r.body) : undefined, url: r.url, verdict: r.verdict, confidence: r.confidence, headline: claimOf(r.verdict, r.headline),
     quotes: Array.isArray(quotes) && quotes.length ? quotes : undefined, struck: num(r.struck), applied,
   });
 }

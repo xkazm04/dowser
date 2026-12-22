@@ -128,7 +128,7 @@ test('the confirm shows the very comment, and says who may hear of it', async ({
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'This is what Dowser will post' })).toBeVisible();
   await expect(dialog.getByRole('group', { name: 'The comment' })).toContainText('services/cart/src/merge.ts:41');
-  await expect(dialog.getByText('Dowser adds one comment to the ticket, with the quoted lines and links to the code.')).toBeVisible();
+  await expect(dialog.getByText('Dowser adds one comment to the ticket, with the quoted lines and links to the code. The ticket stays open.')).toBeVisible();
   await expect(dialog.getByText('People watching these tickets may be notified.')).toBeVisible();
 });
 

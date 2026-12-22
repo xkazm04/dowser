@@ -580,7 +580,7 @@ test('tickets sent without an address, as the example’s are: checked, shown, g
   assert.deepEqual([got.run.status, got.gaps.length, got.gaps[0].ref, 'backlog' in got], ['done', 1, undefined, false]);
   const plain = /^These tickets are not in Jira; create an issue from one instead$/;
   assert.match((await t.call('audit.apply', { run_id: id, action: 'comment', keys: ['SHOP-1'] })).message, plain);
-  assert.match((await t.call('audit.preview', { run_id: id, key: 'SHOP-1' })).message, plain);
+  assert.match((await t.call('audit.preview', { run_id: id, key: 'SHOP-1' })).text, /^Looks already done\. /, 'reading what the comment would say writes nothing');
   assert.equal(t.d.jira.comments.length, 0);
   const made = await t.call('audit.apply', { run_id: id, action: 'create', keys: ['SHOP-2', 'gap:1'], jira_project: 'SHOP' });
   assert.deepEqual(made.results.map((/** @type {any} */ r) => r.ok), [true, true], JSON.stringify(made));

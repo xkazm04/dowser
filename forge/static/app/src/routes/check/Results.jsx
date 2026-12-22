@@ -10,7 +10,7 @@ import { safeHref } from '../../safeHref.js';
 import FieldMap, { VerdictMark } from '../../field/FieldMap.jsx';
 import { isExample } from '../../replay/example.js';
 import { Prose } from './Prose.jsx';
-import { ApplyDialog } from './ApplyDialog.jsx';
+import { ApplyDialog, CommentPreview } from './ApplyDialog.jsx';
 import { MEANS, ORDER, WORD, codeUrl, count, countOf, easiestFirst, headline, linesOf, listText, proofText, quotesSaid, sameLine, TEST, sentence, span, ticketsOf, when } from './model.js';
 
 /** The Jira site's address, for links to issues made here. */
@@ -50,6 +50,7 @@ export function Results({ context, field, run, items, gaps, backlog, perCheck, o
   const [picked, setPicked] = useState(() => new Set(canClose ? built.filter((t) => !t.applied).map((t) => t.key) : []));
   const [open, setOpen] = useState(() => { const t = built[0] ?? tickets.find((x) => x.quotes.length); return new Set(t ? [t.key] : []); });
   const [asking, setAsking] = useState(/** @type {{action: 'close' | 'comment', tickets: Ticket[]} | undefined} */ (undefined));
+  const [reading, setReading] = useState(false);
   // a run over a Jira project files new issues there; a GitHub backlog has no project of its own
   const [target, setTarget] = useState(() => run?.jira_project ?? projects[0]?.key ?? '');
   const create = useCreate(run, target);
@@ -119,6 +120,7 @@ export function Results({ context, field, run, items, gaps, backlog, perCheck, o
         <div className="dck-act dck-act--off">
           <p>These are Dowser's own tickets, so there is nothing to change in your Jira. On a project of yours, Dowser puts the proof on the ticket, and you decide.</p>
           <span className="dck-spacer" />
+          {built.length > 0 && !unsaved && <Button onClick={() => setReading(true)}>See the comment Dowser would post</Button>}
           <Button onClick={onAgain}>Check your own backlog</Button>
         </div>
       )}
@@ -162,6 +164,7 @@ export function Results({ context, field, run, items, gaps, backlog, perCheck, o
 
       {found.length > 0 && <Gaps gaps={found} tickets={tickets} run={run} recorded={recorded} make={may ? create : undefined} context={context} />}
 
+      {reading && run && built.length > 0 && <CommentPreview runId={run.id} ticket={built[0]} onClose={() => setReading(false)} />}
       {asking && run && (
         <ApplyDialog runId={run.id} action={asking.action} tickets={asking.tickets}
           onApplied={(list) => setApplied((m) => ({ ...m, ...Object.fromEntries(list.map((r) => [r.key, { as: asking.action, at: new Date().toISOString() }])) }))}

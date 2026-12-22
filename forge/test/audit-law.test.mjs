@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkQuote, settle } from '../src/core/audit/law.mjs';
-import { fence, numbered, sentences } from '../src/core/audit/text.mjs';
+import { claimOf, fence, numbered, sentences } from '../src/core/audit/text.mjs';
 
 const LONG = `const table = [${Array.from({ length: 60 }, (_, i) => `'entry-${i}'`).join(', ')}];`;
 const FILE = ['import x from "x";', '', 'export function toCsv(rows) {', '  const head = Object.keys(rows[0]);', '  return true;', '}', '', 'function other() {', '  return true;', '}', '', '', 'const answer = compute(42);', LONG, '});', '// ==========='].join('\r\n');
@@ -115,6 +115,14 @@ test('an answer that is no answer is unclear', () => {
   }
   const long = settle(files, { verdict: 'real', confidence: 'low', headline: `a\nb ${'x'.repeat(300)}` });
   assert.ok(long.headline.length <= 220 && !long.headline.includes('\n'));
+});
+
+test('"already done" shows only the claim its quotes stand for, not what the model adds after it', () => {
+  const said = 'The bypass is fixed: app.mjs looks up the trimmed key, e.g. " DW". No regression test was found.';
+  assert.equal(claimOf('built', said), 'The bypass is fixed: app.mjs looks up the trimmed key, e.g. " DW".');
+  assert.equal(claimOf('real', said), said, 'the other answers rest on what is missing, so they keep it');
+  assert.equal(claimOf('built', 'One sentence, no more.'), 'One sentence, no more.');
+  assert.equal(claimOf('built', undefined), undefined);
 });
 
 test('a headline ends at a sentence, else at a word, never inside one', () => {

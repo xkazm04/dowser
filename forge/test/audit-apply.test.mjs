@@ -145,7 +145,7 @@ test('GitHub tickets and gaps become Jira issues, once', async () => {
   assert.deepEqual(d.jira.created.map((c) => [c.projectKey, c.issueTypeId, c.summary]), [['SHOP', '10001', 'Ticket 3'], ['SHOP', '10001', GAP.title]]);
   assert.match(JSON.stringify(d.jira.created[0].description), /github\.com\/acme\/shop\/issues\/3/);
   /** @type {any} */
-  const got = await runResolver(d, 'audit.get', { run_id: 'check-00000001' }, ME, 'inbox');
+  const got = /** @type {any} */ (await runResolver(d, 'audit.get', { run_id: 'check-00000001' }, ME, 'inbox'));
   assert.equal(got.items.length, 5, 'the gap’s claim is not a ticket');
   d.perms.deny.add('CREATE_ISSUES:SHOP');
   assert.equal((await apply('create', ['#4'])).error, 'forbidden');
@@ -159,6 +159,17 @@ test('with several Jira projects the call must name one; a gap in the inbox is a
   assert.equal((await apply('create', ['#3'], { jira_project: 'OPS' })).results[0].issue_key, 'OPS-41');
   assert.equal(d.jira.created[0].issueTypeId, '2');
   assert.match((await apply('create', ['gap:1'], { jira_project: 'OPS' })).results[0].message, /DW-1/);
+});
+
+test('the comment on a finished ticket leaves out what the model added after its claim', async () => {
+  const { d, apply } = await setup('jira');
+  await d.db.exec('UPDATE audit_items SET headline = ? WHERE ticket_key = ?', ['It is built. No test was found.', 'SHOP-1']);
+  await apply('comment', ['SHOP-1']);
+  const posted = adfToText(d.jira.comments[0].body);
+  assert.match(posted, /^Looks already done\. It is built\.\n/);
+  assert.doesNotMatch(posted, /No test was found/);
+  const got = /** @type {any} */ (await runResolver(d, 'audit.get', { run_id: 'check-00000001' }, ME, 'inbox'));
+  assert.equal(got.items.find((/** @type {any} */ i) => i.key === 'SHOP-1').headline, 'It is built.');
 });
 
 test('bad calls', async () => {

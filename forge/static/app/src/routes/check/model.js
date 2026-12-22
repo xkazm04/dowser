@@ -1,6 +1,7 @@
 // @ts-check
 // The check page's words and derivations, with no React and no bridge: what a verdict is called, what the headline says,
 // what an agent is doing now, and the tickets of a run joined with the live field state.
+import { claimOf } from '../../../../../src/core/audit/text.mjs';
 
 /**
  * @typedef {import('../../field/state.js').FieldState} FieldState
@@ -87,7 +88,7 @@ export function liveLine(f, repo) {
     case 'code.searched': return `Agent ${e.data.agent} is searching for \u201c${e.data.query}\u201d for ${e.data.key}.`;
     case 'code.read': return `Agent ${e.data.agent} is reading ${e.data.path} for ${e.data.key}.`;
     case 'quote.checked': return e.data.held ? `The quote for ${e.data.key} is in ${e.data.path}, line ${e.data.line}.` : `Struck: the quote for ${e.data.key} is not in ${e.data.path}.`;
-    case 'ticket.verdict': return `${e.data.key}: ${WORD[e.data.verdict].toLowerCase()}. ${e.data.headline}`;
+    case 'ticket.verdict': return `${e.data.key}: ${WORD[e.data.verdict].toLowerCase()}. ${claimOf(e.data.verdict, e.data.headline)}`;
     case 'gap.found': return `Also seen in the code: ${e.data.title}.`;
     case 'run.finished': return 'Every ticket is checked.';
     case 'run.failed': return 'The check stopped.';
@@ -116,7 +117,7 @@ export function ticketsOf(items, f) {
     const t = live.get(i.key);
     const struck = t?.struck ?? [];
     const verdict = i.verdict ?? t?.verdict;
-    const text = i.headline ?? t?.headline;
+    const text = claimOf(verdict, i.headline ?? t?.headline); // a recording's items never passed through the server's reader
     return {
       key: i.key, title: i.title, ...(i.url ? { url: i.url } : {}), ...(i.body ? { body: i.body } : {}), ...(verdict ? { verdict } : {}), ...(i.confidence ?? t?.confidence ? { confidence: i.confidence ?? t?.confidence } : {}), ...(text ? { headline: text } : {}),
       quotes: i.quotes ?? t?.quotes ?? [], struck, struckCount: Math.max(struck.length, typeof i.struck === 'number' ? i.struck : 0), ...(i.applied ? { applied: i.applied } : {}),

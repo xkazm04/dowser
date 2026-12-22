@@ -49,6 +49,12 @@ test('an empty site starts on Dowser\'s own backlog, live, and promises nothing 
   await expect(page.getByRole('button', { name: /Comment|Close \d|Create the issue|Copy the proof/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /DWB-/ })).toHaveCount(0);
   expect(asked).toEqual([]);
+  await page.getByRole('button', { name: 'See the comment Dowser would post' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('group', { name: 'The comment' })).toContainText('Each quoted line was found in the file.');
+  await expect(dialog.getByRole('button')).toHaveText(['Close']);
+  await screen(page, 'check-example-comment');
+  await dialog.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Check your own backlog' }).click();
   await expect(go(page)).toBeVisible();
 });

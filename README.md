@@ -22,7 +22,7 @@ When the backlog is GitHub issues, Dowser only reads them.
 Built for **Codegeist 2026** (Apps for Software Teams) on Atlassian Forge. Demo video and installation link:
 see the Devpost submission.
 
-## Try it in 60 seconds
+## Try it in a few minutes
 
 1. Install **Dowser for Jira** from the installation link in the submission, and open **Apps > Dowser > Backlog check**.
 2. On an empty Jira site, keep the suggested example: 12 real tickets from Dowser's own backlog, some already finished,

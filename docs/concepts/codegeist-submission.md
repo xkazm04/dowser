@@ -210,7 +210,7 @@ Nobody has time to check, so teams plan, estimate and argue over work that no lo
 **What it does.** Dowser checks Jira tickets against the code and shows which are already done, with the lines that prove it.
 Pick a Jira project and a public GitHub repository and press one button. Claude reads the code for each ticket while a live map
 shows where it looks. Each ticket gets one of four answers: Already done, Doesn't match the code, Still real, or Can't tell.
-One confirmed click puts the proof on the finished tickets as a comment. It also points at what the backlog may be missing.
+One confirmed click puts the proof on the finished tickets as a comment.
 
 **Why you can believe it.** A model can make things up, so a program looks up every quoted line in the file. No proof, no
 verdict. We also measured it, once, on 84 cases from 17 open-source projects it had not seen: 75 right (89%). It called 3 of 42

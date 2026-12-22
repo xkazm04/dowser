@@ -8,6 +8,28 @@ import { count, sentence } from './model.js';
 
 /** @typedef {{key: string, ok: boolean, message?: string}} Result */
 
+const Comment = (/** @type {{text: string}} */ { text }) => <div className="dck-post__text" tabIndex={0} role="group" aria-label="The comment">{text}</div>;
+
+/** The comment Dowser would write, for a backlog it has no Jira tickets of: read only. @param {{runId: string, ticket: {key: string}, onClose: () => void}} props */
+export function CommentPreview({ runId, ticket, onClose }) {
+  const [post, setPost] = useState(/** @type {{text?: string, error?: string}} */ ({}));
+  const read = useCallback(() => {
+    setPost({});
+    return call('audit.preview', { run_id: runId, key: ticket.key }).then((r) => setPost({ text: r.text }), (e) => setPost({ error: sentence(e?.message ?? 'Dowser did not answer') }));
+  }, [runId, ticket.key]);
+  useEffect(() => { read(); }, [read]);
+  return (
+    <Dialog title={`The comment for ${ticket.key}`} onClose={onClose} footer={<Button appearance="primary" onClick={onClose}>Close</Button>}>
+      <p>On a project of yours, Dowser would add this to the ticket after you confirm it. The ticket stays open.</p>
+      <section className="dck-post" aria-label="Preview">
+        {post.text !== undefined && <Comment text={post.text} />}
+        {post.error && <div className="dck-post__bad" role="alert"><p>The comment could not be shown. {post.error}</p><Button compact onClick={read}>Retry</Button></div>}
+        {post.text === undefined && !post.error && <div className="dck-post__wait" role="status" aria-label="Loading the comment"><span className="dw-skel" /><span className="dw-skel" /><span className="dw-skel" /></div>}
+      </section>
+    </Dialog>
+  );
+}
+
 /**
  * @param {{runId: string, action: 'close' | 'comment', tickets: {key: string, title: string}[], onApplied: (done: Result[]) => void, onClose: () => void}} props
  */
@@ -65,10 +87,10 @@ export function ApplyDialog({ runId, action, tickets, onApplied, onClose }) {
     )}>
       {!asked && !busy && (
         <>
-          <p>Dowser adds one comment to {n > 1 ? 'each' : 'the'} ticket, with the quoted lines and links to the code{close && `, then moves ${n > 1 ? 'each' : 'the'} ticket to done, as you`}.</p>
+          <p>Dowser adds one comment to {n > 1 ? 'each' : 'the'} ticket, with the quoted lines and links to the code{close && `, then moves ${n > 1 ? 'each' : 'the'} ticket to done, as you`}.{!close && (n > 1 ? ' The tickets stay open.' : ' The ticket stays open.')}</p>
           <section className="dck-post" aria-labelledby="dck-post-h">
             <h3 id="dck-post-h">This is what Dowser will post{n > 1 && ` on ${sample}`}</h3>
-            {post.text !== undefined && <div className="dck-post__text" tabIndex={0} role="group" aria-label="The comment">{post.text}</div>}
+            {post.text !== undefined && <Comment text={post.text} />}
             {post.error && <div className="dck-post__bad" role="alert"><p>The comment could not be shown, so nothing can be posted yet. {post.error}</p><Button compact onClick={read}>Retry</Button></div>}
             {post.text === undefined && !post.error && <div className="dck-post__wait" role="status" aria-label="Loading the comment"><span className="dw-skel" /><span className="dw-skel" /><span className="dw-skel" /></div>}
           </section>
@@ -89,7 +111,7 @@ export function ApplyDialog({ runId, action, tickets, onApplied, onClose }) {
           );
         })}
       </ul>
-      {!asked && !busy && <p className="dck-dlg__fine">{close ? 'You can reopen them in Jira. The comments stay.' : 'The tickets stay open. You can delete the comments in Jira.'}</p>}
+      {!asked && !busy && <p className="dck-dlg__fine">{close ? 'You can reopen them in Jira. The comments stay.' : 'You can delete the comments in Jira.'}</p>}
     </Dialog>
   );
 }

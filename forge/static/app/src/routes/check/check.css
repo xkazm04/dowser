@@ -150,6 +150,7 @@
 /* hides the rows that would show above the bar while it sticks */
 .dck-act:not(.dck-act--off)::before { content: ""; position: absolute; left: -2px; right: -2px; top: -10px; height: 9px; background: var(--ds-surface, #FFFFFF); }
 .dck-act--off { position: static; box-shadow: none; background: var(--ds-surface-sunken, #F8F8F8); color: var(--ds-text-subtle, #505258); }
+.dck .dck-act--off button { flex: none; white-space: nowrap; }
 .dck-act__to { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .dck-act__all { display: inline-flex; align-items: center; gap: 12px; font-weight: 653; cursor: pointer; }
 .dck-act__why { line-height: 18px; text-align: right; text-wrap: balance; min-width: 0; }
