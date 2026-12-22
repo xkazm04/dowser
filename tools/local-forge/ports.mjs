@@ -13,6 +13,7 @@
 // The local tables are prefixed `local_` and are not Forge migrations: they belong to the stand-ins, not to the
 // app's schema.
 import { DatabaseSync } from 'node:sqlite';
+import { adfToText } from '../../forge/src/core/adf.mjs';
 import { DUPLICATE_RE, DuplicateKey } from '../../forge/src/core/util.mjs';
 import { MIGRATIONS } from '../../forge/src/sql/migrations.mjs';
 
@@ -196,6 +197,10 @@ export function localJira(raw, browseBase, now) {
       }
       return out;
     },
+    async closeIssue(issueKey) {
+      if (!setIssueStatus(raw, issueKey, 'done')) throw new Error(`Jira answered 404: no issue ${issueKey}`);
+      return { status: STATUS_NAMES.done };
+    },
   };
 }
 
@@ -277,13 +282,31 @@ const textTerms = (q) => [...q.matchAll(/text ~ "([^"]*)"/g)].map((m) => m[1].to
 const hits = (it, ts) => ts.length === 0 || ts.some((t) => `${it.title ?? ''}\n${it.body ?? ''}`.toLowerCase().includes(t));
 
 /**
+ * The local Jira issues a JQL string asks for by project: a `project = KEY` clause, and `statusCategory != Done`. A query
+ * without a project clause (the scan's own) reads the seeded tickets only.
+ * @param {DatabaseSync} raw
+ * @param {string} jql
+ * @param {() => string} browseBase
+ * @returns {SourceItem[]}
+ */
+function projectIssues(raw, jql, browseBase) {
+  const key = /\bproject\s*(?:=|in)\s*\(?\s*["']?([A-Za-z][A-Za-z0-9_]*)/i.exec(jql)?.[1];
+  if (!key) return [];
+  const open = /statusCategory\s*!=\s*["']?Done/i.test(jql);
+  return raw.prepare(`SELECT key, summary, description_json, status_name, created_at FROM local_jira_issues WHERE project_key = ?${open ? " AND status_category <> 'done'" : ''} ORDER BY n DESC`)
+    .all(key.toUpperCase()).map((r) => ({ ref: String(r.key), title: String(r.summary), url: `${browseBase()}${r.key}`,
+      body: adfToText(JSON.parse(String(r.description_json))), created_at: String(r.created_at), status: String(r.status_name) }));
+}
+
+/**
  * Sources over the seeded items. The query is the JQL/CQL the core built: its text terms are matched
  * case-insensitively against title and body (any term), `created >= "<date>"` and `space = "<key>"` filter,
  * and the `limit` caps the answer. Tickets are newest first, pages most recently updated first.
  * @param {DatabaseSync} raw
+ * @param {() => string} [browseBase]
  * @returns {Sources}
  */
-export function localSources(raw) {
+export function localSources(raw, browseBase = () => 'http://127.0.0.1/browse/') {
   /** @param {string} kind @returns {Record<string, any>[]} */
   const all = (kind) => raw.prepare('SELECT item_json FROM local_sources WHERE kind = ? ORDER BY ref').all(kind).map((r) => JSON.parse(String(r.item_json)));
   /** @param {Record<string, any>} it @returns {SourceItem} */
@@ -296,7 +319,8 @@ export function localSources(raw) {
       const ts = textTerms(jql);
       const since = /created >= "([^"]+)"/.exec(jql)?.[1];
       const from = since ? Date.parse(`${since.replace(' ', 'T')}:00Z`) : undefined;
-      return all('tickets')
+      const issues = projectIssues(raw, jql, browseBase);
+      return (issues.length || /\bproject\s*(=|in)/i.test(jql) ? issues : all('tickets'))
         .filter((it) => hits(it, ts) && (from === undefined || Date.parse(String(it.created_at ?? '')) >= from))
         .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
         .slice(0, limit).map(shape);

@@ -24,6 +24,8 @@
 //                `local-user` -> "Local Operator" are always there.
 //     --account  the Atlassian account id every call runs as (default local-user)
 //     --reset    delete the db file first
+//   The backlog check runs for real: Claude (Haiku) through the `claude` CLI on this machine's plan, public repositories
+//   from GitHub, the run beside the page's calls (tools/local-forge/audit-ports.mjs).
 //   env DOWSER_LOCAL_MCP_URL: the MCP server address the setup checklist shows (unset: "not known here").
 //
 // Exit codes: 0 stopped, 2 bad arguments, 3 the seed or the db is unusable.
@@ -37,6 +39,7 @@ import { TOOL_NAMES, resolverAllowed, runResolver, runTool } from '../forge/src/
 import {
   DEFAULT_ACCOUNT, applySeed, issueOf, localJira, localPerms, localSources, localUsers, openLocalDb, rowCounts, setIssueStatus,
 } from './local-forge/ports.mjs';
+import { localCheckQueue, localModel, localRepo } from './local-forge/audit-ports.mjs';
 
 /**
  * @typedef {import('../forge/src/core/ports.mjs').Deps} Deps
@@ -123,18 +126,24 @@ function serializer() {
 }
 
 /**
- * Builds the deps over a db file and returns them with the raw handle.
- * @param {{db: string, httpPort?: number, account?: string}} o
+ * Builds the deps over a db file and returns them with the raw handle. `ports` replaces the backlog check's model,
+ * repository reader or queue consumer (tests, the bench).
+ * @param {{db: string, httpPort?: number, account?: string, ports?: Partial<Pick<Deps, 'model' | 'repo'>>}} o
  */
 export function localForge(o) {
   const { raw, db, ran } = openLocalDb(o.db);
   const now = () => new Date();
   /** The issue url names the HTTP port, known only once the server listens (`--http 0`). @type {{browseBase: string}} */
   const site = { browseBase: `http://127.0.0.1:${o.httpPort || 4710}/browse/` };
+  const serial = serializer();
+  const model = o.ports?.model ?? localModel();
+  /** @type {ReturnType<typeof localCheckQueue>} */
+  const checkQueue = localCheckQueue(() => deps, serial);
   /** @type {Deps} */
   const deps = {
     db, now, log: (line) => { console.error(line); },
-    jira: localJira(raw, () => site.browseBase, now), users: localUsers(raw), sources: localSources(raw), perms: localPerms(),
+    jira: localJira(raw, () => site.browseBase, now), users: localUsers(raw), sources: localSources(raw, () => site.browseBase), perms: localPerms(),
+    model, repo: o.ports?.repo ?? localRepo(), checkQueue,
     // DOWSER_LOCAL_MCP_URL: the address the setup checklist shows (a deployed app derives it from its app id).
     links: {
       inboxUrl: async (ref) => `${UI_ORIGIN}/#inbox&ref=${encodeURIComponent(ref)}`,
@@ -142,14 +151,15 @@ export function localForge(o) {
     },
   };
   const account = o.account ?? DEFAULT_ACCOUNT;
-  const serial = serializer();
   return {
     raw, deps, ran, site, account,
     /** @param {string} name @param {unknown} args */
     tool: (name, args) => serial(() => runTool(deps, name, args, account)),
     /** @param {string} key @param {unknown} payload @param {'inbox' | 'panel'} via */
     resolver: (key, payload, via) => serial(() => runResolver(deps, key, payload, account, via)),
-    close: () => { try { raw.close(); } catch { /* already closed */ } },
+    /** Resolves when no backlog check is going. */
+    idle: () => checkQueue.idle(),
+    close: () => { if ('close' in model) /** @type {ReturnType<typeof localModel>} */ (model).close(); try { raw.close(); } catch { /* already closed */ } },
   };
 }
 
