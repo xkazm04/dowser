@@ -39,9 +39,9 @@
         "^e2e/live/live\\.spec\\.mjs > live: the (inbox|Accept)"
       ],
       "coverage": [
-        "^route:(inbox|dowser-evidence|dowser-doc-impact|dowser-doc-banner)$",
+        "^route:(check|inbox|dowser-evidence|dowser-issue-check|dowser-check-action|dowser-gadget|dowser-doc-impact|dowser-doc-banner)$",
         "^(resolver|fail):(inbox|proposal|verdict|panel|byline|sample|setup)\\.",
-        "^fixture:(area|calls|delay|empty|fail|failonce|lens|mode|nocomment|nomcp|page|project|ref|sample|slow)$"
+        "^fixture:(area|calls|delay|empty|fail|failonce|issue|lens|mode|nocomment|nomcp|page|project|ref|rovo|sample|slow)$"
       ]
     },
     "insights-ui": {

@@ -70,6 +70,16 @@ test.describe('issue column', () => {
     await expect(verdict(page, 'Already done')).toBeVisible();
   });
 
+  // @covers fixture:rovo fixture:issue
+  test('Ask Dowser shows only where Rovo is on, and asks about this ticket', async ({ page }) => {
+    await page.goto(at('issue-check&issue=SHOP-102'));
+    await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Ask Dowser' })).toHaveCount(0);
+    await page.goto('about:blank');
+    await page.goto(at('issue-check&issue=SHOP-102&rovo'));
+    await expect(page.getByRole('button', { name: 'Ask Dowser' })).toHaveAttribute('title', 'Opens Rovo Chat: Is SHOP-102 already done?');
+  });
+
   // @covers fail:audit.events
   test('audit.events fails: the page says it lost the check', async ({ page }) => {
     test.setTimeout(60_000);

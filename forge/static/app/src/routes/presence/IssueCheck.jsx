@@ -1,6 +1,7 @@
 // The issue's right column (jira:issueContext, about 350 px): is this ticket still true? The verdict with its best
 // quote, or one button, or the check at work. Jira sizes the frame to the content, so nothing here uses viewport heights.
 import React, { useState } from 'react';
+import { AskDowser } from '../../components/AskDowser.jsx';
 import { Button } from '../../components/ui.jsx';
 import { repoName } from './verdicts.js';
 import { useCheck } from './useCheck.js';
@@ -58,6 +59,7 @@ export default function IssueCheck({ context }) {
           <ProofLine result={c.result} />
           {c.problem && <p className="pz-problem" role="alert">The new check gave no verdict. {c.problem}</p>}
           <Checked result={c.result}>{!moving && again('Check again')}</Checked>
+          {issueKey && <AskDowser compact prompt={`Is ${issueKey} already done?`} />}
         </>
       )}
       {moving && c.phase !== 'running' && c.phase !== 'norepo' && <RepoForm onCheck={check} initial={c.repoUrl} onCancel={() => setMoving(false)} />}
