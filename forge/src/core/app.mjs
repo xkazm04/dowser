@@ -323,6 +323,7 @@ export const RESOLVERS = {
   'audit.events': (d, p, id, _, acc) => AUDIT['audit.events'](d, p, id, acc),
   'audit.get': (d, p, id, _, acc) => AUDIT['audit.get'](d, p, id, acc),
   'audit.latest': (d, p, id, _, acc) => AUDIT['audit.latest'](d, p, id, acc),
+  'audit.preview': (d, p, id, _, acc) => AUDIT['audit.preview'](d, p, id, acc),
   'audit.apply': (d, p, id, _, acc) => AUDIT['audit.apply'](d, p, id, acc),
   'audit.issue': (d, p, id, _, acc) => AUDIT['audit.issue'](d, p, id, acc),
   'audit.check': (d, p, id, _, acc) => AUDIT['audit.check'](d, p, id, acc),

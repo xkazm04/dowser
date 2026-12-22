@@ -35,5 +35,20 @@ export function oneLine(v, max) {
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 }
 
+/**
+ * One line for a person that is never cut inside a sentence when a whole one fits: up to the last sentence end within `max`
+ * characters, else up to the last whole word and an ellipsis. @param {unknown} v @param {number} max
+ */
+export function sentences(v, max) {
+  const s = squash(typeof v === 'string' ? v : '');
+  if (s.length <= max) return s;
+  const ends = [...s.slice(0, max + 1).matchAll(/[.!?]["')\]]?(?= )/g)].filter((m) => !/\b(e\.g|i\.e|etc|vs|no)\.$/i.test(s.slice(0, m.index + 1)));
+  const end = ends.at(-1);
+  if (end) return s.slice(0, end.index + end[0].length);
+  const cut = s.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 0 ? cut.slice(0, space) : cut.slice(0, max - 1)).replace(/[\s,;:.]+$/, '')}…`;
+}
+
 /** Lines of a file, without line ends. @param {string} text */
 export const linesOf = (text) => text.split(/\r\n|\n|\r/);

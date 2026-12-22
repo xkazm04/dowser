@@ -1,17 +1,19 @@
 // @ts-check
 // Backlog check: the entry points the dispatch door, the queue consumer and Rovo call.
 //
-// Who may read a run: the person who started it, and, when it checked a Jira project, whoever may browse that project. Anyone
-// else gets `not-found`, the same answer as for a run that does not exist. A security level can keep one issue from a person who
-// may browse its project, so a reader who did not start the run sees only the tickets Jira shows them now.
+// Who may read a run, and which of its tickets: readers.mjs. Anyone else gets `not-found`, the same answer as for a run that
+// does not exist.
 import { trimText } from '../adf.mjs';
 import { AppError, ISSUE_KEY_RE, errTag, needStr, omitAbsent, optStr, str } from '../util.mjs';
 import { deciderOf } from '../verdicts.mjs';
 import { logLine } from '../observe.mjs';
 import { checkError } from './errors.mjs';
 import { parseRepo, permalink, repoUrlOf } from './archive.mjs';
-import { CLOSE_BAR_MET, WORDS, applyRun } from './apply.mjs';
-import { countsOf, gapsOf, itemRows, liveRow, nextHour, quotaSpent, runRow, siteLimit, startRun, toItem, toRun } from './runs.mjs';
+import { CLOSE_BAR_MET, WORDS, applyRun, previewOf } from './apply.mjs';
+import { fromJira, nextTickets, progress } from './backlog.mjs';
+import { gapTarget } from './gaps.mjs';
+import { consent, isMine, mayRead, projectRepo, runFor, sees, trustOf } from './readers.mjs';
+import { countsOf, gapsOf, itemRows, liveRow, nextHour, noCounts, personLimit, quotaSpent, runRow, siteLimit, startRun, toItem } from './runs.mjs';
 import { oneLine } from './text.mjs';
 import { LIMITS, TICKETS_MAX } from './types.mjs';
 
@@ -28,21 +30,17 @@ export { checkQuote, settle } from './law.mjs';
  * @typedef {import('./types.mjs').Ticket} Ticket
  * @typedef {import('./types.mjs').LiveState} LiveState
  * @typedef {import('./types.mjs').Verdict} Verdict
+ * @typedef {import('./readers.mjs').Sees} Sees
  */
 
 /** Offered to someone who has no repository at hand. */
-const DEMO = Object.freeze({ repo_url: 'https://github.com/sharkdp/fd', source: /** @type {const} */ ('github') });
+const DEMO = Object.freeze({ repo_url: 'https://github.com/xkazm04/dowser', source: /** @type {const} */ ('github') });
 const PROJECT_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const BODY_MAX = 4000;
 /** Events per `audit.events` answer. */
 const EVENTS_PAGE = 500;
 /** A stored result this fresh answers a ticket question without a new check. */
 const FRESH_MS = 24 * 60 * 60 * 1000;
-
-const consent = (/** @type {unknown} */ e) => /** @type {any} */ (e)?.name === 'NEEDS_AUTHENTICATION_ERR';
-
-/** @param {Row} run @param {string} accountId @param {Access} acc @returns {Promise<boolean>} */
-const mayRead = async (run, accountId, acc) => run.started_by === deciderOf(accountId) || Boolean(run.jira_project && (await acc.may('BROWSE_PROJECTS', { projectKey: run.jira_project })));
 
 /** The run `p.run_id` names, when the caller may read it. @param {Deps} d @param {Record<string, any>} p @param {string} accountId @param {Access} acc */
 async function openRun(d, p, accountId, acc) {
@@ -53,40 +51,27 @@ async function openRun(d, p, accountId, acc) {
 }
 
 /**
- * Which of a run's tickets this reader may see: all of them for the person who started it, else the ones Jira answers for them.
- * Jira unreadable throws: a ticket is never shown because it could not be checked.
- * @param {Deps} d @param {Row} run @param {string} accountId @returns {Promise<(key: string) => boolean>}
+ * One event as this reader may see it, or nothing. Who may not see every ticket gets no gap and no total: both tell of the rest.
+ * @param {import('./types.mjs').AuditEvent} e @param {Sees} may @param {ReturnType<typeof runFor>} view @returns {import('./types.mjs').AuditEvent[]}
  */
-async function sees(d, run, accountId) {
-  if (run.started_by === deciderOf(accountId)) return () => true;
-  if (!d.jira) throw checkError('unavailable', 'Jira is not reachable from here');
-  const keys = (await itemRows(d, run.id)).map((r) => String(r.ticket_key));
-  /** @type {Record<string, unknown>} */
-  let shown;
-  try { shown = await d.jira.issueStatuses(keys); } catch (e) {
-    if (e instanceof AppError || consent(e)) throw e;
-    throw checkError('unavailable', `Jira did not say which tickets you may see (${errTag(e)}); try again`);
-  }
-  return (key) => Object.hasOwn(shown, key);
-}
-
-/** One event as this reader may see it, or nothing. @param {import('./types.mjs').AuditEvent} e @param {(key: string) => boolean} may @returns {import('./types.mjs').AuditEvent[]} */
-function eventFor(e, may) {
+function eventFor(e, may, view) {
   if (e.type === 'run.started') return [{ ...e, data: { ...e.data, tickets: e.data.tickets.filter((t) => may(t.key)) } }];
+  if (!view.all) {
+    if (e.type === 'gap.found') return [];
+    if (e.type === 'run.finished') { const { gaps, ...data } = e.data; return [{ ...e, data: { ...data, counts: countsOf(view.items) ?? noCounts() } }]; }
+  }
   return !('key' in e.data) || may(String(e.data.key)) ? [e] : [];
 }
 
 /**
- * A run as one answer. A ticket's text goes only to the person who started the check; which tickets a colleague sees: `sees`.
+ * A run as one answer. A ticket's text goes only to the person who started the check; which tickets a colleague sees: readers.mjs.
  * @param {Deps} d @param {Row} row @param {string} accountId
  */
 async function whole(d, row, accountId) {
-  const mine = row.started_by === deciderOf(accountId);
-  const items = await itemRows(d, row.id);
-  const may = await sees(d, row, accountId);
-  const run = toRun(row);
-  const counts = run.counts ?? countsOf(items); // while it runs: the verdicts so far
-  return { run: counts ? { ...run, counts } : run, items: items.filter((r) => may(String(r.ticket_key))).map((r) => toItem(mine ? r : { ...r, body: null })), gaps: gapsOf(row) };
+  const mine = isMine(row, accountId);
+  const view = runFor(row, await itemRows(d, row.id), await sees(d, row, accountId));
+  const backlog = await progress(d, row, accountId);
+  return { run: view.run, items: view.items.map((r) => toItem(mine ? r : { ...r, body: null })), gaps: view.all ? gapsOf(row) : [], ...(backlog ? { backlog } : {}) };
 }
 
 /** Whether a new check can start now, and why not. @param {Deps} d @param {string} accountId @param {Access} acc @returns {Promise<LiveState>} */
@@ -95,13 +80,22 @@ async function liveState(d, accountId, acc) {
   const live = await liveRow(d);
   if (live) return { available: false, reason: 'busy', ...((await mayRead(live, accountId, acc)) ? { running: String(live.id) } : {}) };
   if (await quotaSpent(d)) return { available: false, reason: 'quota', resets_at: nextHour(d.now()) };
-  const until = await siteLimit(d);
+  const until = (await siteLimit(d)) ?? (await personLimit(d, deciderOf(accountId)));
   return until ? { available: false, reason: 'site-limit', resets_at: until } : { available: true };
 }
 
-/** The newest run the caller may read among `rows`; one over several tickets first, so a single question never hides the backlog's result. @param {Row[]} rows @param {string} accountId @param {Access} acc */
-async function newestOf(rows, accountId, acc) {
-  for (const r of [...rows.filter((x) => Number(x.tickets) > 1), ...rows.filter((x) => Number(x.tickets) <= 1)]) if (await mayRead(r, accountId, acc)) return r;
+/**
+ * The newest run this person may read, by what the caller prefers: `wants` are conditions tried in turn. Every stored run is
+ * looked at (LIMITS.runsKept), so other people's checks never push someone's own out of sight.
+ * @param {Deps} d @param {string} accountId @param {Access} acc @param {string[]} wants SQL without values @param {string} [project]
+ * @returns {Promise<Row | undefined>}
+ */
+async function newestRun(d, accountId, acc, wants, project) {
+  for (const want of wants) {
+    const rows = await d.db.query(`SELECT id, started_by, trusted, jira_project FROM audit_runs WHERE (started_by = ? OR trusted = 1) AND ${want}${project ? ' AND jira_project = ?' : ''} ORDER BY started_at DESC, id DESC LIMIT ${LIMITS.runsKept * 2}`,
+      [deciderOf(accountId), ...(project ? [project] : [])]);
+    for (const r of rows) if (await mayRead(r, accountId, acc)) return runRow(d, String(r.id));
+  }
   return undefined;
 }
 
@@ -124,13 +118,7 @@ function sentTickets(raw, limit) {
 
 /** Jira tickets as the person. @param {Deps} d @param {string} jql @param {number} limit @returns {Promise<Ticket[]>} */
 async function jiraTickets(d, jql, limit) {
-  if (!d.sources) throw checkError('unavailable', 'Jira is not reachable from here');
-  /** @type {import('../ports.mjs').SourceItem[]} */
-  let found;
-  try { found = await d.sources.tickets({ jql, limit }); } catch (e) {
-    if (e instanceof AppError || consent(e)) throw e;
-    throw checkError('unavailable', `Jira did not list the tickets (${errTag(e)}); try again`);
-  }
+  const found = await fromJira(d, (s) => s.tickets({ jql, limit }));
   return found.filter((t) => ISSUE_KEY_RE.test(t.ref)).slice(0, limit).map((t) => omitAbsent({ key: t.ref, title: oneLine(t.title, 500) || t.ref, body: str(t.body) ? trimText(t.body, BODY_MAX) : undefined, url: t.url || undefined }));
 }
 
@@ -149,36 +137,44 @@ async function needIssue(acc, key) {
   if (!(await acc.may('BROWSE_PROJECTS', { issueKey: key }))) throw checkError('not-found', `${key} does not exist, or you cannot open it`);
 }
 
-/** The repository the project was last checked against, one that could be read. @param {Deps} d @param {string} project @returns {Promise<string | undefined>} */
-const lastRepo = async (d, project) => (await d.db.query("SELECT repo FROM audit_runs WHERE source = 'jira' AND jira_project = ? AND head_sha IS NOT NULL ORDER BY started_at DESC LIMIT 1", [project]))[0]?.repo;
+/**
+ * The repository a single ticket is checked against: the project's own (readers.mjs), else the one this person last checked the
+ * project with. @param {Deps} d @param {string} project @param {string} accountId @returns {Promise<string | undefined>}
+ */
+const lastRepo = async (d, project, accountId) => (await projectRepo(d, project)) ?? (await d.db.query(
+  "SELECT repo FROM audit_runs WHERE source = 'jira' AND jira_project = ? AND started_by = ? AND head_sha IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1", [project, deciderOf(accountId)],
+))[0]?.repo;
 
 /**
- * The newest verdict on a Jira issue. Only runs whose tickets the server read from Jira itself count: a browser sends the
- * tickets of a `github` run, so a key there proves nothing.
- * @param {Deps} d @param {string} key @returns {Promise<Row | undefined>}
+ * The newest verdict on a Jira issue from a trusted run, or from one this person started. Only runs whose tickets the server
+ * read from Jira itself count: a browser sends the tickets of a `github` run, so a key there proves nothing.
+ * @param {Deps} d @param {string} key @param {string} [accountId] left out where no person asks: then trusted runs only
+ * @returns {Promise<Row | undefined>}
  */
-const newestVerdict = async (d, key) => (await d.db.query(
-  "SELECT i.* FROM audit_items i JOIN audit_runs r ON r.id = i.run_id WHERE i.ticket_key = ? AND i.verdict IS NOT NULL AND r.source = 'jira' ORDER BY i.checked_at DESC LIMIT 1", [key],
+const newestVerdict = async (d, key, accountId) => (await d.db.query(
+  `SELECT i.* FROM audit_items i JOIN audit_runs r ON r.id = i.run_id WHERE i.ticket_key = ? AND i.verdict IS NOT NULL AND r.source = 'jira' AND (r.trusted = 1${accountId ? ' OR r.started_by = ?' : ''}) ORDER BY i.checked_at DESC LIMIT 1`,
+  [key, ...(accountId ? [deciderOf(accountId)] : [])],
 ))[0];
 
-/** The live run that holds this Jira issue, when there is one. @param {Deps} d @param {string} key @returns {Promise<{run: Row, item: Row} | undefined>} */
-async function liveCheckOf(d, key) {
+/** The live run that holds this Jira issue, when there is one this person may read. @param {Deps} d @param {string} key @param {string} accountId @param {Access} acc @returns {Promise<{run: Row, item: Row} | undefined>} */
+async function liveCheckOf(d, key, accountId, acc) {
   const run = await liveRow(d);
-  const item = run?.source === 'jira' ? (await d.db.query('SELECT * FROM audit_items WHERE run_id = ? AND ticket_key = ?', [run.id, key]))[0] : undefined;
-  return run && item ? { run, item } : undefined;
+  if (run?.source !== 'jira') return undefined;
+  const item = (await d.db.query('SELECT * FROM audit_items WHERE run_id = ? AND ticket_key = ?', [run.id, key]))[0];
+  return item && (await mayRead(run, accountId, acc)) ? { run, item } : undefined;
 }
 
 /** One issue against the repository named, or the one its project was last checked against. @param {Deps} d @param {string} key @param {string | undefined} repoUrl @param {string} accountId @param {Access} acc @returns {Promise<string>} */
 async function startOne(d, key, repoUrl, accountId, acc) {
   await needIssue(acc, key);
-  const live = await liveCheckOf(d, key);
+  const live = await liveCheckOf(d, key, accountId, acc);
   if (live) return String(live.run.id);
   const project = projectOf(key);
-  const repo = repoUrl ? parseRepo(repoUrl) : await lastRepo(d, project);
+  const repo = repoUrl ? parseRepo(repoUrl) : await lastRepo(d, project, accountId);
   if (!repo) throw checkError('no-repo', `Dowser does not know which repository ${project} belongs to yet. Run the backlog check for ${project} once, or name the repository`);
   const tickets = await jiraTickets(d, `key = "${key}"`, 1);
   if (!tickets.length) throw checkError('not-found', `${key} does not exist, or you cannot open it`);
-  return startRun(d, { source: 'jira', repo, jiraProject: project, startedBy: deciderOf(accountId), tickets });
+  return startRun(d, { source: 'jira', repo, jiraProject: project, startedBy: deciderOf(accountId), tickets, trusted: await trustOf(d, project, repo, acc) });
 }
 
 /** @type {{[K in keyof AuditContract]: (d: Deps, p: Record<string, any>, accountId: string, acc: Access) => Promise<AuditContract[K][1]>}} */
@@ -191,10 +187,14 @@ export const AUDIT = {
       if (consent(e)) throw e;
       logLine(d, { dowser: 'warn', what: 'check-projects-not-listed', error: errTag(e) }); // GitHub issues still work without them
     }
-    const mine = await d.db.query('SELECT * FROM audit_runs WHERE started_by = ? ORDER BY started_at DESC LIMIT 10', [deciderOf(accountId)]);
-    const site = await d.db.query('SELECT * FROM audit_runs WHERE jira_project IS NOT NULL ORDER BY started_at DESC LIMIT 10');
-    const last = await newestOf([...mine, ...site].sort((a, b) => (a.started_at < b.started_at ? 1 : -1)), accountId, acc);
-    return { projects, live, demo: DEMO, ...(last ? { last_run: toRun(last) } : {}), can_close: CLOSE_BAR_MET, limits: { defaultTickets: LIMITS.defaultTickets, maxTickets: TICKETS_MAX } };
+    const last = await newestRun(d, accountId, acc, ['tickets > 1', 'tickets <= 1']);
+    /** @type {import('./types.mjs').Run | undefined} */
+    let lastRun;
+    try { lastRun = last ? runFor(last, await itemRows(d, last.id), await sees(d, last, accountId)).run : undefined; } catch (e) {
+      if (consent(e)) throw e;
+      logLine(d, { dowser: 'warn', what: 'check-last-run-not-shown', error: errTag(e) }); // the page works without it
+    }
+    return { projects, live, demo: DEMO, ...(lastRun ? { last_run: lastRun } : {}), can_close: CLOSE_BAR_MET, limits: { defaultTickets: LIMITS.defaultTickets, maxTickets: TICKETS_MAX } };
   },
 
   'audit.start': async (d, p, accountId, acc) => {
@@ -212,13 +212,19 @@ export const AUDIT = {
     if (p.source === 'jira') {
       if (!project) throw checkError('bad-input', 'Choose the Jira project to check');
       if (p.tickets !== undefined) throw checkError('bad-input', 'Jira tickets are read by Dowser itself; do not send them');
-      tickets = await jiraTickets(d, `project = "${project}" AND statusCategory != Done ORDER BY updated DESC`, limit);
+      const keys = await nextTickets(d, project, repo, accountId, limit);
+      const found = keys.length ? await jiraTickets(d, `project = "${project}" AND key in (${keys.map((k) => `"${k}"`).join(', ')})`, keys.length) : [];
+      tickets = found.sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key));
       if (!tickets.length) throw checkError('no-tickets', `${project} has no open tickets to check`);
     } else {
       tickets = sentTickets(p.tickets, limit);
       if (!tickets.length) throw checkError('no-tickets', `${repo} has no open issues to check`);
     }
-    return { run_id: await startRun(d, { source: p.source, repo, startedBy: deciderOf(accountId), tickets, ...(project ? { jiraProject: project } : {}) }) };
+    const gapsTo = await gapTarget(d, repo, acc);
+    return { run_id: await startRun(d, {
+      source: p.source, repo, startedBy: deciderOf(accountId), tickets, ...(project ? { jiraProject: project } : {}), ...(gapsTo ? { gapsTo } : {}),
+      trusted: p.source === 'jira' && project !== undefined && (await trustOf(d, project, repo, acc)),
+    }) };
   },
 
   'audit.events': async (d, p, accountId, acc) => {
@@ -228,35 +234,45 @@ export const AUDIT = {
     const run = await openRun(d, p, accountId, acc);
     const rows = await d.db.query(`SELECT seq, at_ms, type, data_json FROM audit_events WHERE run_id = ? AND seq > ? ORDER BY seq LIMIT ${EVENTS_PAGE}`, [run.id, after]);
     const events = rows.map((r) => /** @type {import('./types.mjs').AuditEvent} */ ({ seq: Number(r.seq), at_ms: Number(r.at_ms), type: r.type, data: JSON.parse(r.data_json) }));
-    const may = events.length ? await sees(d, run, accountId) : () => true;
+    /** @type {Sees} */
+    let may = () => true;
+    /** @type {ReturnType<typeof runFor> | undefined} */
+    let view;
+    if (events.length && !isMine(run, accountId)) { may = await sees(d, run, accountId); view = runFor(run, await itemRows(d, run.id), may); }
     // A full page may not be the last one: the run then still reads as running, so the caller asks again.
     const status = rows.length === EVENTS_PAGE && (run.status === 'done' || run.status === 'failed') ? 'running' : run.status;
-    return { events: events.flatMap((e) => eventFor(e, may)), status, next: events.at(-1)?.seq ?? after };
+    return { events: view ? events.flatMap((e) => eventFor(e, may, /** @type {NonNullable<typeof view>} */ (view))) : events, status, next: events.at(-1)?.seq ?? after };
   },
 
   'audit.get': async (d, p, accountId, acc) => whole(d, await openRun(d, p, accountId, acc), accountId),
 
   'audit.latest': async (d, p, accountId, acc) => {
     const project = optStr(p, 'jira_project');
-    const where = project ? 'jira_project = ?' : '(started_by = ? OR jira_project IS NOT NULL)';
-    const rows = await d.db.query(`SELECT * FROM audit_runs WHERE ${where} AND status <> 'failed' ORDER BY started_at DESC LIMIT 20`, [project ?? deciderOf(accountId)]);
-    // a finished check says more than one that has just begun
-    const row = (await newestOf(rows.filter((r) => r.status === 'done'), accountId, acc)) ?? (await newestOf(rows.filter((r) => r.status !== 'done'), accountId, acc));
+    // a finished check says more than one that has just begun, and one over the backlog more than one about a single ticket
+    const row = await newestRun(d, accountId, acc, ["status = 'done' AND tickets > 1", "status = 'done' AND tickets <= 1", "status IN ('queued', 'running') AND tickets > 1", "status IN ('queued', 'running') AND tickets <= 1"], project);
     return row ? whole(d, row, accountId) : { items: [], gaps: [] };
   },
 
-  'audit.apply': async (d, p, accountId, acc) => applyRun(d, await openRun(d, p, accountId, acc), p, acc),
+  'audit.preview': async (d, p, accountId, acc) => {
+    const run = await openRun(d, p, accountId, acc);
+    return { text: await previewOf(d, run, needStr(p, 'key'), await sees(d, run, accountId)) };
+  },
 
-  'audit.issue': async (d, p, _accountId, acc) => {
+  'audit.apply': async (d, p, accountId, acc) => {
+    const run = await openRun(d, p, accountId, acc);
+    return applyRun(d, run, p, acc, await sees(d, run, accountId));
+  },
+
+  'audit.issue': async (d, p, accountId, acc) => {
     const key = issueKey(p);
     if (!(await acc.may('BROWSE_PROJECTS', { issueKey: key }))) return {};
-    const repo = await lastRepo(d, projectOf(key));
-    const found = (await liveCheckOf(d, key)) ?? (await (async () => {
-      const item = await newestVerdict(d, key);
+    const repo = await lastRepo(d, projectOf(key), accountId);
+    const found = (await liveCheckOf(d, key, accountId, acc)) ?? (await (async () => {
+      const item = await newestVerdict(d, key, accountId);
       const run = item ? await runRow(d, item.run_id) : undefined;
       return item && run ? { item, run } : undefined;
     })());
-    return { ...(found ? { item: toItem(found.item), run: toRun(found.run) } : {}), ...(repo ? { repo_url: repoUrlOf(repo) } : {}) };
+    return { ...(found ? { item: toItem(found.item), run: runFor(found.run, await itemRows(d, found.run.id), await sees(d, found.run, accountId)).run } : {}), ...(repo ? { repo_url: repoUrlOf(repo) } : {}) };
   },
 
   'audit.check': async (d, p, accountId, acc) => ({ run_id: await startOne(d, issueKey(p), optStr(p, 'repo_url'), accountId, acc) }),
@@ -266,7 +282,7 @@ export const AUDIT = {
 const LOZENGE = Object.freeze({ built: 'success', contradicted: 'removed', real: 'inprogress', unclear: 'default' });
 
 /**
- * The issue context panel's lozenge, read without a person: only the verdict word of the newest checked run.
+ * The issue context panel's lozenge, read without a person: only the verdict word, and only from a trusted run.
  * @param {Deps} d @param {string} key @returns {Promise<{status?: {type: 'lozenge', value: {label: string, type: string}}}>}
  */
 export async function issueStatus(d, key) {
@@ -283,7 +299,7 @@ export async function issueStatus(d, key) {
 export async function ticketCheck(d, a, accountId, acc) {
   const key = issueKey(a);
   await needIssue(acc, key);
-  const item = await newestVerdict(d, key);
+  const item = await newestVerdict(d, key, accountId);
   const run = item && d.now().getTime() - Date.parse(item.checked_at) < FRESH_MS ? await runRow(d, item.run_id) : undefined;
   if (item && run) {
     const it = toItem(item);

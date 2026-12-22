@@ -359,4 +359,8 @@ export const MIGRATIONS = Object.freeze([
   PRIMARY KEY (run_id, seq)
 )`,
   },
+  // 1 = this run may speak to people who did not start it (core/audit/runs.mjs trustOf); NULL = only to its starter, also every run before v040
+  { name: 'v040_audit_runs_trusted', statement: 'ALTER TABLE audit_runs ADD COLUMN trusted INT' },
+  // the inbox the starter could open when the run began, for the gaps it finds; NULL = none
+  { name: 'v041_audit_runs_gaps_to', statement: 'ALTER TABLE audit_runs ADD COLUMN gaps_to VARCHAR(255)' },
 ]);

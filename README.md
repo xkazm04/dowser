@@ -14,7 +14,9 @@ shows where it looks. Each ticket gets one of four answers:
 | **Can't tell** | The check found no proof either way |
 
 The finished ones come with the lines that prove it. One confirmed click puts that proof on each Jira ticket as a comment
-(posted by Dowser, only where you may comment yourself).
+(posted by Dowser, only where you may comment yourself). You can read the comment first; it says how often Dowser was wrong in our
+test. A check takes the open tickets nobody has touched for longest, and passes over those checked in the last 30 days while there
+are others.
 When the backlog is GitHub issues, Dowser only reads them.
 
 Built for **Codegeist 2026** (Apps for Software Teams) on Atlassian Forge. Demo video and installation link:
@@ -68,8 +70,12 @@ is turned on: [`tools/audit-eval`](tools/audit-eval/README.md).
   (Forge LLMs).
 - Because the app calls GitHub, it is not eligible for the "Runs on Atlassian" badge.
 - **Budgets.** One check reads 12 tickets by default, 25 at most, and stops at $0.90 of model use. A site runs one check at a time and
-  three an hour, inside Atlassian's own hourly limit. When a budget is used up, the page says so.
-- Large repositories are refused with a plain message, not read in part.
+  about three full checks an hour: a check of one ticket counts as 1/25 of a full one, a check that never got to the model
+  (a mistyped repository, say) as 1/5. One person can start 20 an hour. Atlassian's own hourly limit on model use comes on top
+  and can end a check sooner. When a budget is used up, the page says so.
+- **Whose checks others see.** You always see your own. Other people see a check only if a project administrator started it, or if
+  it read the repository such a check had set for the project. A site keeps its newest 200 checks.
+- Large repositories (over 60 MB to download, or 25 MB of text) are refused with a plain message, not read in part.
 
 ## The other half: what should we build next?
 

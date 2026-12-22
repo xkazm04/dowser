@@ -69,7 +69,7 @@ Graph goals to the skill as scan sources.
 | `areas` | Per-directory churn and authors for the opportunity map. Each push replaces the project's set |
 | `rules` | Rules the skill offered, one row per `(project_key, id)`. While `offered` a later sync refreshes the text; once a person accepted or declined it (`decided_by`, `decided_at`) a sync never reverts it |
 | `outcomes` | One row per accepted item (`ref` is the key): the owner's rating (`right`, `partly`, `wrong`), an optional note and the issue |
-| `audit_runs` | One row per backlog check: the project or repository, the commit read, the state, the counts and the model use (v036) |
+| `audit_runs` | One row per backlog check: the project or repository, the commit read, the state, the counts and the model use (v036), whether it speaks to people who did not start it (`trusted`, v040) and the inbox its gaps go to (`gaps_to`, v041). The newest 200 stay |
 | `audit_items` | One row per ticket in a check: its title and text, the verdict, the headline and the quotes with whether each was found (v037, v038) |
 | `audit_events` | The check's steps in order; the page draws the map from them (v039) |
 | `tool_calls` | One row per `<surface>:<tool>` (`mcp:` or `rovo:`): how many calls reached the app and the newest one's time. Written once per call at the dispatch door; a failed write never fails the call. The setup checklist reads the `mcp:` rows |
@@ -336,10 +336,28 @@ Pick a backlog (a Jira project, or a repository's open GitHub issues) and a publ
 
 | Limit | Value |
 | --- | --- |
-| Tickets in one check | 25 |
+| Tickets in one check | 12 by default, 25 at most |
 | Model use in one check | $0.90 |
-| Checks | one at a time, three an hour per site |
-| Repository archive | 60 MB, and 25 MB of text kept |
+| Checks on a site | one at a time, three full ones an hour; a check of one ticket counts 1/25, one that never reached the model 1/5 |
+| Checks one person starts | 20 an hour |
+| Checks kept | the newest 200, and the one that set a project's repository |
+| Repository archive | 60 MB, and 25 MB of readable text; a larger one is refused, never read in part |
+
+**Which tickets a check takes** (`core/audit/backlog.mjs`). From a Jira project: the open tickets the person can see, the one with
+the oldest `updated` first. A ticket with a verdict against the same repository in the last 30 days, from a check this person may
+see, comes only when there are not enough others, the longest-ago checked first. `audit.get` and `audit.latest` answer
+`backlog: {open, checked}` beside a finished run: both numbers count only tickets Jira shows the reader, and the key is left out
+when Jira cannot give them or more than 5000 tickets are open. GitHub issues come in the order the browser sends them.
+
+**The comment** (`core/audit/apply.mjs`). `audit.preview` answers the text that `audit.apply` would post. On a finished ticket it asks
+the reader to close it or to reply with what is missing, and names the measured rate of wrong "Already done" answers
+(`FALSE_BUILT`; a test keeps it equal to `tools/audit-eval/held-out.json`).
+
+**Who sees a check** (`core/audit/readers.mjs`). Its starter sees all of it. Other people see it only when it is trusted: the
+starter has Administer Projects in the Jira project, or the check read the repository a trusted check had set for that project. The
+issue panel, Rovo, Automation, the dashboard and the project's default repository use trusted checks only, beside a person's own.
+Who may not see every ticket gets totals over the ones they see, and no gaps. Checks stored before v040 are not trusted: a
+project administrator runs the check once to set the project's repository.
 
 Because the manifest declares the two GitHub hosts, the app is not eligible for "Runs on Atlassian".
 

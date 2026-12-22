@@ -26,14 +26,33 @@ test('search: as written, then as a pattern, then by its words; code before test
   assert.equal(searchCode(ix, {}).hits, 0);
 });
 
-test('a pattern that could run forever does not run, and the rest is quick', () => {
-  for (const p of ['(a+)+$', '(a|aa)*b', '(?=x)y', '(a)\\1', 'a+b+c+d+', 'x{1,9999}', '(']) assert.equal(safePattern(p), undefined, p);
-  const line = 'a'.repeat(5000);
-  const t0 = performance.now();
-  for (const p of ['a*a*a*b', '.*a.*a.*a.*b', 'a?a?a?a?a?b', '[ab]+[ab]+[ab]+c', '(a|b)(a|b)(a|b)c']) assert.equal(safePattern(p)?.(line), false, p);
-  assert.ok(performance.now() - t0 < 3000);
+test('no pattern takes more than a few milliseconds on a long line; the ones that could do not run', () => {
+  const g = '(a|[ab]|[ac]|[ad])';
+  for (const p of ['(a+)+$', '(a|aa)*b', '(?=x)y', '(a)\\1', 'a+b+c+d+', 'x{1,9999}', '(', 'a*a*a*b', 'a*a*a*a?a?b', 'a*a*a*a?a?a?a?b', `${g}a*a*a*b`, `${g}${g}a*a*a*b`, `${g}${g}${g}a*a*a*b`,
+    'a*a?b', 'a?a*b', `${g}a*b`, `a*${g}b`, `${g}?a+b`, '[ab]+[ab]+c', 'a{1,50}a{1,50}b', 'a{2,}a{2,}b', '\\\\*\\\\*\\\\*b', `${g}xa*b${g}${g}`]) assert.equal(safePattern(p), undefined, p);
+  const lines = ['a'.repeat(10_000), 'ab'.repeat(5000), 'a '.repeat(5000), '\\'.repeat(10_000)];
+  const run = ['a*b', '[ab]+c', 'a{1,60}b', 'a?a?a?a?a?a?b', `${g}${g}${g}b`, `${g}${g}b`, '.*a.*a.*a.*b', 'a\\s*\\s*\\s*\\s*\\s*b', 'a a?a?b*c', Array(16).fill('a*b').join('|'), Array(40).fill('a?a?b').join('|')];
+  let ran = 0;
+  for (const p of run) {
+    const test1 = safePattern(p);
+    if (!test1) continue;
+    ran++;
+    for (const l of lines) {
+      test1(l); // compiled once
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) { const t0 = performance.now(); test1(l); best = Math.min(best, performance.now() - t0); }
+      assert.ok(best < 10, `${p}: ${best.toFixed(1)} ms`);
+    }
+  }
+  assert.ok(ran >= 8, String(ran));
+});
+
+test('the patterns a person would write still run', () => {
   assert.equal(safePattern('export (async )?function\\s+\\w+')?.('  export async   function  run() {'), true);
+  assert.equal(safePattern('\\w+\\s*\\(')?.('call (x)'), true);
   assert.equal(safePattern('a.*b.*c')?.('c b a'), false);
+  assert.equal(safePattern('body?.cancel|\\.cancel\\(')?.('await res.body.cancel()'), true);
+  assert.match(searchCode(ix, { query: 'delay+.base*.2*' }).text, /all of its words/, 'a refused one is searched by its words');
 });
 
 test('read: numbered, capped, and honest about what is not there', () => {

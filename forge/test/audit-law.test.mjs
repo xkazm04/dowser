@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkQuote, settle } from '../src/core/audit/law.mjs';
-import { fence, numbered } from '../src/core/audit/text.mjs';
+import { fence, numbered, sentences } from '../src/core/audit/text.mjs';
 
 const LONG = `const table = [${Array.from({ length: 60 }, (_, i) => `'entry-${i}'`).join(', ')}];`;
 const FILE = ['import x from "x";', '', 'export function toCsv(rows) {', '  const head = Object.keys(rows[0]);', '  return true;', '}', '', 'function other() {', '  return true;', '}', '', '', 'const answer = compute(42);', LONG, '});', '// ==========='].join('\r\n');
@@ -114,5 +114,18 @@ test('an answer that is no answer is unclear', () => {
     assert.ok(s.headline);
   }
   const long = settle(files, { verdict: 'real', confidence: 'low', headline: `a\nb ${'x'.repeat(300)}` });
-  assert.ok(long.headline.length <= 140 && !long.headline.includes('\n'));
+  assert.ok(long.headline.length <= 220 && !long.headline.includes('\n'));
+});
+
+test('a headline ends at a sentence, else at a word, never inside one', () => {
+  const two = `The spaced-key bypass is fixed: the push check now looks up the trimmed key. ${'The regression test covers it and more '.repeat(5)}.`;
+  const h = (/** @type {string} */ headline) => settle(files, { verdict: 'real', confidence: 'low', headline }).headline;
+  assert.equal(h(two), 'The spaced-key bypass is fixed: the push check now looks up the trimmed key.');
+  const one = `Heat-map cells with open proposals now link to the inbox ${'filtered to that area and lens '.repeat(6)}`;
+  assert.match(h(one), /^Heat-map .* \w+…$/);
+  assert.ok(h(one).length <= 220 && one.startsWith(h(one).slice(0, -1)) && one[h(one).length - 1] === ' ');
+  const fits = 'x '.repeat(100).trim();
+  assert.equal(h(fits), fits, '199 characters are kept');
+  assert.equal(sentences('a'.repeat(300), 20), `${'a'.repeat(19)}…`);
+  assert.equal(sentences('See core.mjs, e.g. the store of the page', 24), 'See core.mjs, e.g. the…');
 });

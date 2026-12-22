@@ -40,6 +40,15 @@ that counts against it. Before closing is turned on: a new held-out set of issue
 `mine.mjs check`, at least 100 open tickets, and the same bar on one logged pass. `held-out.json` is this result for programs to
 read.
 
+**Changed after the measurement.** `agent.mjs` and `prompt.mjs` are as measured, and so is every rule in `law.mjs` that decides a
+verdict; `law.mjs` (with `text.mjs`) only stores a longer headline, up to 220 characters and cut at a sentence or a word, which is
+text and no verdict. `index.mjs`, `runs.mjs`, `apply.mjs`, `run.mjs`, `types.mjs` and the new `readers.mjs` and `backlog.mjs`
+changed which tickets of a Jira project come first, who sees a run, what it counts and what happens after the verdicts;
+`gaps.mjs` changed the search for what no ticket names, which runs after the verdicts and never in this bench. `archive.mjs` now refuses a repository over 25 MB of text instead of reading a part (the largest
+in the bench's download cache has 5.8 MB). `search.mjs` refuses more search patterns as too slow and looks for their words instead:
+that can change what the model is shown and so, in principle, an answer. The old and the new rule accept the same of 152 recorded
+queries (one Forge check and four tune passes; the held-out pass kept no queries). The held-out pass was not run again.
+
 ## The data
 
 `cases.json`: closed issues of public repositories, each with one clear fix. Each issue gives two cases:

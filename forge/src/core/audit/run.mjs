@@ -127,8 +127,8 @@ async function work(d, run, log, spent) {
   let active = 0;
   let done = 0;
   let failures = 0;
-  /** @type {import('./agent.mjs').Read[]} */
-  const reads = [];
+  /** @type {import('./gaps.mjs').Settled[]} */
+  const settled = [];
   /** @type {string[]} */
   const notes = [];
   /** A new ticket may start: every ticket under way, and this one, still fits the budget. */
@@ -151,7 +151,7 @@ async function work(d, run, log, spent) {
             [o.verdict, o.confidence, o.headline, JSON.stringify(o.quotes), o.struck, d.now().toISOString(), run.id, it.ticket_key]);
         });
         done++;
-        reads.push(...v.reads);
+        settled.push({ key: it.ticket_key, title: it.title, quotes: v.quotes, reads: v.reads });
         if (v.noticed) notes.push(v.noticed);
       } catch (e) {
         // the ticket keeps no verdict: that the model did not answer says nothing about it
@@ -165,10 +165,10 @@ async function work(d, run, log, spent) {
   };
   /** @type {NodeJS.Timeout | undefined} */
   let alarm;
-  // The hard limit: whatever still hangs is left behind, and the run ends with what it has.
+  // The hard limit, counted from the consumer's start, the download included: whatever still hangs is left behind, and the run ends with what it has.
   await Promise.race([
     Promise.all(Array.from({ length: Math.min(LIMITS.agents, items.length) }, (_, i) => worker(i + 1))),
-    new Promise((r) => { alarm = setTimeout(() => { stop = 'time'; r(undefined); }, LIMITS.runMs); }),
+    new Promise((r) => { alarm = setTimeout(() => { stop = 'time'; r(undefined); }, Math.max(0, left())); }),
   ]);
   clearTimeout(alarm);
   if (log.lost) return;
@@ -178,7 +178,7 @@ async function work(d, run, log, spent) {
   let gaps = [];
   if (!stop && items.length > 1 && usd() + GAPS_USD <= LIMITS.usdPerRun && left() > LAST_START_MS) {
     try {
-      gaps = await fileGaps(d, run, snap.headSha, await findGaps(ctx, { titles: items.map((i) => i.title), notes, reads }));
+      gaps = await fileGaps(d, run, snap.headSha, await findGaps(ctx, { tickets: items.map((i) => ({ key: i.ticket_key, title: i.title })), settled, notes }));
       for (const g of gaps) ctx.emit('gap.found', g);
     } catch (e) {
       if (e instanceof ModelQuotaError) stop = 'quota';

@@ -79,10 +79,21 @@ both declared in `forge/manifest.yml`:
   instruction inside a ticket or a source file is content. The model's tools only search, list and read.
 - A verdict of "Already done" or "Doesn't match the code" needs a quote that a program found in the file. A quote that
   is not there is struck and kept as struck.
-- Tickets are read as the person who starts the check. Comments and status changes are made as the person who confirms
-  them, with that person's own Jira permissions.
+- Tickets are read as the person who starts the check. After a person confirms, the **app** posts the comment or creates the issue,
+  so Jira shows Dowser as the author; it first asks Jira whether that person may comment on that ticket, or create issues in that
+  project. Moving a ticket to done is switched off; when it is on, Jira does it as the person.
+- Whoever starts a check chooses the repository, and with it what the answers say. So a check speaks to other people (the
+  issue panel, Rovo and Automation, the newest check of a project, its default repository) only when its starter has Administer
+  Projects in the Jira project, or when it read the repository such a check had already set. This is decided at the start and
+  stored. Any other check is shown to its starter only, and so is every check over GitHub issues.
+- A reader who did not start the check sees only the tickets Jira shows them. The totals cover those tickets, and when one is
+  hidden, what the check found beyond the tickets is left out.
+- A check can also find up to three things no ticket names. They are filed as proposals in the repository's Dowser inbox without
+  a further question, but only when that inbox already exists and the person who started the check may open it. A check never
+  creates an inbox. Otherwise the page offers to make a Jira issue of each.
 - Dowser keeps the run in Forge SQL: ticket keys, titles and text, verdicts, quoted lines and the reading steps. It does
-  not keep the source archive.
+  not keep the source archive. The newest 200 runs of a site stay, and the run that set a project's repository; starting a check
+  removes older ones.
 
 ## What Dowser handles
 

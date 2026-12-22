@@ -351,6 +351,26 @@ export const sources = {
       return (out.issues ?? []).map((/** @type {any} */ i) => ticketItem(i, site));
     });
   },
+  async ticketKeys({ jql, limit }) {
+    return asPerson(async () => {
+      /** @type {string[]} */
+      const keys = [];
+      /** @type {string | undefined} */
+      let next;
+      do {
+        const res = await api.asUser().requestJira(api.route`/rest/api/3/search/jql`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          // `key` alone: Jira then answers up to 5000 issues a page
+          body: JSON.stringify({ jql, maxResults: Math.min(limit - keys.length, 5000), fields: ['key'], ...(next ? { nextPageToken: next } : {}) }),
+        });
+        const out = await json(res, 'Jira search');
+        keys.push(...(out.issues ?? []).map((/** @type {any} */ i) => String(i.key)));
+        next = out.issues?.length ? out.nextPageToken || undefined : undefined;
+      } while (next && keys.length < limit);
+      return keys.slice(0, limit);
+    });
+  },
   async pages({ cql, limit }) {
     return asPerson(async () => {
       const q = new URLSearchParams({ cql, limit: String(limit), expand: 'body.storage,version' });

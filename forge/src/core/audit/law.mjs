@@ -3,7 +3,7 @@
 // text; this file re-finds the text in the file, and only what it finds counts. A model copies text well and counts lines
 // badly, so the line is a hint that is corrected, and the text is the proof.
 import { QUOTE_SLACK, VERDICTS } from './types.mjs';
-import { linesOf, oneLine, squash, unnumbered } from './text.mjs';
+import { linesOf, oneLine, sentences, squash, unnumbered } from './text.mjs';
 
 /**
  * @typedef {import('./types.mjs').Quote} Quote
@@ -15,7 +15,7 @@ import { linesOf, oneLine, squash, unnumbered } from './text.mjs';
  * @typedef {{verdict: Verdict, confidence: CheckConfidence, headline: string, quotes: Quote[], checks: QuoteCheck[], struck: number}} Settled
  */
 
-export const HEADLINE_MAX = 140;
+export const HEADLINE_MAX = 220;
 export const QUOTES_MAX = 4;
 const MIN_CHARS = 8;
 const TEXT_MAX = 600;
@@ -155,19 +155,19 @@ export function settle(files, answer, all) {
   let verdict = VERDICTS.includes(answer.verdict) ? answer.verdict : 'unclear';
   /** @type {CheckConfidence} */
   let confidence = ['high', 'medium', 'low'].includes(answer.confidence) ? answer.confidence : 'low';
-  let headline = oneLine(answer.headline, HEADLINE_MAX);
+  let headline = sentences(answer.headline, HEADLINE_MAX);
   const missing = verdict === 'built' ? asksOf(answer).find((a) => a.works_now === false || a.works_now === 'no') : undefined;
   const open = verdict === 'built' && !missing ? unseen(answer) : [];
   if (missing) {
     verdict = 'real';
     confidence = 'medium';
-    const ask = oneLine(missing.ask, 90);
-    headline = ask ? oneLine(`Partly there; still missing: ${ask}`, HEADLINE_MAX) : 'Part of what the ticket asks for is still missing.';
+    const ask = sentences(missing.ask, 180);
+    headline = ask ? `Partly there; still missing: ${ask}` : 'Part of what the ticket asks for is still missing.';
   }
   if (open.length) {
     verdict = 'unclear';
     confidence = 'low';
-    headline = oneLine(`Looks built, but the code for this part was not found: ${open[0]}`, HEADLINE_MAX);
+    headline = `Looks built, but the code for this part was not found: ${open[0]}`;
   }
   if ((verdict === 'built' || verdict === 'contradicted') && quotes.length === 0) {
     headline = struck > 0 ? 'The lines given as proof are not in the code, so nothing is settled.' : 'No line of code was given as proof, so nothing is settled.';

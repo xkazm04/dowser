@@ -14,9 +14,13 @@ export const RUN_STATUSES = /** @type {const} */ (['queued', 'running', 'done', 
 export const CHECK_MODEL = 'claude-haiku-5-5';
 export const PRICE = Object.freeze({ input: 0.5, output: 2.5 });
 
-/** What one run, and one site, may spend. `defaultTickets` is checked when a start names no limit; `tickets` is the most one may name. */
+/**
+ * What one run, and one site, may spend. `defaultTickets` is checked when a start names no limit; `tickets` is the most one may
+ * name. `runsPerHour` counts full checks (runs.mjs siteLimit says what a small or failed one counts); `startsPerPerson` is an
+ * hour's starts of one person; `runsKept` runs stay stored.
+ */
 export const LIMITS = Object.freeze({
-  tickets: 25, defaultTickets: 12, agents: 4, turns: 6, usdPerRun: 0.9, runsPerHour: 3,
+  tickets: 25, defaultTickets: 12, agents: 4, turns: 6, usdPerRun: 0.9, runsPerHour: 3, startsPerPerson: 20, runsKept: 200,
   archiveBytes: 60 * 1024 * 1024, textBytes: 25 * 1024 * 1024, fileBytes: 400 * 1024, mapFiles: 1500, runMs: 14 * 60 * 1000,
 });
 /** What one ticket costs on average, measured on the tune issues of tools/audit-eval. */
@@ -43,7 +47,10 @@ export const QUOTE_SLACK = 3;
  *
  * @typedef {{id: string, source: TicketSource, jira_project?: string, repo: string, repo_url: string, head_sha?: string,
  *   status: RunStatus, started_at: string, finished_at?: string, tickets: number, counts?: Counts, usage?: CheckUsage,
- *   ms?: number, error?: {code: string, message: string}}} Run   `repo` is owner/name
+ *   ms?: number, error?: {code: string, message: string}}} Run   `repo` is owner/name; `tickets` and `counts` cover the tickets
+ *   this reader may see
+ * @typedef {{open: number, checked: number}} Backlog  `open` = the open tickets of the run's Jira project this reader can see now;
+ *   `checked` = how many of those have a verdict against the run's repository, from checks this reader may see
  * @typedef {{key: string, title: string, body?: string, url?: string, verdict?: Verdict, confidence?: CheckConfidence, headline?: string,
  *   quotes?: Quote[], struck?: number, applied?: {as: AuditAction, at: string, issue_key?: string}}} Item
  *   `body` = the ticket's text as checked, sent only to the person who started the check or who opened that very ticket;
@@ -61,9 +68,10 @@ export const QUOTE_SLACK = 3;
  *   'quote.checked': {agent: number, key: string, path: string, line: number, held: boolean, text: string},
  *   'ticket.verdict': {agent: number, key: string, verdict: Verdict, confidence: CheckConfidence, headline: string, quotes: Quote[]},
  *   'gap.found': Gap,
- *   'run.finished': {counts: Counts, gaps: number, usage: CheckUsage, ms: number},
+ *   'run.finished': {counts: Counts, gaps?: number, usage: CheckUsage, ms: number},
  *   'run.failed': {code: string, message: string},
  * }} EventData
+ *   `run.finished.gaps` is absent for a reader who may not see every ticket: the gaps are not shown to them.
  * @typedef {{[K in keyof EventData]: {seq: number, at_ms: number, type: K, data: EventData[K]}}[keyof EventData]} AuditEvent
  */
 
@@ -84,8 +92,9 @@ export const QUOTE_SLACK = 3;
  *   'audit.options': [{}, AuditOptions],
  *   'audit.start': [{source: TicketSource, repo_url: string, jira_project?: string, tickets?: Ticket[], limit?: number}, {run_id: string}],
  *   'audit.events': [{run_id: string, after: number}, {events: AuditEvent[], status: RunStatus, next: number}],
- *   'audit.get': [{run_id: string}, {run: Run, items: Item[], gaps: Gap[]}],
- *   'audit.latest': [{jira_project?: string}, {run?: Run, items: Item[], gaps: Gap[]}],
+ *   'audit.get': [{run_id: string}, {run: Run, items: Item[], gaps: Gap[], backlog?: Backlog}],
+ *   'audit.latest': [{jira_project?: string}, {run?: Run, items: Item[], gaps: Gap[], backlog?: Backlog}],
+ *   'audit.preview': [{run_id: string, key: string}, {text: string}],
  *   'audit.apply': [{run_id: string, keys: string[], action: AuditAction, jira_project?: string}, {results: ApplyResult[], more?: true}],
  *   'audit.issue': [{issue_key?: string}, {item?: Item, run?: Run, repo_url?: string}],
  *   'audit.check': [{issue_key?: string, repo_url?: string}, {run_id: string}],
@@ -95,6 +104,9 @@ export const QUOTE_SLACK = 3;
  *   sent. `audit.check` starts a one-ticket run on the repository last used for the issue's project. `issue_key` may be
  *   omitted inside an issue module (the context names it). `audit.apply`: a key is a ticket's key, or `gap:<n>` for the n-th
  *   gap (from 1) with `create`; `jira_project` is where `create` puts the issue, by default the run's own project.
+ *   `backlog` is there for a `done` run over a Jira project, and left out when Jira cannot give the count (or there are more than
+ *   5000 open tickets). `audit.preview`: the comment `audit.apply` with `comment` would post on this ticket, as plain text with line
+ *   breaks; a ticket without proof is refused in the same words.
  *   A `done` run may carry `error`: it ended early, and the tickets without a verdict were not checked.
  */
 

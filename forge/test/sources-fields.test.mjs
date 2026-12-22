@@ -43,6 +43,7 @@ test('the tickets search requests every field ticketItem reads', () => {
 test('dowser_sources_tickets passes components/labels/created_at through and keeps their absence', async () => {
   const d = makeDeps();
   d.sources = {
+    ticketKeys: async () => [],
     pages: async () => [],
     goals: async () => [],
     tickets: async () => [

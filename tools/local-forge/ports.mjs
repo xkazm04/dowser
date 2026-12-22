@@ -297,8 +297,9 @@ function projectIssues(raw, jql, browseBase) {
   const key = one ? one.slice(0, one.lastIndexOf('-')) : /\bproject\s*(?:=|in)\s*\(?\s*["']?([A-Za-z][A-Za-z0-9_]*)/i.exec(jql)?.[1];
   if (!key) return [];
   const open = /statusCategory\s*!=\s*["']?Done/i.test(jql);
+  const listed = /\bkey\s+in\s*\(([^)]*)\)/i.exec(jql)?.[1].match(/[A-Z][A-Z0-9_]*-\d+/g);
   return raw.prepare(`SELECT key, summary, description_json, status_name, created_at FROM local_jira_issues WHERE project_key = ?${open ? " AND status_category <> 'done'" : ''}${one ? ' AND key = ?' : ''} ORDER BY n DESC`)
-    .all(key.toUpperCase(), ...(one ? [one] : [])).map((r) => ({ ref: String(r.key), title: String(r.summary), url: `${browseBase()}${r.key}`,
+    .all(key.toUpperCase(), ...(one ? [one] : [])).filter((r) => !listed || listed.includes(String(r.key))).map((r) => ({ ref: String(r.key), title: String(r.summary), url: `${browseBase()}${r.key}`,
       body: adfToText(JSON.parse(String(r.description_json))), created_at: String(r.created_at), status: String(r.status_name) }));
 }
 
@@ -331,6 +332,8 @@ export function localSources(raw, browseBase = () => 'http://127.0.0.1/browse/')
         .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
         .slice(0, limit).map(shape);
     },
+    // the local issues keep no update time: the oldest one stands for the one untouched for longest
+    async ticketKeys({ jql, limit }) { return projectIssues(raw, jql, browseBase).map((i) => i.ref).reverse().slice(0, limit); },
     async pages({ cql, limit }) {
       const ts = textTerms(cql);
       const space = /space = "([^"]+)"/.exec(cql)?.[1];

@@ -217,6 +217,7 @@ export function makeDeps() {
     links: { inboxUrl: async (ref) => `https://acme.atlassian.net/jira/apps/app/env/inbox?ref=${ref}`, mcpUrl: () => MCP_URL },
     sources: {
       tickets: async () => [],
+      ticketKeys: async () => [],
       pages: async () => [],
       goals: async () => [],
     },

@@ -254,7 +254,8 @@ export async function readArchive(source, repo, o = {}) {
   const archiveBytes = o.archiveBytes ?? LIMITS.archiveBytes;
   const textBytes = o.textBytes ?? LIMITS.textBytes;
   const fileBytes = o.fileBytes ?? LIMITS.fileBytes;
-  const tooLarge = () => checkError('too-large', `${repo} is too large to check here: its archive is over ${Math.max(1, Math.round(archiveBytes / 1024 / 1024))} MB`);
+  const mb = (/** @type {number} */ n) => Math.max(1, Math.round(n / 1024 / 1024));
+  const tooLarge = () => checkError('too-large', `${repo} is too large to check here: its archive is over ${mb(archiveBytes)} MB`);
   const out = new PassThrough({ highWaterMark: 1024 * 1024 });
   const timer = setTimeout(() => source.destroy(checkError('unavailable', `GitHub took too long to send ${repo}; try again`)), o.timeoutMs ?? 120_000);
   // `pipeline` carries a failure of any step to `out`, and tears every step down when the loop below leaves early.
@@ -264,7 +265,6 @@ export async function readArchive(source, repo, o = {}) {
   /** @type {Map<string, number>} */
   const sizes = new Map();
   let kept = 0;
-  let full = false;
   /** @type {string | undefined} */
   let headSha;
   try {
@@ -274,12 +274,13 @@ export async function readArchive(source, repo, o = {}) {
       if (!path) continue;
       sizes.set(path, e.size);
       if (sizes.size > (o.entries ?? 200_000)) throw tooLarge();
-      if (full || e.size > fileBytes || !readablePath(path)) continue;
-      if (kept + e.size > textBytes) { full = true; continue; }
+      if (e.size > fileBytes || !readablePath(path)) continue;
       const text = textOf(await e.read());
       if (text === undefined) continue;
-      files.set(path, text);
       kept += e.size;
+      // Not read in part: an answer about code nobody was shown would look like any other.
+      if (kept > textBytes) throw checkError('too-large', `${repo} is too large to check here: it holds over ${mb(textBytes)} MB of readable text`);
+      files.set(path, text);
     }
   } catch (e) {
     if (e instanceof AppError) throw e;

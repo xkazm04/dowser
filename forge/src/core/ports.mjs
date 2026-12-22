@@ -62,9 +62,11 @@
  * @typedef {import('./types.mjs').SourceItem} SourceItem
  * @typedef {{
  *   tickets: (q: {jql: string, limit: number}) => Promise<SourceItem[]>,
+ *   ticketKeys: (q: {jql: string, limit: number}) => Promise<string[]>,
  *   pages: (q: {cql: string, limit: number}) => Promise<SourceItem[]>,
  *   goals: () => Promise<SourceItem[]>,
  * }} Sources
+ *  `ticketKeys` answers the keys only, in the query's order, all of them up to `limit`.
  */
 
 /**

@@ -14,6 +14,12 @@ const LINES_SHOWN = 24;
 /** Longest line a pattern is tried on, and the time one search may take. */
 const PATTERN_LINE = 300;
 const SEARCH_MS = 1500;
+/** The most ways a pattern may be tried at one place of a line, all its alternatives together. */
+const PATTERN_WAYS = 1000;
+const REPEAT = String.raw`(?:(?<!\\)[*+]|(?<!\\)\{\d+,?\d*\})`;
+const ATOM = String.raw`(?:\\.|\[[^\]]*\]|[^\\[()\s])`;
+/** A repeat right beside a group, or beside a character or class that is optional. The space made of `\s*` does not count. */
+const REPEAT_BESIDE = new RegExp(String.raw`${REPEAT}\??(?:\(|${ATOM}\?)|(?:\)\??|${ATOM}\?)${ATOM}${REPEAT}`);
 
 /** A snapshot with its lower-case text and line splits kept once made (four agents ask for the same files). @param {RepoSnapshot} snap */
 export function repoIndex(snap) {
@@ -52,8 +58,11 @@ const isHistory = (path) => /(^|\/)(changelog|changes|history|releases?|news)([^
 /**
  * A line test for a query that may be a pattern, or undefined when the pattern is not one that is safe to run. JavaScript's
  * engine backtracks, and the query comes from a model that read a stranger's ticket, so only a small, bounded subset runs:
- * no back-references, look-arounds or repeated groups; `.*` splits the pattern into parts found in order; every other
- * repeat is bounded and there are at most three, over a line of at most PATTERN_LINE characters with its spaces collapsed.
+ * no back-references, look-arounds or repeated groups; `.*` splits the pattern into parts found in order, which costs one pass;
+ * of any other repeat (`*`, `+`, `{n,}`, bounded to 60) an alternative holds at most one, never beside an optional or a group.
+ * What is left can still multiply (optionals and alternatives in groups), so the ways to try it at one place are counted and
+ * capped at PATTERN_WAYS. The line is cut at PATTERN_LINE characters, its spaces collapsed. A refused query was already
+ * searched as literal text, and is then searched by its words (searchCode).
  * @param {string} query
  * @returns {((line: string) => boolean) | undefined}
  */
@@ -61,7 +70,11 @@ export function safePattern(query) {
   if (query.length > 160 || /\(\?|\\[1-9kpPuxc]|\)\s*[*+{]/.test(query)) return undefined;
   /** @type {RegExp[][]} */
   const alts = [];
-  for (const alt of splitTop(query)) {
+  let ways = 0;
+  // An escaped backslash becomes a class, so what follows it (`\\\\*`) is counted like any other repeat or group below.
+  const plain = query.replace(/\[(?:\\.|[^\]\\])*\]|\\(.)/g, (m, c) => (c === '\\' ? '[\\\\]' : m));
+  for (const alt of splitTop(plain)) {
+    let repeated = 0;
     /** @type {RegExp[]} */
     const parts = [];
     for (const raw of alt.split(/\.[*+]\??/)) {
@@ -70,7 +83,10 @@ export function safePattern(query) {
       const repeats = part.match(/(?<!\\)[*+]|(?<!\\)\{\d+,?\d*\}/g) ?? [];
       const optional = part.match(/(?<!\\)\?/g) ?? [];
       const groups = part.match(/(?<!\\)\(/g) ?? [];
-      if (repeats.length > 3 || optional.length > 6 || groups.length > 3 || repeats.some((r) => (r.match(/\d+/g) ?? []).some((n) => Number(n) > 60))) return undefined;
+      repeated += repeats.length;
+      if (repeated > 1 || REPEAT_BESIDE.test(part) || optional.length > 6 || groups.length > 3 || repeats.some((r) => (r.match(/\d+/g) ?? []).some((n) => Number(n) > 60))) return undefined;
+      ways += 60 ** repeats.length * 2 ** optional.length * groups.reduce((n) => n * (1 + (part.match(/(?<!\\)\|/g) ?? []).length), 1);
+      if (ways > PATTERN_WAYS) return undefined;
       part = part.replace(/(?<!\\)\*\??/g, '{0,60}').replace(/(?<!\\)\+\??/g, '{1,60}').replace(/(\{\d+),\}/g, '$1,60}');
       try { parts.push(new RegExp(part, 'gi')); } catch { return undefined; }
     }

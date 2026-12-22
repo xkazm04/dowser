@@ -183,3 +183,15 @@ test('issueStatuses: a deleted or invisible key is simply absent, and the other 
   assert.deepEqual(calls.map((c) => c.body.issueIdsOrKeys.length), [100, 24], 'chunks of at most 100, invalid keys never sent');
   assert.deepEqual(calls[0].body.fields, ['status']);
 });
+
+test('ticketKeys: the keys alone, as the person, page after page, up to the limit', async () => {
+  const pages = [{ issues: [{ key: 'SHOP-1' }, { key: 'SHOP-2' }], nextPageToken: 'n2' }, { issues: [{ key: 'SHOP-3' }, { key: 'SHOP-4' }], nextPageToken: 'n3' }, { issues: [{ key: 'SHOP-5' }] }];
+  let n = 0;
+  const calls = script(() => ({ status: 200, body: pages[n++] }));
+  assert.deepEqual(await sources.ticketKeys({ jql: 'project = "SHOP"', limit: 5001 }), ['SHOP-1', 'SHOP-2', 'SHOP-3', 'SHOP-4', 'SHOP-5']);
+  assert.deepEqual(calls.map((c) => [c.who, c.path, c.body.fields, c.body.maxResults, c.body.nextPageToken]), [
+    ['user', '/rest/api/3/search/jql', ['key'], 5000, undefined], ['user', '/rest/api/3/search/jql', ['key'], 4999, 'n2'], ['user', '/rest/api/3/search/jql', ['key'], 4997, 'n3']]);
+  n = 0;
+  assert.deepEqual(await sources.ticketKeys({ jql: 'project = "SHOP"', limit: 3 }), ['SHOP-1', 'SHOP-2', 'SHOP-3']);
+  assert.equal(calls.length, 5, 'it stops at the limit');
+});

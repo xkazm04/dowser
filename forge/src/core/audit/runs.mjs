@@ -117,21 +117,30 @@ export async function failRun(d, row, code, message) {
   return true;
 }
 
+/** What a run that never reached the model counts: it held the site's one place and cost a download. */
+const NO_MODEL_RUN = 1 / 5;
+
 /**
- * The hour's allowance. Runs that never reached the model are free; a full run counts as one and a one-ticket check as a
- * 1/LIMITS.tickets of one, which is what it costs, so asking about single tickets does not lock the page.
+ * The hour's allowance. A full run counts as one, a one-ticket check as 1/LIMITS.tickets of one, which is what it costs, and a
+ * run that never reached the model as NO_MODEL_RUN, so no start is free.
  * @param {Deps} d @returns {Promise<string | undefined>} when the next run fits again, or undefined when one fits now
  */
 export async function siteLimit(d) {
   const now = d.now().getTime();
-  const rows = await d.db.query('SELECT started_at, tickets FROM audit_runs WHERE started_at > ? AND usage_json IS NOT NULL ORDER BY started_at DESC LIMIT 500', [new Date(now - HOUR).toISOString()]);
+  const rows = await d.db.query('SELECT started_at, tickets, usage_json FROM audit_runs WHERE started_at > ? ORDER BY started_at DESC LIMIT 500', [new Date(now - HOUR).toISOString()]);
   let used = 0;
   for (const r of rows) {
-    used += Number(r.tickets) > 1 ? 1 : 1 / LIMITS.tickets;
+    used += !r.usage_json ? NO_MODEL_RUN : Number(r.tickets) > 1 ? 1 : 1 / LIMITS.tickets;
     // newest first: once this one leaves the window, less than the limit is left
     if (used >= LIMITS.runsPerHour - 1e-9) return new Date(Date.parse(r.started_at) + HOUR).toISOString();
   }
   return undefined;
+}
+
+/** One person's starts in the last hour. @param {Deps} d @param {string} startedBy @returns {Promise<string | undefined>} when they may start again, or undefined when they may now */
+export async function personLimit(d, startedBy) {
+  const rows = await d.db.query(`SELECT started_at FROM audit_runs WHERE started_by = ? AND started_at > ? ORDER BY started_at DESC LIMIT ${LIMITS.startsPerPerson}`, [startedBy, new Date(d.now().getTime() - HOUR).toISOString()]);
+  return rows.length < LIMITS.startsPerPerson ? undefined : new Date(Date.parse(rows[rows.length - 1].started_at) + HOUR).toISOString();
 }
 
 /** The next full UTC hour. @param {Date} now */
@@ -148,14 +157,15 @@ export async function quotaSpent(d) {
 
 /**
  * Inserts a queued run and its tickets. `id` and `ref` are for callers that keep their own books (the bench): `ref` pins the
- * commit the run reads. A taken id throws DuplicateKey.
+ * commit the run reads. `trusted`: the run may speak to other people (readers.mjs). `gapsTo`: the inbox its gaps go to. A
+ * taken id throws DuplicateKey.
  * @param {Deps} d
- * @param {{id: string, source: 'jira' | 'github', repo: string, startedBy: string, tickets: Ticket[], jiraProject?: string, ref?: string}} r
+ * @param {{id: string, source: 'jira' | 'github', repo: string, startedBy: string, tickets: Ticket[], jiraProject?: string, ref?: string, trusted?: boolean, gapsTo?: string}} r
  */
 export async function insertRun(d, r) {
   const at = d.now().toISOString();
-  await d.db.exec('INSERT INTO audit_runs (id, source, jira_project, repo, head_sha, status, started_by, started_at, tickets) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [r.id, r.source, sqlv(r.jiraProject), r.repo, sqlv(r.ref), 'queued', r.startedBy, at, r.tickets.length]);
+  await d.db.exec('INSERT INTO audit_runs (id, source, jira_project, repo, head_sha, status, started_by, started_at, tickets, trusted, gaps_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [r.id, r.source, sqlv(r.jiraProject), r.repo, sqlv(r.ref), 'queued', r.startedBy, at, r.tickets.length, r.trusted ? 1 : null, sqlv(r.gapsTo)]);
   try {
     await insertMany(d.db, 'audit_items', ['run_id', 'ticket_key', 'ord', 'title', 'body', 'url'], r.tickets.map((t, i) => [r.id, t.key, i, t.title, sqlv(t.body), sqlv(t.url)]));
   } catch (e) {
@@ -166,7 +176,7 @@ export async function insertRun(d, r) {
 
 /**
  * Starts a run under the site's limits and hands it to the queue.
- * @param {Deps} d @param {{source: 'jira' | 'github', repo: string, startedBy: string, tickets: Ticket[], jiraProject?: string}} r
+ * @param {Deps} d @param {{source: 'jira' | 'github', repo: string, startedBy: string, tickets: Ticket[], jiraProject?: string, trusted?: boolean, gapsTo?: string}} r
  * @returns {Promise<string>} the run id
  */
 export async function startRun(d, r) {
@@ -175,7 +185,8 @@ export async function startRun(d, r) {
   const last = (await d.db.query(`SELECT MAX(id) AS id FROM audit_runs WHERE id LIKE '${ID_PREFIX}%'`))[0]?.id;
   if (await liveRow(d)) throw checkError('busy', 'Another check is running on this site; wait until it is done');
   if (await quotaSpent(d)) throw checkError('quota', 'The live check has used this hour’s model budget; it is back at the next full hour');
-  if (await siteLimit(d)) throw checkError('site-limit', `This site has used its ${LIMITS.runsPerHour} checks for this hour; try again later`);
+  if (await siteLimit(d)) throw checkError('site-limit', 'This site has used its checks for this hour; try again later');
+  if (await personLimit(d, r.startedBy)) throw checkError('site-limit', `You have started ${LIMITS.startsPerPerson} checks in the last hour, the most one person may; try again later`);
   const id = `${ID_PREFIX}${String(Number(String(last ?? '').slice(ID_PREFIX.length) || 0) + 1).padStart(8, '0')}`;
   try { await insertRun(d, { id, ...r }); } catch (e) {
     if (e instanceof DuplicateKey) throw checkError('busy', 'Another check just started on this site; wait until it is done');
@@ -186,7 +197,31 @@ export async function startRun(d, r) {
     await failRun(d, { id, status: 'queued', started_at: d.now().toISOString() }, 'unavailable', 'The check could not be started; try again');
     throw checkError('unavailable', 'The check could not be started; try again');
   }
+  await prune(d);
   return id;
+}
+
+/** Old runs removed by one start: each start adds one, so a few are enough to keep up. */
+const PRUNED_PER_START = 5;
+
+/**
+ * Removes the oldest runs past LIMITS.runsKept: events first, then tickets, then the run, so one that stops halfway is found
+ * again. The run that set a project's repository stays: otherwise enough small checks could make a project forget it.
+ * Never fails a start.
+ * @param {Deps} d
+ */
+async function prune(d) {
+  try {
+    const old = await d.db.query(`SELECT id, status FROM audit_runs ORDER BY started_at DESC, id DESC LIMIT 100 OFFSET ${LIMITS.runsKept}`);
+    if (!old.length) return;
+    const keep = new Set((await d.db.query("SELECT MAX(id) AS id FROM audit_runs WHERE trusted = 1 AND head_sha IS NOT NULL GROUP BY jira_project")).map((r) => String(r.id)));
+    const gone = old.filter((r) => (r.status === 'done' || r.status === 'failed') && !keep.has(String(r.id))).slice(-PRUNED_PER_START);
+    for (const { id } of gone) {
+      await d.db.exec('DELETE FROM audit_events WHERE run_id = ?', [id]);
+      await d.db.exec('DELETE FROM audit_items WHERE run_id = ?', [id]);
+      await d.db.exec('DELETE FROM audit_runs WHERE id = ?', [id]);
+    }
+  } catch (e) { logLine(d, { dowser: 'warn', what: 'check-runs-not-pruned', error: String(/** @type {any} */ (e)?.name ?? typeof e) }); }
 }
 
 // ------------------------------------------------------------------------------------------------- the stream

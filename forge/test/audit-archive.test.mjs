@@ -57,8 +57,9 @@ test('stops at its limits', async () => {
   const noise = Buffer.from(Array.from({ length: 60_000 }, () => Math.floor(Math.random() * 256)));
   await assert.rejects(readArchive(stream(tgz([entry('shop-main/n.bin', noise)])), 'acme/shop', { archiveBytes: 20_000 }), { code: 'too-large' });
   await assert.rejects(readArchive(stream(tgz([entry('shop-main/zeros.txt', Buffer.alloc(400_000, 97))])), 'acme/shop', { unpackedBytes: 100_000 }), { code: 'too-large' }, 'a small download that unpacks to a large one');
-  const s = await readArchive(stream(tgz([entry('shop-main/a.js', 'a'.repeat(60)), entry('shop-main/b.js', 'b'.repeat(60)), entry('shop-main/c.js', 'c')])), 'acme/shop', { textBytes: 100 });
-  assert.deepEqual([[...s.files.keys()], s.totalFiles], [['a.js'], 3]);
+  const three = () => stream(tgz([entry('shop-main/a.js', 'a'.repeat(60)), entry('shop-main/b.js', 'b'.repeat(60)), entry('shop-main/logo', Buffer.alloc(3000)), entry('shop-main/c.js', 'c')]));
+  await assert.rejects(readArchive(three(), 'acme/shop', { textBytes: 100 }), { code: 'too-large', message: /acme\/shop is too large to check here: it holds over 1 MB of readable text/ }, 'never read in part');
+  assert.equal((await readArchive(three(), 'acme/shop', { textBytes: 121 })).files.size, 3, 'a binary file does not count');
 });
 
 test('bad bytes end in a plain error', async () => {

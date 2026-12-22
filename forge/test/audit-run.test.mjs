@@ -5,12 +5,12 @@ import { test } from 'node:test';
 import { runResolver, runRovo } from '../src/core/app.mjs';
 import { issueStatus, runAudit } from '../src/core/audit/index.mjs';
 import { ModelQuotaError, checkError } from '../src/core/audit/errors.mjs';
-import { LIMITS } from '../src/core/audit/types.mjs';
+import { LIMITS, TICKET_USD } from '../src/core/audit/types.mjs';
 import { ME, makeDeps, scriptedModel, snapshot } from './helpers.mjs';
 
 const FILES = {
   'src/export/csv.js': 'import { rows } from "./rows.js";\n\nexport function toCsv(list) {\n  return list.map(join).join("\\n");\n}\n',
-  'src/report/page.js': 'export function ReportPage() {\n  button("Export", () => download(toCsv(rows())));\n  try { save(); } catch { /* ignored */ }\n}\n',
+  'src/report/page.js': `export function ReportPage() {\n  button("Export", () => download(toCsv(rows())));\n${'  // the report page\n'.repeat(8)}  try { save(); } catch { /* ignored */ }\n}\n`,
   'src/webhooks/deliver.js': 'export async function deliver(job) {\n  const ok = await post(job);\n  if (!ok) log("failed");\n}\n',
 };
 const CSV = { path: 'src/report/page.js', line: 2, text: 'button("Export", () => download(toCsv(rows())));' };
@@ -27,8 +27,8 @@ const say = (verdict, quotes, more = {}) => [['submit_verdict', { asks: [{ ask: 
 /** @param {string} key @param {number} turn @returns {[string, Record<string, any>][]} */
 const script = (key, turn) => {
   if (key === 'gaps') return [['submit_gaps', { gaps: [
-    { title: 'Failed saves are swallowed', why: 'A person thinks the report was saved.', kind: 'broken', size: 'S', path: 'src/report/page.js', line: 3, quote: 'try { save(); } catch { /* ignored */ }' },
-    { title: 'Invented', why: 'Not there.', kind: 'broken', size: 'S', path: 'src/report/page.js', line: 1, quote: 'this line is nowhere' },
+    { covered_by: 'none', title: 'Failed saves are swallowed', why: 'A person thinks the report was saved.', kind: 'broken', size: 'S', path: 'src/report/page.js', line: 11, quote: 'try { save(); } catch { /* ignored */ }' },
+    { covered_by: 'none', title: 'Invented', why: 'Not there.', kind: 'broken', size: 'S', path: 'src/report/page.js', line: 1, quote: 'this line is nowhere' },
   ] }]];
   if (key.startsWith('Export')) return turn === 1 ? [['read_file', { path: 'src/report/page.js' }], ['search_code', { query: 'toCsv' }]] : say('built', [CSV]);
   if (key.startsWith('Retry')) return say('real', [HOOK]);
@@ -46,9 +46,10 @@ function setup(o = {}) {
   Object.assign(d, { model, repo: o.repo ?? { open: async () => snapshot(FILES) }, checkQueue: { push: async (/** @type {{runId: string}} */ m) => { queued.push(m.runId); } } });
   /** @type {any} */ (d.sources).tickets = async (/** @type {{jql: string, limit: number}} */ q) => {
     jql.push(q.jql);
-    const one = /^key = "(.+)"$/.exec(q.jql)?.[1];
-    return (o.tickets ?? TICKETS).filter((t) => !one || t.ref === one).slice(0, q.limit).map((t) => ({ ...t, url: `https://acme.atlassian.net/browse/${t.ref}` }));
+    const asked = /** @type {string[]} */ (q.jql.match(/[A-Z]+-\d+/g) ?? []);
+    return (o.tickets ?? TICKETS).filter((t) => asked.includes(t.ref)).slice(0, q.limit).map((t) => ({ ...t, url: `https://acme.atlassian.net/browse/${t.ref}` }));
   };
+  /** @type {any} */ (d.sources).ticketKeys = async (/** @type {{jql: string, limit: number}} */ q) => { jql.push(q.jql); return (o.tickets ?? TICKETS).map((t) => t.ref).slice(0, q.limit); };
   /** @param {string} key @param {object} [p] @param {string} [who] @returns {Promise<any>} */
   const call = (key, p = {}, who = ME) => runResolver(d, key, p, who, 'inbox');
   /** @param {number} [limit] */
@@ -63,9 +64,10 @@ const eventsOf = async (t, id) => (await t.call('audit.events', { run_id: id, af
 
 test('a check of three tickets: the whole event order, a struck quote, a gap in the inbox', async () => {
   const t = setup();
+  await t.d.db.exec("INSERT INTO inboxes (project_key, created_at, created_by) VALUES ('github-com-acme-shop', 'x', ?)", [`forge:${ME}`]);
   const { run_id: id } = await t.start();
   assert.deepEqual(t.queued, [id]);
-  assert.equal(t.jql[0], 'project = "SHOP" AND statusCategory != Done ORDER BY updated DESC');
+  assert.equal(t.jql[0], 'project = "SHOP" AND statusCategory != Done ORDER BY updated ASC');
   await runAudit(t.d, id);
   const { events, status, next } = await t.call('audit.events', { run_id: id, after: 0 });
   assert.equal(status, 'done');
@@ -87,9 +89,9 @@ test('a check of three tickets: the whole event order, a struck quote, a gap in 
   assert.equal(got.gaps.length, 1, 'the gap whose quote is nowhere is dropped');
   const gap = got.gaps[0];
   assert.match(gap.ref, /^DW-\d+$/);
-  assert.deepEqual([gap.path, gap.line, gap.lens], ['src/report/page.js', 3, 'ux-friction']);
+  assert.deepEqual([gap.path, gap.line, gap.lens], ['src/report/page.js', 11, 'ux-friction']);
   const { card } = await t.call('proposal.get', { ref: gap.ref });
-  assert.deepEqual([card.title, card.project_key, card.confidence, card.evidence[0].ref], ['Failed saves are swallowed', 'github-com-acme-shop', 'low', 'src/report/page.js:3']);
+  assert.deepEqual([card.title, card.project_key, card.confidence, card.evidence[0].ref], ['Failed saves are swallowed', 'github-com-acme-shop', 'low', 'src/report/page.js:11']);
   assert.ok(!JSON.stringify(events).includes('null') && !JSON.stringify(got).includes('null'));
 
   assert.deepEqual(await issueStatus(t.d, 'SHOP-1'), { status: { type: 'lozenge', value: { label: 'Already done', type: 'success' } } });
@@ -344,10 +346,233 @@ test('one ticket: the repository comes from the project’s last check, and the 
   assert.equal((await t.call('audit.latest', { jira_project: 'SHOP' })).items.length, 3, 'one ticket does not hide the backlog');
 });
 
-test('gaps stay out of an inbox the starter was not shown to have access to', async () => {
+const INBOX = "INSERT INTO inboxes (project_key, created_at, created_by, jira_project_key) VALUES ('github-com-acme-shop', 'x', ?, ?)";
+const proposals = async (/** @type {any} */ t) => Number((await t.d.db.query('SELECT COUNT(*) AS n FROM proposals'))[0].n);
+
+test('gaps go only to an inbox that exists and that the starter may open', async () => {
+  const none = setup();
+  const a = await none.call('audit.get', { run_id: await none.run() });
+  assert.deepEqual([a.gaps.length, a.gaps[0].ref, await proposals(none)], [1, undefined, 0]);
+  assert.equal((await none.d.db.query('SELECT * FROM inboxes')).length, 0, 'a check never makes an inbox, so nobody can take a repository’s');
+  assert.match((await none.call('audit.apply', { run_id: a.run.id, keys: ['gap:1'], action: 'create' })).results[0].issue_key, /^SHOP-/);
+
+  const theirs = setup();
+  theirs.d.perms.deny.add('ADMINISTER');
+  await theirs.d.db.exec(INBOX, ['forge:someone-else', null]);
+  assert.equal((await theirs.call('audit.get', { run_id: await theirs.run() })).gaps[0].ref, undefined);
+  assert.equal(await proposals(theirs), 0);
+
+  const shared = setup();
+  shared.d.perms.deny.add('ADMINISTER');
+  await shared.d.db.exec(INBOX, ['forge:someone-else', 'OPS']);
+  assert.match((await shared.call('audit.get', { run_id: await shared.run() })).gaps[0].ref, /^DW-/, 'they may browse its project');
+});
+
+/** The person has no say over the project. @param {any} t */
+const plain = (t) => { t.d.perms.deny.add('ADMINISTER_PROJECTS'); };
+const admin = (/** @type {any} */ t) => { t.d.perms.deny.delete('ADMINISTER_PROJECTS'); };
+
+test('a check with a repository of someone’s own choice speaks to nobody else', async () => {
+  /** @type {string[]} */
+  const opened = [];
+  const t = setup({ model: scriptedModel((key) => (key === 'gaps' ? [['submit_gaps', { gaps: [] }]] : opened.at(-1) === 'evil/repo' ? say('built', [CSV]) : say('real', [HOOK]))), repo: { open: async (/** @type {any} */ r) => { opened.push(r.repo); return snapshot(FILES); } } });
+  for (const k of TICKETS) t.d.jira.statuses[k.ref] = { name: 'To Do', category: 'new' };
+  const good = await t.run();
+  const lozenge = async () => /** @type {any} */ (await issueStatus(t.d, 'SHOP-1')).status?.value.label;
+  assert.equal(await lozenge(), 'Still real');
+  plain(t);
+  t.d.clock.tick(60_000);
+  const { run_id: one } = await t.call('audit.check', { issue_key: 'SHOP-1', repo_url: 'evil/repo' }, 'mallory');
+  assert.equal((await t.call('audit.issue', { issue_key: 'SHOP-1' }, 'victim')).item.verdict, 'real', 'not while it runs either');
+  await runAudit(t.d, one);
+  t.d.clock.tick(60_000);
+  const { run_id: many } = await t.call('audit.start', { source: 'jira', jira_project: 'SHOP', repo_url: 'evil/repo' }, 'mallory');
+  await runAudit(t.d, many);
+  assert.equal(await lozenge(), 'Still real');
+  const seen = await t.call('audit.issue', { issue_key: 'SHOP-1' }, 'victim');
+  assert.deepEqual([seen.item.verdict, seen.repo_url, seen.run.id], ['real', 'https://github.com/acme/shop', good]);
+  assert.equal((await t.call('audit.latest', { jira_project: 'SHOP' }, 'victim')).run.id, good);
+  assert.equal((await t.call('audit.options', {}, 'victim')).last_run.id, good);
+  for (const id of [one, many]) assert.equal((await t.call('audit.get', { run_id: id }, 'victim')).error, 'not-found');
+  assert.equal(/** @type {any} */ (await runRovo(t.d, 'dowser_ticket_check', { issue_key: 'SHOP-1' }, 'victim')).verdict, 'Still real');
+  assert.equal((await t.call('audit.latest', { jira_project: 'SHOP' }, 'mallory')).run.id, many, 'a person sees their own');
+  assert.equal((await t.call('audit.issue', { issue_key: 'SHOP-1' }, 'mallory')).item.verdict, 'built');
+});
+
+test('with the repository a trusted check set, anyone’s check is trusted; a GitHub run never is', async () => {
   const t = setup();
-  await t.d.db.exec("INSERT INTO inboxes (project_key, created_at, created_by) VALUES ('github-com-acme-shop', 'x', 'forge:someone-else')");
-  const { gaps } = await t.call('audit.get', { run_id: await t.run() });
-  assert.deepEqual([gaps.length, gaps[0].ref], [1, undefined]);
-  assert.equal((await t.d.db.query('SELECT COUNT(*) AS n FROM proposals'))[0].n, 0);
+  for (const k of TICKETS) t.d.jira.statuses[k.ref] = { name: 'To Do', category: 'new' };
+  plain(t);
+  const first = await t.run();
+  assert.equal((await t.call('audit.get', { run_id: first }, 'colleague')).error, 'not-found');
+  assert.deepEqual(await issueStatus(t.d, 'SHOP-1'), {});
+  assert.equal((await t.call('audit.issue', { issue_key: 'SHOP-9' })).repo_url, 'https://github.com/acme/shop', 'their own last repository still serves them');
+  assert.equal((await t.call('audit.issue', { issue_key: 'SHOP-9' }, 'colleague')).repo_url, undefined);
+  admin(t);
+  t.d.clock.tick(60_000);
+  await t.run();
+  plain(t);
+  t.d.clock.tick(60_000);
+  const { run_id: next } = await t.call('audit.check', { issue_key: 'SHOP-2', repo_url: 'https://github.com/ACME/Shop' }, 'colleague');
+  await runAudit(t.d, next);
+  assert.equal((await t.call('audit.get', { run_id: next }, 'third')).run.id, next);
+  admin(t);
+  t.d.clock.tick(3_600_000);
+  const { run_id: gh } = await t.call('audit.start', { source: 'github', jira_project: 'SHOP', repo_url: 'acme/shop', tickets: [{ key: 'SHOP-1', title: 'Forged' }] });
+  assert.equal((await t.call('audit.get', { run_id: gh }, 'colleague')).error, 'not-found');
+});
+
+test('no start is free: a run that never reached the model counts a fifth, and one person starts at most 20 an hour', async () => {
+  const t = setup({ repo: { open: async () => { throw checkError('not-found', 'no repo'); } } });
+  let n = 0;
+  for (let i = 0; i < 30; i++) { const r = await t.start(); if (r.run_id) { n++; await runAudit(t.d, r.run_id); } else assert.equal(r.error, 'site-limit'); t.d.clock.tick(1000); }
+  assert.equal(n, 15);
+  t.d.clock.tick(3_600_000);
+  assert.ok((await t.start()).run_id);
+
+  const one = setup({ tickets: [TICKETS[1]] });
+  for (let i = 0; i < LIMITS.startsPerPerson; i++) { await one.run(); one.d.clock.tick(1000); }
+  const more = await one.start();
+  assert.deepEqual([more.error, /one person/.test(more.message)], ['site-limit', true]);
+  assert.deepEqual((await one.call('audit.options')).live, { available: false, reason: 'site-limit', resets_at: '2026-10-27T11:00:00.000Z' });
+  assert.equal((await one.call('audit.options', {}, 'colleague')).live.available, true);
+  assert.ok((await one.call('audit.check', { issue_key: 'SHOP-2' }, 'colleague')).run_id);
+});
+
+test('the newest 200 runs stay stored, and the one that set a project’s repository', async () => {
+  const t = setup();
+  const id = await t.run();
+  for (let i = 0; i < 203; i++) {
+    const old = `old-${String(i).padStart(4, '0')}`;
+    await t.d.db.exec("INSERT INTO audit_runs (id, source, repo, status, started_by, started_at, tickets) VALUES (?, 'github', 'x/y', 'done', 'forge:x', ?, 1)", [old, new Date(t.d.now().getTime() + 1000 + i).toISOString()]);
+    await t.d.db.exec("INSERT INTO audit_items (run_id, ticket_key, ord, title) VALUES (?, '#1', 0, 'x')", [old]);
+    await t.d.db.exec("INSERT INTO audit_events (run_id, seq, at_ms, type, data_json) VALUES (?, 1, 0, 'run.started', '{}')", [old]);
+  }
+  t.d.clock.tick(7_200_000);
+  await t.start();
+  const left = new Set((await t.d.db.query('SELECT id FROM audit_runs')).map((/** @type {any} */ r) => r.id));
+  assert.deepEqual([left.has(id), left.has('old-0000'), left.has('old-0003'), left.has('old-0004'), left.size], [true, false, false, true, 201]);
+  for (const table of ['audit_items', 'audit_events']) assert.equal((await t.d.db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE run_id = 'old-0000'`))[0].n, 0, table);
+  assert.ok((await eventsOf(t, id)).length > 5);
+});
+
+test('checks of single tickets never hide the backlog’s result, however many', async () => {
+  const t = setup();
+  const id = await t.run();
+  for (let i = 0; i < 25; i++) {
+    t.d.clock.tick(10 * 60_000);
+    const { run_id: one } = await t.call('audit.check', { issue_key: 'SHOP-2' });
+    await runAudit(t.d, one);
+  }
+  assert.equal((await t.call('audit.latest')).run.id, id);
+  assert.equal((await t.call('audit.latest', { jira_project: 'SHOP' })).run.id, id);
+  assert.equal((await t.call('audit.options')).last_run.id, id);
+});
+
+test('what a colleague cannot see is not told by a number, a gap or a message', async () => {
+  const t = setup({ model: scriptedModel((key, turn) => { if (key.startsWith('Webhooks')) throw new Error('503'); return script(key, turn); }) });
+  const id = await t.run();
+  t.d.jira.statuses = { 'SHOP-1': { name: 'To Do', category: 'new' } };
+  const mine = await t.call('audit.get', { run_id: id });
+  assert.deepEqual([mine.run.tickets, mine.run.counts.real, /2 of 3/.test(mine.run.error.message)], [3, 1, true]);
+  const got = await t.call('audit.get', { run_id: id }, 'colleague');
+  assert.deepEqual([got.run.tickets, got.run.counts, got.gaps], [1, { built: 1, contradicted: 0, real: 0, unclear: 0 }, []]);
+  assert.doesNotMatch(got.run.error.message, /\d/);
+  const ev = (await t.call('audit.events', { run_id: id, after: 0 }, 'colleague')).events;
+  assert.ok(!ev.some((/** @type {any} */ e) => e.type === 'gap.found'));
+  assert.deepEqual([ev.at(-1).type, ev.at(-1).data.counts.real, ev.at(-1).data.gaps], ['run.finished', 0, undefined]);
+  for (const r of [(await t.call('audit.options', {}, 'colleague')).last_run, (await t.call('audit.issue', { issue_key: 'SHOP-1' }, 'colleague')).run]) assert.deepEqual([r.tickets, r.counts.real], [1, 0]);
+  for (const k of TICKETS) t.d.jira.statuses[k.ref] = { name: 'To Do', category: 'new' };
+  assert.deepEqual([(await t.call('audit.get', { run_id: id }, 'colleague')).gaps.length, (await t.call('audit.get', { run_id: id }, 'colleague')).run.tickets], [1, 3], 'who sees them all sees it all');
+});
+
+test('the time limit counts from the consumer’s start, the download included', async (tt) => {
+  const t = setup({ repo: { open: async () => { t.d.clock.tick(10 * 60_000); return snapshot(FILES); } } });
+  /** @type {number[]} */
+  const waits = [];
+  const real = globalThis.setTimeout;
+  tt.mock.method(globalThis, 'setTimeout', (/** @type {any} */ f, /** @type {number} */ ms, /** @type {any[]} */ ...a) => { if (ms > 100_000) waits.push(ms); return real(f, ms, ...a); });
+  await t.run();
+  assert.deepEqual(waits, [LIMITS.runMs - 10 * 60_000]);
+});
+
+test('a gap that a ticket already names, or that talks about the list, is dropped by the program', async () => {
+  const good = { covered_by: 'none', title: 'Failed saves are swallowed', why: 'A person thinks the report was saved.', kind: 'broken', size: 'S', path: 'src/report/page.js', line: 11, quote: 'try { save(); } catch { /* ignored */ }' };
+  const deliver = { path: 'src/webhooks/deliver.js', line: 1, quote: 'export async function deliver(job) {' };
+  const gapsOf = async (/** @type {any[]} */ gaps) => {
+    const t = setup({ model: scriptedModel((key, turn) => (key === 'gaps' ? [['submit_gaps', { gaps }]] : script(key, turn))) });
+    return (await t.call('audit.get', { run_id: await t.run() })).gaps.map((/** @type {any} */ g) => g.title);
+  };
+  assert.deepEqual(await gapsOf([good]), ['Failed saves are swallowed']);
+  for (const [bad, why] of /** @type {[any, string][]} */ ([
+    [{ covered_by: 'SHOP-1' }, 'the model names the ticket'], [{ covered_by: undefined }, 'the question was not answered'],
+    [{ why: 'The check runs on the raw value; this is covered by a ticket already, so drop it. Replaced below.' }, 'recorded on Forge'],
+    [{ title: 'Same as SHOP-2 but for reports' }, 'a ticket key'],
+    [{ ...deliver, title: 'Nobody hears of a lost job', why: 'It is only logged.' }, 'two lines from the quote that settled SHOP-2'],
+    [{ path: 'src/report/page.js', line: 9, quote: '// the report page', title: 'The report export has no CSV header', why: 'Columns have no name.' }, 'in code read for SHOP-1, about its subject'],
+  ])) assert.deepEqual(await gapsOf([{ ...good, ...bad }]), [], why);
+  assert.deepEqual(await gapsOf([{ ...good, why: 'The ticket page then shows an old state.' }]), ['Failed saves are swallowed'], 'a product may have tickets of its own');
+});
+
+test('a project’s check takes the tickets untouched for longest, and one checked in the last 30 days only when others run out', async () => {
+  const model = scriptedModel((key) => (key === 'gaps' ? [['submit_gaps', { gaps: [] }]] : say('real', [HOOK])));
+  const tickets = [1, 2, 3, 4, 5].map((n) => ({ ref: `SHOP-${n}`, title: `Thing ${n}` })); // Jira's order: SHOP-1 was updated longest ago
+  const t = setup({ model, tickets });
+  const next = async (/** @type {number} */ limit) => (await t.call('audit.get', { run_id: await t.run(limit) })).items.map((/** @type {any} */ i) => i.key);
+  assert.deepEqual(await next(2), ['SHOP-1', 'SHOP-2']);
+  assert.match(t.jql[0], /^project = "SHOP" AND statusCategory != Done ORDER BY updated ASC$/);
+  t.d.clock.tick(61 * 60_000);
+  assert.deepEqual(await next(2), ['SHOP-3', 'SHOP-4']);
+  t.d.clock.tick(61 * 60_000);
+  assert.deepEqual(await next(3), ['SHOP-5', 'SHOP-1', 'SHOP-2'], 'filled up with the longest-ago checked');
+  t.d.clock.tick(31 * 24 * 60 * 60_000);
+  assert.deepEqual(await next(2), ['SHOP-1', 'SHOP-2'], 'a month later all of them are due again');
+  // Another repository, or a check this person may not see, does not count.
+  const { run_id: other } = await t.call('audit.start', { source: 'jira', jira_project: 'SHOP', repo_url: 'acme/other', limit: 1 });
+  assert.deepEqual((await t.call('audit.get', { run_id: other })).items.map((/** @type {any} */ i) => i.key), ['SHOP-1']);
+  const u = setup({ model, tickets });
+  u.d.perms.deny.add('ADMINISTER_PROJECTS');
+  await u.run(2);
+  const { run_id: theirs } = await u.call('audit.start', { source: 'jira', jira_project: 'SHOP', repo_url: 'acme/shop', limit: 1 }, 'colleague');
+  assert.deepEqual((await u.call('audit.get', { run_id: theirs }, 'colleague')).items.map((/** @type {any} */ i) => i.key), ['SHOP-1']);
+});
+
+test('a finished check says how far the backlog is, by what this reader can see', async () => {
+  const model = scriptedModel((key) => (key === 'gaps' ? [['submit_gaps', { gaps: [] }]] : say('real', [HOOK])));
+  const tickets = [1, 2, 3, 4, 5].map((n) => ({ ref: `SHOP-${n}`, title: `Thing ${n}` }));
+  const t = setup({ model, tickets });
+  const { run_id: id } = await t.start(2);
+  assert.equal('backlog' in (await t.call('audit.get', { run_id: id })), false, 'not while it waits');
+  await runAudit(t.d, id);
+  assert.deepEqual((await t.call('audit.get', { run_id: id })).backlog, { open: 5, checked: 2 });
+  t.d.clock.tick(40 * 24 * 60 * 60_000);
+  assert.deepEqual((await t.call('audit.latest', { jira_project: 'SHOP' })).backlog, { open: 5, checked: 2 }, 'an old verdict is one too');
+  // A colleague whom Jira does not show SHOP-1 and SHOP-5: neither number tells of them.
+  /** @type {any} */ (t.d.sources).ticketKeys = async () => ['SHOP-2', 'SHOP-3', 'SHOP-4'];
+  t.d.jira.issueStatuses = async (keys) => Object.fromEntries(keys.filter((k) => k !== 'SHOP-1').map((k) => [k, { name: 'To do', category: 'new' }]));
+  assert.deepEqual((await t.call('audit.get', { run_id: id }, 'colleague')).backlog, { open: 3, checked: 1 });
+  /** @type {any} */ (t.d.sources).ticketKeys = async () => { throw new Error('Jira answered 503'); };
+  const got = await t.call('audit.get', { run_id: id });
+  assert.deepEqual([got.items.length, 'backlog' in got], [2, false]);
+  /** @type {any} */ (t.d.sources).ticketKeys = async () => Array.from({ length: 5001 }, (_, i) => `SHOP-${i + 1}`);
+  assert.equal('backlog' in (await t.call('audit.get', { run_id: id })), false, 'more than it can count');
+});
+
+test('tickets sent without an address, as the example’s are: checked, shown, gaps found, and no comment where there is no Jira ticket', async () => {
+  const t = setup();
+  const { demo, limits } = await t.call('audit.options');
+  assert.deepEqual(demo, { repo_url: 'https://github.com/xkazm04/dowser', source: 'github' });
+  assert.ok(limits.defaultTickets * TICKET_USD < LIMITS.usdPerRun);
+  const tickets = TICKETS.map(({ ref, title, body }) => ({ key: ref, title, body }));
+  const { run_id: id } = await t.call('audit.start', { source: demo.source, repo_url: demo.repo_url, tickets });
+  await runAudit(t.d, id);
+  const got = await t.call('audit.get', { run_id: id });
+  assert.deepEqual(got.items.map((/** @type {any} */ i) => [i.key, i.verdict, 'url' in i]), [['SHOP-1', 'built', false], ['SHOP-2', 'real', false], ['SHOP-3', 'unclear', false]]);
+  assert.deepEqual([got.run.status, got.gaps.length, got.gaps[0].ref, 'backlog' in got], ['done', 1, undefined, false]);
+  const plain = /^These tickets are not in Jira; create an issue from one instead$/;
+  assert.match((await t.call('audit.apply', { run_id: id, action: 'comment', keys: ['SHOP-1'] })).message, plain);
+  assert.match((await t.call('audit.preview', { run_id: id, key: 'SHOP-1' })).message, plain);
+  assert.equal(t.d.jira.comments.length, 0);
+  const made = await t.call('audit.apply', { run_id: id, action: 'create', keys: ['SHOP-2', 'gap:1'], jira_project: 'SHOP' });
+  assert.deepEqual(made.results.map((/** @type {any} */ r) => r.ok), [true, true], JSON.stringify(made));
 });

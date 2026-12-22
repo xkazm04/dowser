@@ -359,6 +359,7 @@ test('sources: input checks and the JQL/CQL handed to the port', async () => {
   const calls = [];
   d.sources = {
     tickets: async (q) => { calls.push(q); return [{ ref: 'SUP-1', title: 't', url: 'u', body: 'b', created_at: '2026-10-01T00:00:00.000Z' }]; },
+    ticketKeys: async () => [],
     pages: async (q) => { calls.push(q); return []; },
     goals: async () => { throw new Error('403'); },
   };

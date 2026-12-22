@@ -1,10 +1,12 @@
 // @ts-check
 // What a person does with checked tickets (core/audit/apply.mjs): comment, close, create; once each, whatever is retried.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { adfToText } from '../src/core/adf.mjs';
 import { accessFor } from '../src/core/access.mjs';
 import { runResolver } from '../src/core/app.mjs';
-import { APPLY_MS, CLOSE_BAR_MET, applyRun } from '../src/core/audit/apply.mjs';
+import { APPLY_MS, CLOSE_BAR_MET, FALSE_BUILT, applyRun } from '../src/core/audit/apply.mjs';
 import { ME, makeDeps } from './helpers.mjs';
 
 const QUOTE = { path: 'src/a b.js', line: 7, text: 'export const x = 1;' };
@@ -26,7 +28,7 @@ async function setup(source, gaps = [GAP]) {
   /** @param {string} action @param {string[]} keys @param {object} [more] @returns {Promise<any>} */
   const apply = (action, keys, more = {}) => runResolver(d, 'audit.apply', { run_id: 'check-00000001', action, keys, ...more }, ME, 'inbox');
   /** With closing switched on. @param {string[]} keys */
-  const close = (keys) => applyRun(d, run, { action: 'close', keys }, accessFor(d, ME), { canClose: true });
+  const close = (keys) => applyRun(d, run, { action: 'close', keys }, accessFor(d, ME), () => true, { canClose: true });
   return { d, apply, close, run };
 }
 
@@ -37,7 +39,7 @@ test('a comment carries the proof with a link to the exact line, and twice is on
   assert.equal(again.results[0].ok, true);
   assert.equal(d.jira.comments.length, 2);
   const body = JSON.stringify(d.jira.comments[0].body);
-  assert.match(body, /Already done/);
+  assert.match(body, /Looks already done\. /);
   assert.match(body, new RegExp(`https://github.com/acme/shop/blob/${SHA}/src/a%20b.js#L7`));
   assert.match(body, /export const x = 1;/);
   /** @type {any} */
@@ -68,10 +70,35 @@ test('a refusal frees the ticket, an unknown outcome does not', async () => {
   d.jira.addComment = real;
   assert.equal((await apply('comment', ['SHOP-1'])).results[0].ok, true);
   d.jira.addComment = async (key, body) => { await real(key, body); throw new Error('socket closed'); };
-  assert.equal((await apply('comment', ['SHOP-2'])).results[0].ok, false);
+  assert.match((await apply('comment', ['SHOP-2'])).results[0].message, /may already be in Jira/, 'not "Jira did not do it": nobody knows');
   d.jira.addComment = real;
-  assert.match((await apply('comment', ['SHOP-2'])).results[0].message, /Look in Jira/);
+  assert.match((await apply('comment', ['SHOP-2'])).results[0].message, /earlier attempt did not finish/);
   assert.equal(d.jira.comments.length, 2, 'never a second comment');
+});
+
+test('a 5xx is no refusal: Jira may have posted the comment, so it is never posted again', async () => {
+  const { d, apply } = await setup('jira');
+  const real = d.jira.addComment;
+  for (const [key, status] of /** @type {[string, number][]} */ ([['SHOP-1', 503], ['SHOP-2', 504], ['SHOP-3', 408]])) {
+    d.jira.addComment = async (k, body) => { await real(k, body); throw Object.assign(new Error(`Jira answered ${status}`), { status }); };
+    assert.match((await apply('comment', [key])).results[0].message, /may already be in Jira/);
+    d.jira.addComment = real;
+    assert.equal((await apply('comment', [key])).results[0].ok, false);
+  }
+  assert.equal(d.jira.comments.length, 3);
+});
+
+test('a colleague gets one answer for a hidden ticket and for one that is not there, and no gap', async () => {
+  const { d, apply } = await setup('jira');
+  await d.db.exec('UPDATE audit_runs SET trusted = 1');
+  d.jira.statuses = { 'SHOP-1': { name: 'To Do', category: 'new' } };
+  d.perms.deny.add('ADD_COMMENTS:SHOP-3');
+  const as = (/** @type {string} */ action, /** @type {string[]} */ keys) => /** @type {Promise<any>} */ (runResolver(d, 'audit.apply', { run_id: 'check-00000001', action, keys }, 'colleague', 'inbox'));
+  const { results } = await as('comment', ['SHOP-2', 'SHOP-3', 'SHOP-4', 'SHOP-30', 'SHOP-1']);
+  assert.equal(new Set(results.slice(0, 4).map((/** @type {any} */ r) => r.message)).size, 1);
+  assert.deepEqual(results.map((/** @type {any} */ r) => r.ok), [false, false, false, false, true]);
+  assert.equal((await as('create', ['gap:1'])).results[0].message, results[0].message);
+  assert.equal((await apply('create', ['gap:1'])).results[0].ok, true, 'the starter sees them all');
 });
 
 test('closing is off until the measured bar is met', async () => {
@@ -137,4 +164,26 @@ test('with several Jira projects the call must name one; a gap in the inbox is a
 test('bad calls', async () => {
   const { apply } = await setup('jira');
   for (const [a, k] of /** @type {[string, any][]} */ ([['delete', ['SHOP-1']], ['comment', []], ['comment', 'SHOP-1'], ['comment', [5]], ['comment', Array.from({ length: 26 }, (_, i) => `SHOP-${i}`)]])) assert.equal((await apply(a, k)).error, 'bad-input');
+});
+
+test('the preview is the comment, word for word, and says how often Dowser is wrong', async () => {
+  const { d, apply } = await setup('jira');
+  /** @param {string} key @returns {Promise<any>} */
+  const preview = (key) => runResolver(d, 'audit.preview', { run_id: 'check-00000001', key }, ME, 'inbox');
+  const { text } = await preview('SHOP-1');
+  assert.equal(text, ['Looks already done. It is built.', 'src/a b.js:7', 'export const x = 1;', `Checked by Dowser on 2026-10-27 against acme/shop at ${SHA.slice(0, 7)}. Each quoted line was found in the file.`,
+    'If you agree, close this ticket. If not, leave it open and reply with what is missing. Dowser can be wrong: in our test it called 3 of 42 unfinished tickets done.'].join('\n'));
+  const real = (await preview('SHOP-3')).text;
+  assert.match(real, /^Still real\. /);
+  for (const other of [real, (await preview('SHOP-2')).text]) assert.doesNotMatch(other, /3 of 42|If you agree, close this ticket\./);
+  assert.equal(d.jira.comments.length, 0, 'nothing was posted');
+  await apply('comment', ['SHOP-1', 'SHOP-3']);
+  assert.deepEqual(d.jira.comments.map((c) => adfToText(c.body)), [text, real]);
+  assert.match((await preview('SHOP-4')).message, /no proof/);
+  assert.equal((await preview('SHOP-99')).error, 'not-found');
+  const measured = JSON.parse(readFileSync(new URL('../../tools/audit-eval/held-out.json', import.meta.url), 'utf8')).false_built;
+  assert.deepEqual({ ...FALSE_BUILT }, { k: measured.k, n: measured.n });
+  const again = await setup('jira');
+  assert.equal((await again.close(['SHOP-1'])).results[0].ok, true);
+  assert.match(adfToText(again.d.jira.comments[0].body), /This ticket was closed with this comment/);
 });
