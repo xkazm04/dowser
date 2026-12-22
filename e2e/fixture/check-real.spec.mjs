@@ -10,6 +10,8 @@ const at = (/** @type {string} */ hash) => `${needEnv('E2E_FIXTURE_URL')}#${hash
 const h1 = (/** @type {Page} */ page) => page.getByRole('heading', { level: 1 });
 const json = (/** @type {string} */ path) => JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'));
 const rec = json('forge/static/app/src/replay/recorded-run.json');
+const minutes = (/** @type {number} */ ms) => `${Math.floor(Math.round(ms / 1000) / 60)} min ${Math.round(ms / 1000) % 60} s`;
+const quotes = rec.events.filter((/** @type {any} */ e) => e.type === 'quote.checked' && e.data.held !== false).length;
 
 test('the player cuts waits and nothing else', () => {
   const t = timeline([0, 1000, 4000, 80_000, 80_500].map((at_ms) => ({ at_ms })));
@@ -29,10 +31,10 @@ test('the recording says that waits are skipped, and keeps the true duration', a
   const label = page.getByText(/^Recorded run, 2[12] December 2026\. Waits skipped\.$/);
   await expect(label).toBeVisible();
   await page.getByRole('button', { name: 'Skip to the end' }).click();
-  await expect(h1(page)).toHaveText(/21 tickets\. 7 are already done\./, { timeout: 10_000 });
+  await expect(h1(page)).toHaveText(new RegExp(`${rec.run.tickets} tickets\\. ${rec.run.counts.built} are already done\\.`), { timeout: 10_000 });
   await expect(label).toBeVisible();
-  await expect(page.getByText('Another 14 are still real. A program found all 54 quotes in the files.')).toBeVisible();
-  await expect(page.getByText('The check took 2 min 38 s and cost $0.36.')).toBeVisible();
+  await expect(page.getByText(`Another ${rec.run.counts.real} are still real. A program found all ${quotes} quotes in the files.`)).toBeVisible();
+  await expect(page.getByText(`The check took ${minutes(rec.run.ms)} and cost $${rec.run.usage.cost_usd.toFixed(2)}.`)).toBeVisible();
   await expect(page.getByRole('link', { name: /DWB-/ })).toHaveCount(0);
 });
 
@@ -44,7 +46,7 @@ test('a skipped wait is named with its true length, and the clock of the run cat
   await page.getByRole('button', { name: 'Watch a recorded check' }).click();
   await page.clock.fastForward(t.played(rec.events[i - 1].at_ms) - 300); // a jump: 55 s of drawn frames take too long
   await page.clock.runFor(1000);
-  await expect(page.locator('.dck-line')).toHaveText('Skipping a wait of 1 min 17 s for the model.');
+  await expect(page.locator('.dck-line')).toHaveText(`Skipping a wait of ${minutes(rec.events[i].at_ms - rec.events[i - 1].at_ms)} for the model.`);
   await page.clock.runFor(2000);
   await expect(page.locator('.dck-line')).not.toContainText('Skipping');
   await expect(page.locator('.dck-time')).toHaveText(/^2:3\d$/);
@@ -87,13 +89,12 @@ test('a ticket that is still real can be acted on: one comment, or the whole lis
   await expect(page.locator('#dck-t-DWB-2').getByText('Proof added')).toBeVisible();
 });
 
-test('a gap on a line that a ticket quotes says so, and comes after the others', async ({ page }) => {
+test('a run that found nothing the backlog misses has no section about it', async ({ page }) => {
+  expect(rec.gaps).toEqual([]);
   await page.goto(at('check&run=real'));
-  const cards = page.locator('.dck-gap');
-  await expect(cards).toHaveCount(3);
-  await expect(cards.nth(0)).not.toContainText('quotes this same line');
-  await expect(cards.nth(1)).toContainText('DWB-4 quotes this same line.');
-  await expect(cards.nth(2)).toContainText('DWB-2 quotes this same line.');
+  await expect(h1(page)).toBeVisible();
+  await expect(page.locator('.dck-gap')).toHaveCount(0);
+  await expect(page.getByText('What the backlog may be missing')).toHaveCount(0);
 });
 
 for (const width of [1440, 1024, 720]) {

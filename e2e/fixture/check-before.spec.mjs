@@ -9,6 +9,12 @@ const at = (/** @type {string} */ hash) => `${needEnv('E2E_FIXTURE_URL')}#${hash
 const go = (/** @type {Page} */ page) => page.getByRole('button', { name: 'Check the backlog' });
 const watch = (/** @type {Page} */ page) => page.getByRole('button', { name: 'Watch a recorded check' });
 
+const json = (/** @type {string} */ path) => JSON.parse(readFileSync(new URL(`../../forge/static/app/src/replay/${path}`, import.meta.url), 'utf8'));
+// the fixture answers the example with the recording's verdicts
+const exampleKeys = json('example-backlog.json').tickets.map((/** @type {any} */ t) => t.key);
+const exampleDone = json('recorded-run.json').items.filter((/** @type {any} */ i) => i.verdict === 'built' && exampleKeys.includes(i.key)).length;
+const EXAMPLE_RESULT = new RegExp(`${exampleKeys.length} tickets\\. ${exampleDone} are already done\\.`);
+
 // @covers route:check resolver:audit.options
 test('the page asks one question and offers one check', async ({ page }) => {
   await page.goto(at('check'));
@@ -38,7 +44,7 @@ test('an empty site starts on Dowser\'s own backlog, live, and promises nothing 
   await expect(page.getByLabel('Public repository')).not.toBeEditable();
   await expect(page.getByText("Try it on Dowser's own backlog: 12 real tickets, some already finished, against its code of 21 December 2026.")).toBeVisible();
   await go(page).click();
-  await expect(page.getByRole('heading', { level: 1, name: /12 tickets\. 5 are already done\./ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { level: 1, name: EXAMPLE_RESULT })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("These are Dowser's own tickets, so there is nothing to change in your Jira.")).toBeVisible();
   await expect(page.getByRole('button', { name: /Comment|Close \d|Create the issue|Copy the proof/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /DWB-/ })).toHaveCount(0);

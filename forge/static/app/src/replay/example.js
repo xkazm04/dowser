@@ -5,7 +5,7 @@
 // differ from the recording's.
 //
 // We picked the 12, for short titles that make sense without knowing Dowser, and so that both finished and unfinished work
-// is among them: the recorded run called 5 of these 12 already done. It is an example, not a measurement (that one is
+// is among them: the recorded run called 6 of these 12 already done. It is an example, not a measurement (that one is
 // tools/audit-eval/README.md). The file does not say which 5, so nothing on the page can give it away.
 import example from './example-backlog.json';
 
