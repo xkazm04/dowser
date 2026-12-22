@@ -5,18 +5,22 @@ import { Button } from '../../components/ui.jsx';
 import FieldMap, { VerdictMark } from '../../field/FieldMap.jsx';
 import { ORDER, WORD, doing, liveLine, span, ticks } from './model.js';
 
-/** Silence that needs a word: the server gives a run up after two minutes without a sign of life. */
-const QUIET = 40_000;
+/** Silence that needs a word. The server ends a run that shows no sign of life, so one it calls running is only waiting. */
+const QUIET = 15_000;
+const WAITING = "Waiting for the model. A pause like this is usually Atlassian's per-minute limit, and the check goes on by itself.";
+/** A skipped wait of the recording that is long enough to name. */
+const NAMED = 10_000;
 
 /**
  * @param {{field: import('../../field/state.js').FieldState, repo: string, of: string, height: number, headRef: React.RefObject<HTMLHeadingElement | null>,
- *   elapsed?: number, quiet?: number, trouble?: {message: string, next: number}, onRetry?: () => void, opening?: boolean, queued?: boolean, now: number, live: boolean}} props
+ *   elapsed?: number, quiet?: number, skipping?: number, trouble?: {message: string, next: number}, onRetry?: () => void, opening?: boolean, queued?: boolean, now: number, live: boolean}} props
  */
-export function During({ field, repo, of, height, headRef, elapsed, quiet = 0, trouble, onRetry, opening, queued, now, live }) {
+export function During({ field, repo, of, height, headRef, elapsed, quiet = 0, skipping = 0, trouble, onRetry, opening, queued, now, live }) {
   const total = field.tickets.length;
   const checked = field.tickets.filter((t) => t.verdict).length;
-  const struck = field.last?.type === 'quote.checked' && !field.last.data.held;
-  const line = opening && !field.last ? `Opening the check of ${repo || 'the repository'}.` : queued && !field.last ? 'In line. The check starts in a few seconds.' : liveLine(field, repo);
+  const struck = quiet <= QUIET && skipping <= NAMED && field.last?.type === 'quote.checked' && !field.last.data.held;
+  const waiting = live && !trouble && !opening && !queued && quiet > QUIET;
+  const line = waiting ? WAITING : skipping > NAMED ? `Skipping a wait of ${span(skipping)} for the model.` : opening && !field.last ? `Opening the check of ${repo || 'the repository'}.` : queued && !field.last ? 'In line. The check starts in a few seconds.' : liveLine(field, repo);
   return (
     <>
       <section className="dck-stage" aria-labelledby="dck-now">
@@ -50,11 +54,7 @@ export function During({ field, repo, of, height, headRef, elapsed, quiet = 0, t
           <Button onClick={onRetry}>Try now</Button>
         </div>
       )}
-      {!trouble && live && quiet > QUIET && (
-        <div className="dck-note" role="status">
-          <p>Nothing new for {span(Math.floor(quiet / 10_000) * 10_000)}. The model may be slow to answer. After two silent minutes the check stops, and what it found so far stays.</p>
-        </div>
-      )}
+      <p className="dw-visually-hidden" role="status">{waiting ? WAITING : ''}</p>
       <Rail field={field} />
       {live && !trouble && <p className="dck-leave">You can leave this page. The check goes on, and it is here when you come back.</p>}
     </>
@@ -74,7 +74,7 @@ function Rail({ field }) {
           <li key={t.key} className={`dck-tile${t.verdict ? ` dck-tile--done dck-v--${t.verdict}` : at ? ' dck-tile--on' : ''}`}>
             <span className="dck-tile__top"><span className="dck-key">{t.key}</span>
               {t.verdict && <span className="dck-tile__word">{WORD[t.verdict]}<VerdictMark verdict={t.verdict} /></span>}
-              {at && <span className="dck-agent"><i aria-hidden="true">{at.agent}</i>{at.text}</span>}
+              {at && <span className="dck-agent"><i aria-hidden="true">{at.agent}</i><span>{at.text}</span></span>}
               {!t.verdict && !at && <span className="dck-tile__wait">Waiting</span>}
             </span>
             <span className="dck-tile__title" title={t.title}>{t.title}</span>

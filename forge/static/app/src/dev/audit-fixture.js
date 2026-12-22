@@ -8,15 +8,18 @@
 //   &run=done         the finished check                      &run=allreal   finished, every ticket still real
 //   &run=partial      finished on its budget, 15 of 23 checked &run=zero     finished, the project had no open ticket
 //   &run=quiet        running, but nothing new for 50 s        &run=stalled  stopped after 12 of 23 (code `stalled`)
+//   &run=real         the real recording's data as this site's own finished check
 //   &run=failed | missing | toolarge   failed before the first verdict
 //   &live=quota | busy | site-limit | unavailable   the live check is not offered, and why (busy: a run to watch)
 //   &noprojects       no Jira project to pick                  &canclose     closing is offered (else comment only)
 //   &next=<mode>      a run started with the button takes this course (any &run value); the Operations project has no
 //                     open ticket, so its check does not start
 //   &speed=<n>        a started run plays n times faster       &norecording  the recorded run is absent
+//   &recording=real   the player plays the real recording instead of the scripted one
 //   &github=ok | empty | missing | limit | offline   what api.github.com answers (stubbed here, never called)
 // A run started with the button survives a reload of the tab (sessionStorage), as the stored run does on the server.
 
+import real from '../replay/recorded-run.json';
 import { presenceFixture } from './presence-fixture.js';
 
 /**
@@ -236,6 +239,7 @@ const OTHER = { id: 'run-other', mode: 'running', source: 'jira', jira_project: 
 const played = new Map();
 /** @param {Stored} s */
 function eventsOf(s) {
+  if (s.mode === 'real') return /** @type {any} */ (real.events);
   const all = played.get(s.id) ?? play(scripted(s.sent, s.mode), s.mode, s.repo);
   played.set(s.id, all);
   const now = (Date.now() - s.started) * s.speed;
@@ -243,6 +247,9 @@ function eventsOf(s) {
 }
 /** @param {Stored} s @returns {{run: Run, items: any[], gaps: any[]}} */
 function snapshot(s) {
+  if (s.mode === 'real') {
+    return { run: /** @type {any} */ ({ ...real.run, id: s.id }), items: real.items.map((i) => ({ ...i, ...(applied[i.key] ? { applied: applied[i.key] } : {}) })), gaps: real.gaps };
+  }
   const seen = eventsOf(s);
   const last = seen[seen.length - 1];
   const list = scripted(s.sent, s.mode);
@@ -265,6 +272,7 @@ function snapshot(s) {
 
 /** A recording for the fixture build only (src/replay/index.js): the same script, never shipped. @returns {any} */
 export function fixtureRecording() {
+  if (new URLSearchParams(location.hash.slice(1)).get('recording') === 'real') return real;
   const s = { id: 'run-recorded', mode: 'done', source: /** @type {'jira'} */ ('jira'), jira_project: 'SHOP', repo: REPO, started: Date.parse('2026-12-21T16:20:00Z'), speed: 1 };
   const events = eventsOf(s);
   return { recorded_at: '2026-12-21T16:21:00Z', repo: REPO, ...snapshot(s), events };
@@ -295,7 +303,7 @@ export function auditFixture(key, p, params) {
       const last = mine && snapshot(mine).run;
       if (last?.status === 'failed') delete last.counts; // as the server: a run that was given up stores no counts
       return { projects: params.has('noprojects') ? [] : [{ key: 'SHOP', name: 'Shop' }, { key: 'BILL', name: 'Billing' }, { key: 'OPS', name: 'Operations' }], live,
-        demo: { repo_url: `https://github.com/${REPO}`, source: params.has('noprojects') ? 'github' : 'jira' }, ...(last ? { last_run: last } : {}), can_close: params.has('canclose') };
+        demo: { repo_url: `https://github.com/${REPO}`, source: params.has('noprojects') ? 'github' : 'jira' }, ...(last ? { last_run: last } : {}), can_close: params.has('canclose'), limits: { defaultTickets: 12, maxTickets: 25 } };
     }
     case 'audit.start': {
       const repo = String(p.repo_url ?? '').replace(/^https:\/\/github\.com\//, '').split('/').slice(0, 2).join('/');

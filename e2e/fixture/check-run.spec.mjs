@@ -28,7 +28,7 @@ test('a running check is picked up when the page opens', async ({ page }) => {
 
 test('silence is said, with what happens next', async ({ page }) => {
   await page.goto(at('check&run=quiet'));
-  await expect(page.getByText(/Nothing new for (50 s|1 min)/)).toBeVisible();
+  await expect(page.locator('.dck-line')).toHaveText("Waiting for the model. A pause like this is usually Atlassian's per-minute limit, and the check goes on by itself.");
 });
 
 // @covers fail:audit.events

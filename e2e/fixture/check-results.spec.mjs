@@ -44,7 +44,7 @@ test('close with proof: preselected, confirmed, and reported per ticket', async 
 
 test('closing off: nothing is preselected, one line says why, and the proof can be commented', async ({ page }) => {
   await page.goto(at('check&run=done'));
-  await expect(page.getByText('Closing is off until')).toBeVisible();
+  await expect(page.getByText('Dowser comments, you close.')).toBeVisible();
   await expect(page.getByRole('checkbox', { name: /^Select SHOP-12/ })).not.toBeChecked();
   await expect(page.getByRole('button', { name: 'Comment the proof on all 9' })).toBeVisible();
   await page.getByRole('checkbox', { name: /^Select SHOP-12/ }).check();
@@ -95,7 +95,7 @@ test('all real is good news; no ticket is a plain answer', async ({ page }) => {
 
 test('what the backlog was missing: an inbox link, or an issue made here', async ({ page }) => {
   await page.goto(at('check&run=done'));
-  const gaps = page.getByRole('region', { name: 'What the backlog was missing' });
+  const gaps = page.getByRole('region', { name: 'What the backlog may be missing' });
   await expect(gaps.getByRole('link', { name: 'Open DW-14 in the inbox' })).toBeVisible();
   await gaps.getByRole('button', { name: 'Create the issue in SHOP' }).click();
   await expect(gaps.getByRole('link', { name: /^SHOP-\d+$/ })).toBeVisible();

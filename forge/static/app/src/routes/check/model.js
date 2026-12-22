@@ -55,13 +55,25 @@ export const fileName = (path) => path.split('/').pop() ?? path;
 export function headline(total, checked, counts) {
   const lead = checked < total ? `${checked} of ${count(total, 'ticket')} checked.` : `${count(total, 'ticket')}.`;
   const { built, contradicted, real } = counts;
-  if (built) return { lead, number: String(built), rest: built === 1 ? 'is already done.' : 'are already done.', tone: 'built' };
+  if (built) return { lead, number: String(built), rest: built === 1 ? 'is already done.' : 'are already done.', tone: 'built', ...(real ? { note: `Another ${real} ${real === 1 ? 'is' : 'are'} still real.` } : {}) };
   if (contradicted) return { lead, number: String(contradicted), rest: contradicted === 1 ? "doesn't match the code." : "don't match the code.", tone: 'contradicted', note: 'Nothing in it is already done.' };
   if (real === checked && checked > 0) {
     return { lead, rest: checked === 1 ? 'It is still real.' : 'All still real.', tone: 'real', note: 'Good news: this backlog is honest. Nothing here is already done, and nothing disagrees with the code.' };
   }
   if (real) return { lead, number: String(real), rest: real === 1 ? 'is still real.' : 'are still real.', tone: 'real', note: 'Nothing here is already done.' };
   return { lead, rest: "The code can't settle them.", tone: 'unclear', note: 'These tickets do not say enough to compare them with the code.' };
+}
+
+/**
+ * What our own test says about this check, and where it is written up (tools/audit-eval/held-out.json holds the numbers,
+ * and e2e/fixture/check-results.spec.mjs compares them). It is why Dowser comments and a person closes.
+ */
+export const TEST = Object.freeze({ wrong: 3, of: 42, url: 'https://github.com/xkazm04/dowser/blob/master/tools/audit-eval/README.md' });
+
+/** What the program did with the quotes. @param {number} held @param {number} struck @returns {[string, number, string]} the words before, the struck, the words after */
+export function quotesSaid(held, struck) {
+  if (!struck) return [held === 1 ? 'A program found the one quote in its file.' : `A program found all ${held} quotes in the files.`, 0, ''];
+  return [`A program found ${count(held, 'quote')} in the files and struck `, struck, ` that ${struck === 1 ? 'was' : 'were'} not there.`];
 }
 
 /** The one live line: what the newest event means. @param {FieldState} f @param {string} repo */
@@ -76,7 +88,7 @@ export function liveLine(f, repo) {
     case 'code.read': return `Agent ${e.data.agent} is reading ${e.data.path} for ${e.data.key}.`;
     case 'quote.checked': return e.data.held ? `The quote for ${e.data.key} is in ${e.data.path}, line ${e.data.line}.` : `Struck: the quote for ${e.data.key} is not in ${e.data.path}.`;
     case 'ticket.verdict': return `${e.data.key}: ${WORD[e.data.verdict].toLowerCase()}. ${e.data.headline}`;
-    case 'gap.found': return `No ticket covers this: ${e.data.title}.`;
+    case 'gap.found': return `Also seen in the code: ${e.data.title}.`;
     case 'run.finished': return 'Every ticket is checked.';
     case 'run.failed': return 'The check stopped.';
     default: return '';
@@ -137,6 +149,17 @@ export function proofText(t, run) {
   const quotes = t.quotes.map((q) => `[${q.path}:${q.line}](${codeUrl(run, q.path, q.line)})\n\n\`\`\`\n${q.text}\n\`\`\``);
   return [`**${t.verdict ? WORD[t.verdict] : 'Not checked'}.** ${t.headline ?? ''}`.trim(), ...quotes, 'Checked by Dowser. Each quote was found in the file by a program.'].join('\n\n');
 }
+
+/** Tickets as a Markdown list to plan from: what each asks, what the code says, and where. @param {Ticket[]} tickets @param {Run | undefined} run */
+export function listText(tickets, run) {
+  return tickets.map((t) => {
+    const q = t.quotes[0];
+    return `- ${t.url ? `[${t.key}](${t.url})` : t.key} ${t.title}\n  ${[t.headline, q && `[${q.path}:${q.line}](${codeUrl(run, q.path, q.line)})`].filter(Boolean).join(' ')}`;
+  }).join('\n');
+}
+
+/** The ticket that quotes the very line a gap is about, so nobody files it twice. @param {{path: string, line: number}} gap @param {Ticket[]} tickets */
+export const sameLine = (gap, tickets) => tickets.find((t) => t.quotes.some((q) => q.path === gap.path && gap.line >= q.line && gap.line < q.line + q.text.split('\n').length));
 
 /** owner/name of a public GitHub repository, from a URL or the short form. @param {string} input @returns {string | undefined} */
 export function repoName(input) {

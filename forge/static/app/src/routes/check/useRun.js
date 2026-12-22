@@ -1,10 +1,11 @@
 // @ts-check
 // One check on screen: a stored run polled every second, or a recorded one played by the clock. Both reduce the same
 // events with field/state.js, so the page below does not know which one it shows.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../../api.js';
 import { sentence } from './model.js';
 import { applyEvent, emptyField, fieldState } from '../../field/state.js';
+import { timeline } from '../../replay/timeline.js';
 
 /**
  * @typedef {import('../../field/state.js').FieldState} FieldState
@@ -83,7 +84,8 @@ export function useLiveRun(runId) {
 }
 
 /**
- * Plays a recording by the clock.
+ * Plays a recording by the clock, its waits cut short (replay/timeline.js). `at` and `length` are the player's time,
+ * `ranFor` is the run's own, and `waiting` the true length of the wait being skipped now.
  * @param {import('../../replay/index.js').Recording | undefined} rec
  */
 export function useReplay(rec) {
@@ -93,7 +95,8 @@ export function useReplay(rec) {
   const [paused, setPaused] = useState(false);
   const pos = useRef({ at: 0, next: 0, field: emptyField() });
   const events = rec?.events;
-  const length = events?.length ? events[events.length - 1].at_ms : 0;
+  const line = useMemo(() => timeline(events ?? []), [events]);
+  const { length } = line;
   const restart = useCallback(() => { pos.current = { at: 0, next: 0, field: emptyField() }; setField(pos.current.field); setAt(0); setPaused(false); }, []);
   useEffect(() => { restart(); setSpeed(1); }, [rec, restart]);
   const ended = Boolean(events) && at >= length;
@@ -106,18 +109,19 @@ export function useReplay(rec) {
       p.at = Math.min(length, p.at + (now - before) * speed);
       before = now;
       let changed = false;
-      while (p.next < events.length && events[p.next].at_ms <= p.at) { p.field = applyEvent(p.field, events[p.next]); p.next += 1; changed = true; }
+      const ran = p.at >= length ? Infinity : line.run(p.at);
+      while (p.next < events.length && events[p.next].at_ms <= ran) { p.field = applyEvent(p.field, events[p.next]); p.next += 1; changed = true; }
       if (changed) setField(p.field);
       setAt(p.at);
     }, 100);
     return () => window.clearInterval(t);
-  }, [events, paused, ended, speed, length]);
+  }, [events, paused, ended, speed, length, line]);
   const skip = useCallback(() => {
     if (!events) return;
     pos.current = { at: length, next: events.length, field: fieldState(events) };
     setField(pos.current.field); setAt(length); setPaused(false);
   }, [events, length]);
-  return { field, at, length, ended, speed, setSpeed, paused, setPaused, skip, restart };
+  return { field, at, length, ranFor: line.run(at), waiting: ended ? 0 : line.wait(at), waits: line.waits, ended, speed, setSpeed, paused, setPaused, skip, restart };
 }
 
 /** The time now, renewed every `ms` while `on`. @param {boolean} on @param {number} [ms] */

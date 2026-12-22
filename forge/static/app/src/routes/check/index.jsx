@@ -145,7 +145,7 @@ function Replay({ recording, context, headRef, focusHead, onAgain }) {
   return (
     <>
       <div className="dck-tape" role="group" aria-label="Recorded run">
-        <span className="dck-tape__label"><span className="dck-tape__dot" aria-hidden="true" />Recorded run, {day(recording.recorded_at)}</span>
+        <span className="dck-tape__label"><span className="dck-tape__dot" aria-hidden="true" />Recorded run, {day(recording.recorded_at)}{p.waits > 0 && '. Waits skipped.'}</span>
         <span className="dck-tape__track" aria-hidden="true"><span style={{ transform: `scaleX(${p.length ? p.at / p.length : 0})` }} /></span>
         {p.ended ? <Button compact onClick={p.restart}>Play again</Button> : (
           <>
@@ -158,7 +158,7 @@ function Replay({ recording, context, headRef, focusHead, onAgain }) {
       <Announcer field={p.field} on={!after} done={after} />
       {after
         ? <Results context={context} field={p.field} run={run} items={recording.items} gaps={recording.gaps} canClose={false} projects={[]} recorded headRef={headRef} onAgain={onAgain} mapHeight={300} />
-        : <During live={false} field={p.field} repo={recording.repo} of={run.jira_project ? `against ${run.jira_project}` : 'against its GitHub issues'} height={height} headRef={headRef} now={0} elapsed={p.at} />}
+        : <During live={false} field={p.field} repo={recording.repo} of={run.jira_project ? `against ${run.jira_project}` : 'against its GitHub issues'} height={height} headRef={headRef} now={0} elapsed={p.ranFor} skipping={p.waiting} />}
     </>
   );
 }

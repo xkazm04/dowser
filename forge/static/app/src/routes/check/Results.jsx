@@ -8,8 +8,9 @@ import { Button } from '../../components/ui.jsx';
 import { inboxUrl } from '../../components/deeplink.js';
 import { safeHref } from '../../safeHref.js';
 import FieldMap, { VerdictMark } from '../../field/FieldMap.jsx';
+import { Prose } from './Prose.jsx';
 import { ApplyDialog } from './ApplyDialog.jsx';
-import { MEANS, ORDER, WORD, codeUrl, count, countOf, headline, linesOf, proofText, sentence, span, ticketsOf, when } from './model.js';
+import { MEANS, ORDER, WORD, codeUrl, count, countOf, headline, linesOf, listText, proofText, quotesSaid, sameLine, TEST, sentence, span, ticketsOf, when } from './model.js';
 
 /** The Jira site's address, for links to issues made here. */
 const Site = createContext('');
@@ -59,6 +60,7 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
   };
   const held = tickets.reduce((n, t) => n + t.quotes.length, 0);
   const struck = tickets.reduce((n, t) => n + t.struckCount, 0);
+  const said = quotesSaid(held, struck);
   const usage = run?.usage ?? field.usage;
   const ms = run?.ms ?? field.ms;
   const found = gaps ?? field.gaps;
@@ -75,7 +77,7 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
             </h1>
             <p className="dck-after__rest">
               {h.note && <>{h.note} </>}
-              {held > 0 && <>A program found {count(held, 'quote')} in the files{struck > 0 ? <> and struck <em>{struck}</em> that {struck === 1 ? 'was' : 'were'} not there</> : ''}.</>}
+              {held > 0 && <>{said[0]}{said[1] > 0 && <em>{said[1]}</em>}{said[2]}</>}
             </p>
             <p className="dck-after__proof">
               {typeof ms === 'number' && <>The check took {span(ms)}{typeof usage?.cost_usd === 'number' ? ` and cost $${usage.cost_usd.toFixed(2)}` : ''}.</>}
@@ -103,13 +105,13 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
           </label>
           <span className="dck-act__n" aria-live="polite">{chosen.length > 0 && `${chosen.length} selected`}</span>
           <span className="dck-spacer" />
-          {!canClose && <span className="dck-act__why" id="dck-why">Closing is off until the measured accuracy of these answers meets its bar.</span>}
+          {!canClose && <span className="dck-act__why" id="dck-why"><Why /></span>}
           <Button appearance="primary" className="dck-act__go" disabled={canClose && !chosen.length} aria-describedby={canClose ? undefined : 'dck-why'} onClick={() => setAsking({ action, tickets: chosen.length ? chosen : pickable })}>
             {canClose ? (chosen.length ? `Close ${chosen.length} with proof` : 'Close with proof') : `Comment the proof on ${chosen.length || (pickable.length > 1 ? `all ${pickable.length}` : pickable.length)}`}
           </Button>
         </div>
       )}
-      {recorded && built.length > 0 && <div className="dck-act dck-act--off"><p>This is a recording, so nothing here changes Jira. In a live check, this is where you act on the {built.length} already done.</p></div>}
+      {recorded && built.length > 0 && <div className="dck-act dck-act--off"><p>This is a recording, so nothing here changes Jira. <Why /></p></div>}
       {run?.source === 'github' && !recorded && (
         <div className="dck-act dck-act--off">
           <p>These are GitHub issues, and Dowser does not write to GitHub.{built.length > 0 && ' Open one to copy its proof, and paste it there.'}</p>
@@ -128,12 +130,13 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
             <header className="dck-group__head">
               <h2 id={`dck-g-${v}`} tabIndex={-1}><VerdictMark verdict={v} />{WORD[v]} <span className="dck-group__n">{counts[v]}</span></h2>
               <p>{MEANS[v]}</p>
+              {v === 'real' && counts.real > 1 && <span className="dck-group__do"><Copy label="Copy as a list" text={listText(tickets.filter((t) => t.verdict === v), run)} /></span>}
             </header>
             <ul className="dck-list">
               {tickets.filter((t) => t.verdict === v).map((t) => (
                 <Row key={t.key} t={t} run={run} open={open.has(t.key)} onToggle={() => setOpen((s) => toggle(s, t.key))}
                   pick={pickable.some((p) => p.key === t.key) ? { on: picked.has(t.key), set: () => setPicked((s) => toggle(s, t.key)) } : undefined}
-                  onComment={jira && !recorded && !unsaved && v === 'contradicted' && !t.applied ? () => setAsking({ action: 'comment', tickets: [t] }) : undefined}
+                  onComment={jira && !recorded && !unsaved && (v === 'contradicted' || v === 'real') && t.quotes.length > 0 && !t.applied ? () => setAsking({ action: 'comment', tickets: [t] }) : undefined}
                   copy={run?.source === 'github'} make={may && run?.source === 'github' && v !== 'built' ? create : undefined} />
               ))}
             </ul>
@@ -147,7 +150,7 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
         )}
       </div>
 
-      {found.length > 0 && <Gaps gaps={found} run={run} recorded={recorded} make={may ? create : undefined} context={context} />}
+      {found.length > 0 && <Gaps gaps={found} tickets={tickets} run={run} recorded={recorded} make={may ? create : undefined} context={context} />}
 
       {asking && run && (
         <ApplyDialog runId={run.id} action={asking.action} tickets={asking.tickets}
@@ -221,11 +224,11 @@ function Row({ t, run, open, onToggle, pick, onComment, copy, make }) {
           <div className="dck-proof__ask">
             <h3>The ticket asks</h3>
             <p className="dck-proof__title">{t.title}</p>
-            {t.body && <p className="dck-proof__body">{t.body}</p>}
+            {t.body && <Prose text={t.body} />}
             <p className="dck-proof__links">
               {t.url && <Out href={t.url}>Open {t.key}</Out>}
-              {copy && t.quotes.length > 0 && <Copy text={proofText(t, run)} />}
-              {onComment && <Button compact onClick={onComment}>Comment the proof</Button>}
+              {copy && t.quotes.length > 0 && <Copy label="Copy the proof" text={proofText(t, run)} />}
+              {onComment && <Button compact onClick={onComment}>{t.verdict === 'real' ? 'Comment what is missing' : 'Comment the proof'}</Button>}
               {make && <Make id={t.key} make={make} done={t.applied?.issue_key} />}
             </p>
           </div>
@@ -252,8 +255,8 @@ function Row({ t, run, open, onToggle, pick, onComment, copy, make }) {
   );
 }
 
-/** Copies text; a frame that forbids the clipboard API still allows a selected field. @param {{text: string}} props */
-function Copy({ text }) {
+/** Copies text; a frame that forbids the clipboard API still allows a selected field. @param {{text: string, label: string}} props */
+function Copy({ text, label }) {
   const [said, setSaid] = useState('');
   useEffect(() => { if (!said) return undefined; const t = setTimeout(() => setSaid(''), 3000); return () => clearTimeout(t); }, [said]);
   async function copy(/** @type {React.MouseEvent<HTMLButtonElement>} */ e) {
@@ -268,7 +271,7 @@ function Copy({ text }) {
     }
     setSaid(ok ? 'Copied' : 'The browser did not allow copying');
   }
-  return <><Button compact onClick={copy}>Copy the proof</Button><span role="status">{said}</span></>;
+  return <><Button compact onClick={copy}>{label}</Button><span role="status">{said}</span></>;
 }
 
 /**
@@ -302,13 +305,21 @@ function Make({ id, make, done }) {
   );
 }
 
-/** What the code needs and no ticket names. */
-function Gaps({ gaps, run, recorded, make, context }) {
+/** Who closes, and why: the measured rate of wrong "Already done" answers, with the measurement one click away. */
+function Why() {
+  return <>Dowser comments, you close. In our test it called {TEST.wrong} of {TEST.of} unfinished tickets done, so the last word is yours. <Out href={TEST.url}>See the test</Out></>;
+}
+
+/** What it saw beside the tickets. The model compares them with the titles only, so a gap on a line a ticket quotes says so and comes last. */
+function Gaps({ gaps, tickets, run, recorded, make, context }) {
+  // `i` stays the place in the stored list: it is the gap's key when an issue is made of it
+  const sorted = gaps.map((/** @type {any} */ g, /** @type {number} */ i) => ({ g, i, near: sameLine(g, tickets) }))
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => Number(Boolean(a.near)) - Number(Boolean(b.near)));
   return (
     <section className="dck-gaps" aria-labelledby="dck-gaps-h">
-      <header className="dck-gaps__head"><h2 id="dck-gaps-h">What the backlog was missing</h2><p>Seen in the code while it read, and no ticket names it.</p></header>
+      <header className="dck-gaps__head"><h2 id="dck-gaps-h">What the backlog may be missing</h2><p>Seen in the code while it read the tickets.</p></header>
       <ul>
-        {gaps.map((/** @type {any} */ g, /** @type {number} */ i) => {
+        {sorted.map(({ g, i, near }) => {
           const to = g.ref ? inboxUrl(context?.extension?.location, g.ref) : undefined;
           return (
             <li key={g.title} className="dck-gap">
@@ -316,6 +327,7 @@ function Gaps({ gaps, run, recorded, make, context }) {
               <p>{g.why}</p>
               <figure className="dck-quote"><figcaption><Out href={codeUrl(run, g.path, g.line)} label={`${g.path}, line ${g.line}, on GitHub`}>{g.path}<b>:{g.line}</b></Out></figcaption>
                 <Lines q={{ path: g.path, line: g.line, text: g.quote }} /></figure>
+              {near && <p className="dck-gap__near"><span className="dck-key">{near.key}</span> quotes this same line. Compare the two first.</p>}
               {!recorded && (to || make) && (
                 <div className="dck-gap__do">
                   {to ? <a href={to} onClick={(e) => { e.preventDefault(); router.navigate(to).catch(() => {}); }}>Open {g.ref} in the inbox</a> : <Make id={`gap:${i + 1}`} make={make} />}
