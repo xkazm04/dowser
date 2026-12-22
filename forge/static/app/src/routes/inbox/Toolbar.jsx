@@ -1,9 +1,9 @@
 // The inbox toolbar: inbox picker, status segments with counts, lens filter, the area filter a map cell set (shown
-// with a way to clear it), the machine pre-triaged filter, the last-push line and the help button. With no inbox at all
-// (`bare`: the first-run state) there is nothing to filter, so only the mark and the help button stay.
+// with a way to clear it), the machine pre-triaged filter, the last-push line and the help button. It is the bar every tab
+// has (PageBar) with the filters in it, or under it where they do not fit. With no inbox at all (`bare`: the first-run
+// state) there is nothing to filter, so only the bar and the help button stay.
 import React from 'react';
-import { Spark } from './parts.jsx';
-import { Mark } from '../../components/Brand.jsx';
+import { PageBar } from '../../components/PageBar.jsx';
 import { inboxOption } from '../../components/SampleStrip.jsx';
 import { LENSES, LENS_LABELS, STATUSES, STATUS_LABELS, formatDate } from '../../components/labels.js';
 
@@ -45,11 +45,11 @@ export function Toolbar({ inboxes, decided, projectKey, onProject, status, onSta
   // The counts are per inbox: a lens, area or pre-triaged filter narrows the list, not them. Say so while one is on.
   const narrowed = Boolean(lens || (area && projectKey) || pretriaged);
   const countTitle = narrowed ? 'Whole inbox: the lens, area and pre-triaged filters do not change this count' : undefined;
+  const help = <button type="button" className="dwr-iconbtn" onClick={onHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>;
+  if (bare) return <PageBar title="Inbox" heading={false} className="dwr-toolbar"><span className="dwr-spacer" />{help}</PageBar>;
   return (
-    <header className="dwr-toolbar">
-      <span className="dwr-toolbar__mark"><Mark size={16} /><span className="dwr-wordmark" aria-hidden="true">Dowser</span></span>
-      {bare && <span className="dwr-spacer" />}
-      {!bare && inboxes.length > 0 && (
+    <PageBar title="Inbox" heading={false} className="dwr-toolbar">
+      {inboxes.length > 0 && (
         <label className="dwr-field">
           <span className="dwr-visually-hidden">Inbox</span>
           <select className="dwr-select dwr-select--inbox" value={projectKey} onChange={(e) => onProject(e.target.value)}>
@@ -58,7 +58,7 @@ export function Toolbar({ inboxes, decided, projectKey, onProject, status, onSta
           </select>
         </label>
       )}
-      {!bare && <>
+      <div className="dwr-filters">
       <div className="dwr-seg" role="group" aria-label={narrowed ? 'Filter by status (counts are whole-inbox totals)' : 'Filter by status'}>
         {STATUSES.map((s) => (
           <button key={s} type="button" className="dwr-seg__btn" aria-pressed={status === s} onClick={() => onStatus(s)}>
@@ -86,7 +86,7 @@ export function Toolbar({ inboxes, decided, projectKey, onProject, status, onSta
         <button type="button" className="dwr-seg__btn dwr-filter" aria-pressed={pretriaged} onClick={() => onPretriaged(!pretriaged)}
           aria-label="Only machine pre-triaged proposals"
           title="Only the proposals the scan pre-triaged on its own (a kind of proposal where its predictions matched yours)">
-          <Spark size={12} />Agent pre-checked
+          Agent pre-checked
         </button>
       )}
       <span className="dwr-spacer" />
@@ -100,8 +100,8 @@ export function Toolbar({ inboxes, decided, projectKey, onProject, status, onSta
             : <>No push has reached {count > 1 ? 'these inboxes' : 'this inbox'} yet</>}
         </p>
       )}
-      </>}
-      <button type="button" className="dwr-iconbtn" onClick={onHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
-    </header>
+      {help}
+      </div>
+    </PageBar>
   );
 }

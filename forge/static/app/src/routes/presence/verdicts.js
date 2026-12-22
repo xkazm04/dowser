@@ -2,16 +2,18 @@
 // word, the shape and the colour slot together, so colour never carries the meaning alone. Colours are field.css
 // (`--dv-*`), picked by `data-verdict`.
 
+import { MARKS } from '../../field/marks.js';
+
 /** @typedef {import('../../../../../src/core/audit/types.mjs').Verdict} Verdict */
 
 /** Display order, then the word a person reads, a short plural for counts, and the glyph (a 16-unit path, stroked). */
 export const VERDICT_ORDER = /** @type {const} */ (['built', 'contradicted', 'real', 'unclear']);
 /** @type {Record<Verdict, {word: string, count: string, glyph: string}>} */
 export const VERDICT = {
-  built: { word: 'Already done', count: 'already done', glyph: 'M3.8 8.4 L6.8 11.3 L12.2 5' },
-  contradicted: { word: "Doesn't match the code", count: "don't match the code", glyph: 'M4 6.2 H12 M4 9.8 H12 M10.4 3.4 L5.6 12.6' },
-  real: { word: 'Still real', count: 'still real', glyph: 'M8 4.4 A3.6 3.6 0 1 0 8 11.6 A3.6 3.6 0 1 0 8 4.4' },
-  unclear: { word: "Can't tell", count: "can't tell", glyph: 'M5.8 6.2 A2.2 2.2 0 1 1 8 8.5 V9.4 M8 12.2 V12.4' },
+  built: { word: 'Already done', count: 'already done', glyph: MARKS.built },
+  contradicted: { word: "Doesn't match the code", count: "don't match the code", glyph: MARKS.contradicted },
+  real: { word: 'Still real', count: 'still real', glyph: MARKS.real },
+  unclear: { word: "Can't tell", count: "can't tell", glyph: MARKS.unclear },
 };
 /** A word this build does not know reads as "Can't tell": never as something finished. @param {unknown} v @returns {Verdict} */
 export const verdictOf = (v) => (typeof v === 'string' && Object.hasOwn(VERDICT, v) ? /** @type {Verdict} */ (v) : 'unclear');

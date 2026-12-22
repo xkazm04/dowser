@@ -32,6 +32,7 @@ h3.dw-h3 { font-size: 14px; line-height: 20px; font-weight: 653; margin: 0; }
 a, .dw-link { color: var(--ds-link, #1868DB); text-decoration: none; }
 a:hover, .dw-link:hover { text-decoration: underline; }
 
+/* The one focus ring: 3.5:1 on the light surface, 3.1:1 on a selected one, 7:1 or more in the dark theme (measured). */
 :focus-visible { outline: 2px solid var(--ds-border-focused, #4688EC); outline-offset: 2px; }
 
 /* Buttons */
@@ -53,8 +54,8 @@ a:hover, .dw-link:hover { text-decoration: underline; }
 
 /* Lozenges and chips */
 .dw-lozenge {
-  display: inline-block; padding: 0 4px; border-radius: 3px; font-size: 11px; line-height: 16px; font-weight: 653;
-  text-transform: uppercase; white-space: nowrap;
+  display: inline-block; padding: 0 4px; border-radius: 3px; font-size: 12px; line-height: 16px; font-weight: 600;
+  white-space: nowrap;
   background: var(--ds-background-neutral, #0515240F); color: var(--ds-text-subtle, #505258);
 }
 .dw-lozenge--success { background: var(--ds-background-success, #EFFFD6); color: var(--ds-text-success, #4C6B1F); }
@@ -64,9 +65,8 @@ a:hover, .dw-link:hover { text-decoration: underline; }
 .dw-lozenge--inprogress { background: var(--ds-background-information, #E9F2FE); color: var(--ds-text-information, #1558BC); }
 /* The sample's chip: the accent orange the sample strip uses, so a card and its strip read as one mark. */
 .dw-lozenge--sample { background: var(--ds-background-accent-orange-subtler, #FCE4A6); color: var(--ds-text-accent-orange-bolder, #5F3811); }
-/* A delegate's decision (delegated triage): the accent purple, so it never reads as a person's name. Not uppercased:
-   the chip is a phrase ("Decided by Temper (delegate)"). */
-.dw-lozenge--delegate { background: var(--ds-background-accent-purple-subtler, #EED7FC); color: var(--ds-text-accent-purple-bolder, #48245D); text-transform: none; }
+/* A delegate's decision (delegated triage): the accent purple, so it never reads as a person's name. */
+.dw-lozenge--delegate { background: var(--ds-background-accent-purple-subtler, #EED7FC); color: var(--ds-text-accent-purple-bolder, #48245D); }
 
 .dw-lens { display: inline-block; padding: 0 6px; border-radius: 3px; font-size: 12px; line-height: 20px; font-weight: 500; }
 .dw-lens--opportunity { background: var(--ds-background-accent-blue-subtler, #CFE1FD); color: var(--ds-text-accent-blue, #1558BC); }
@@ -93,7 +93,7 @@ a:hover, .dw-link:hover { text-decoration: underline; }
   border: 1px solid var(--ds-border-input, #8C8F97); border-radius: 3px; padding: 5px 8px; min-height: 32px; box-sizing: border-box;
 }
 .dw-textarea { min-height: 64px; resize: vertical; }
-.dw-input:focus, .dw-select:focus, .dw-textarea:focus { outline: 2px solid var(--ds-border-focused, #4688EC); outline-offset: -1px; }
+.dw-input:focus-within, .dw-select:focus, .dw-textarea:focus { outline: 2px solid var(--ds-border-focused, #4688EC); outline-offset: -1px; }
 .dw-checkbox { width: 16px; height: 16px; margin: 0; accent-color: var(--ds-background-brand-bold, #1868DB); cursor: pointer; }
 .dw-radio-list { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; margin: 0 0 12px; }
 .dw-radio { display: grid; grid-template-columns: 20px 1fr; gap: 2px 6px; align-items: start; cursor: pointer; }

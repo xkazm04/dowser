@@ -8,7 +8,7 @@
  * @typedef {import('../../../../../src/core/audit/types.mjs').Run} Run
  * @typedef {import('../../../../../src/core/audit/types.mjs').Counts} Counts
  * @typedef {{path: string, line: number, text: string}} Quote
- * @typedef {{key: string, title: string, url?: string, body?: string, verdict?: Verdict, headline?: string, quotes: Quote[],
+ * @typedef {{key: string, title: string, url?: string, body?: string, verdict?: Verdict, confidence?: string, headline?: string, quotes: Quote[],
  *   struck: Quote[], struckCount: number, applied?: {as: string, at: string, issue_key?: string}}} Ticket
  */
 
@@ -118,10 +118,20 @@ export function ticketsOf(items, f) {
     const verdict = i.verdict ?? t?.verdict;
     const text = i.headline ?? t?.headline;
     return {
-      key: i.key, title: i.title, ...(i.url ? { url: i.url } : {}), ...(i.body ? { body: i.body } : {}), ...(verdict ? { verdict } : {}), ...(text ? { headline: text } : {}),
+      key: i.key, title: i.title, ...(i.url ? { url: i.url } : {}), ...(i.body ? { body: i.body } : {}), ...(verdict ? { verdict } : {}), ...(i.confidence ?? t?.confidence ? { confidence: i.confidence ?? t?.confidence } : {}), ...(text ? { headline: text } : {}),
       quotes: i.quotes ?? t?.quotes ?? [], struck, struckCount: Math.max(struck.length, typeof i.struck === 'number' ? i.struck : 0), ...(i.applied ? { applied: i.applied } : {}),
     };
   });
+}
+
+const SURE = ['high', 'medium', 'low'];
+/**
+ * The finished tickets, the easiest to judge first: the surest answers, then the shortest reason. Equals keep their order.
+ * @param {Ticket[]} tickets
+ */
+export function easiestFirst(tickets) {
+  const rank = (/** @type {Ticket} */ t) => { const i = SURE.indexOf(t.confidence ?? ''); return i < 0 ? SURE.length : i; };
+  return [...tickets].sort((a, b) => rank(a) - rank(b) || (a.headline ?? '').length - (b.headline ?? '').length);
 }
 
 /** @param {Ticket[]} tickets @returns {Counts} */

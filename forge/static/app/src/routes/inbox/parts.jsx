@@ -52,7 +52,7 @@ export function RowSignals({ card }) {
   return (
     <span className="dwr-sig">
       <span className="dwr-visually-hidden">{said}</span>
-      <span className={`dwr-sig__score${scored ? '' : ' dwr-sig__score--none'}`} aria-hidden="true" title={scored ? `Score ${card.score} (scan-score/1)` : 'Unscored: no impact was judged'}>{scored ? card.score : 'unscored'}</span>
+      <span className={`dwr-sig__score${scored ? '' : ' dwr-sig__score--none'}`} aria-hidden="true" title={scored ? undefined : 'Unscored: no impact was judged'}>{scored ? `Score ${card.score}` : 'Unscored'}</span>
       <span className="dwr-sig__effort" aria-hidden="true" title={card.effort ? `Effort ${card.effort.size}${days ? `, ${days}` : ''}` : 'Effort not estimated'}>{card.effort?.size ?? ''}</span>
       <span aria-hidden="true" title={`Confidence ${(LEVEL_LABELS[card.confidence] ?? '').toLowerCase()}`}><Pips level={card.confidence} /></span>
       <span aria-hidden="true" title={`Evidence: ${strength.label}`}><Meter strength={strength} /></span>
@@ -70,22 +70,20 @@ export const impactWord = (n) => (n >= 8 ? 'High' : n >= 5 ? 'Medium' : 'Low');
 export const EFFORT_WORDS = { XS: 'Tiny', S: 'Small', M: 'Medium', L: 'Large', XL: 'Very large' };
 
 /**
- * One signal tile of the reading pane: a label, the value in words, a 0..1 level bar and the reason in one line or
- * three. `tone` colours the bar only; the value is always written.
- * @param {{label: string, value: React.ReactNode, level?: number, tone?: 'good'|'warn'|'bad'|'info', note?: React.ReactNode}} p
+ * One signal of the reading pane, a row of its <dl className="dwr-tiles">: the name, the value in words and the reason.
+ * @param {{label: string, value: React.ReactNode, note?: React.ReactNode}} p
  */
-export function Tile({ label, value, level, tone = 'info', note }) {
+export function Tile({ label, value, note }) {
   return (
     <div className="dwr-tile">
-      <div className="dwr-tile__label">{label}</div>
-      <div className="dwr-tile__value">{value}</div>
-      {level !== undefined && <div className={`dwr-tile__bar dwr-tile__bar--${tone}`} aria-hidden="true"><span style={{ width: `${Math.round((level > 0 ? Math.max(0.06, Math.min(1, level)) : 0) * 100)}%` }} /></div>}
-      {note && <div className="dwr-tile__note">{note}</div>}
+      <dt>{label}</dt>
+      <dd className="dwr-tile__value">{value}</dd>
+      {note && <dd className="dwr-tile__note">{note}</dd>}
     </div>
   );
 }
 
-/** The AI mark: a four-point spark, for anything a model wrote or predicted. Decorative. */
+/** The four-point spark of the button that opens Rovo Chat (AskDowser). Decorative. */
 export function Spark({ size = 14 }) {
   return (
     <svg className="dw-spark" width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">

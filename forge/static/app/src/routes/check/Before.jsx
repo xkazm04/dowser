@@ -6,6 +6,7 @@ import { call } from '../../api.js';
 import { Button, ErrorState } from '../../components/ui.jsx';
 import FieldMap, { VerdictMark } from '../../field/FieldMap.jsx';
 import { fieldState } from '../../field/state.js';
+import { EXAMPLE_TICKETS, EXAMPLE_URL, isExample } from '../../replay/example.js';
 import { GithubError, openIssues, ticketsPerCheck } from './github.js';
 import { MEANS, ORDER, WORD, clock, day, headline, repoName, sentence, when } from './model.js';
 
@@ -16,6 +17,7 @@ function remembered() { try { return JSON.parse(localStorage.getItem(KEEP) ?? '{
 function remember(v) { try { localStorage.setItem(KEEP, JSON.stringify(v)); } catch { /* storage is off: the server remembers the last run */ } }
 
 const GITHUB = 'github';
+const EXAMPLE = 'example';
 const PROMISE = 'It only reads: nothing changes in Jira until you confirm it.';
 
 /**
@@ -51,7 +53,7 @@ export function Before({ options, recording, onOpen, onReplay, headRef, stopped 
       <section className="dck-hero" aria-labelledby="dck-q">
         <div className="dck-hero__copy">
           <h1 id="dck-q" className="dck-q" tabIndex={-1} ref={headRef}>How much of your backlog is still true?</h1>
-          <p className="dck-hero__sub">Claude reads the code for every ticket. A program checks every quote it gives. You close what is already done, with the proof.</p>
+          <p className="dck-hero__sub">Claude reads the code for each ticket. A program checks every quote. Dowser puts the proof on the ticket, and you decide.</p>
         </div>
         <Poster recording={recording} />
       </section>
@@ -98,7 +100,7 @@ function Poster({ recording }) {
   const h = headline(field.tickets.length, field.tickets.length, c);
   return (
     <figure className="dck-poster">
-      <div className="dck-poster__map" aria-hidden="true" inert><FieldMap state={field} height={416} legend={false} /></div>
+      <div className="dck-poster__map" aria-hidden="true" inert><FieldMap state={field} height={416} legend={false} fade={0.22} /></div>
       <figcaption>{recording.repo}, recorded {day(recording.recorded_at)}: {h.lead.replace(/\.$/, '')}, {[h.number, h.rest].filter(Boolean).join(' ')}</figcaption>
     </figure>
   );
@@ -110,17 +112,22 @@ function Form({ o, closed, onOpen, reload, stopped, watch }) {
   const first = useMemo(() => {
     const kept = remembered();
     const known = (/** @type {string | undefined} */ s) => s === GITHUB || o.projects.some((/** @type {any} */ p) => `jira:${p.key}` === s);
-    const fromRun = last ? (last.source === 'jira' ? `jira:${last.jira_project}` : GITHUB) : undefined;
-    const demo = o.demo.source === 'jira' && o.projects.length ? `jira:${o.projects[0].key}` : GITHUB;
-    return { source: /** @type {string} */ ([kept.source, fromRun, demo].find(known) ?? GITHUB), repo: kept.repo_url ?? last?.repo_url ?? o.demo.repo_url };
+    const own = last && !isExample(last) ? last : undefined;
+    const fromRun = own && (own.source === 'jira' ? `jira:${own.jira_project}` : GITHUB);
+    // a first check starts on the example: a Jira project would still need a repository, the example needs one click
+    return { source: /** @type {string} */ ([kept.source, fromRun].find(known) ?? EXAMPLE), repo: /** @type {string | undefined} */ (kept.repo_url ?? own?.repo_url) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [source, setSource] = useState(first.source);
-  const [repo, setRepo] = useState(first.repo);
+  const [typed, setRepo] = useState(first.repo);
   const [busy, setBusy] = useState(/** @type {'' | 'issues' | 'start'} */ (''));
-  const [problem, setProblem] = useState(/** @type {{at: 'repo' | 'form', text: string} | undefined} */ (undefined));
+  const [problem, setProblem] = useState(/** @type {{at: 'repo' | 'form', text: string, none?: boolean} | undefined} */ (undefined));
   const repoRef = useRef(/** @type {HTMLInputElement | null} */ (null));
   const project = source.startsWith('jira:') ? source.slice(5) : undefined;
+  const example = source === EXAMPLE;
+  // the suggested repository belongs to one kind of backlog: a stranger's code would answer nothing about a Jira project
+  const repo = example ? EXAMPLE_URL : typed ?? (o.demo.source === (project ? 'jira' : 'github') ? o.demo.repo_url : '');
+  const n = example ? Math.min(ticketsPerCheck(o), EXAMPLE_TICKETS.length) : ticketsPerCheck(o);
   const earlier = useEarlier(project);
 
   async function start(/** @type {React.FormEvent} */ e) {
@@ -132,15 +139,16 @@ function Form({ o, closed, onOpen, reload, stopped, watch }) {
     const repo_url = `https://github.com/${name}`;
     try {
       let tickets;
-      if (!project) { setBusy('issues'); tickets = await openIssues(name, ticketsPerCheck(o)); }
+      if (example) tickets = EXAMPLE_TICKETS.slice(0, n);
+      else if (!project) { setBusy('issues'); tickets = await openIssues(name, n); }
       setBusy('start');
-      const r = await call('audit.start', project ? { source: 'jira', jira_project: project, repo_url } : { source: 'github', repo_url, tickets });
-      remember({ source, repo_url });
+      const r = await call('audit.start', project ? { source: 'jira', jira_project: project, repo_url } : { source: 'github', repo_url, tickets, ...(example ? { example: true } : {}) });
+      if (!example) remember({ source, repo_url }); // the next check is meant for a backlog of their own
       onOpen(r.run_id);
     } catch (err) {
       setBusy('');
       if (/** @type {any} */ (err)?.code === 'busy') reload(); // the page then offers to watch the run that won
-      setProblem({ at: err instanceof GithubError ? 'repo' : 'form', text: sentence(/** @type {any} */ (err)?.message ?? 'The check could not start') });
+      setProblem({ at: err instanceof GithubError ? 'repo' : 'form', text: sentence(/** @type {any} */ (err)?.message ?? 'The check could not start'), none: /** @type {any} */ (err)?.code === 'no-tickets' });
     }
   }
   return (
@@ -159,24 +167,26 @@ function Form({ o, closed, onOpen, reload, stopped, watch }) {
             {o.projects.length > 0 && (
               <optgroup label="Jira projects">{o.projects.map((/** @type {any} */ p) => <option key={p.key} value={`jira:${p.key}`}>{p.name} ({p.key})</option>)}</optgroup>
             )}
+            <optgroup label="Example"><option value={EXAMPLE}>Dowser's own backlog (example)</option></optgroup>
             <optgroup label="GitHub"><option value={GITHUB}>This repository's GitHub issues</option></optgroup>
           </select>
         </div>
         <span className="dck-against" aria-hidden="true">against</span>
         <div className="dck-field dck-field--repo">
           <label htmlFor="dck-repo">Public repository</label>
-          <input id="dck-repo" ref={repoRef} className="dw-input dck-input" type="url" inputMode="url" autoComplete="url" spellCheck={false} placeholder="https://github.com/owner/name" value={repo}
+          <input id="dck-repo" ref={repoRef} className="dw-input dck-input" type="url" inputMode="url" autoComplete="url" spellCheck={false} placeholder="https://github.com/owner/name" value={repo} readOnly={example}
             aria-invalid={problem?.at === 'repo' || undefined} aria-describedby={problem ? 'dck-problem' : 'dck-hint'} onChange={(e) => { setRepo(e.target.value); setProblem(undefined); }} />
         </div>
         <Button appearance="primary" type="submit" className="dck-go" busy={Boolean(busy)} disabled={Boolean(closed)} aria-describedby="dck-hint">
           {busy === 'issues' ? 'Reading the issues' : busy === 'start' ? 'Starting' : 'Check the backlog'}
         </Button>
       </div>
-      {problem && <p id="dck-problem" className="dck-problem" role="alert">{problem.text}</p>}
+      {problem && <p id="dck-problem" className="dck-problem" role="alert">{problem.text}{problem.none && <> <button type="button" className="dck-inline" onClick={() => { setSource(EXAMPLE); setProblem(undefined); }}>Try Dowser's own backlog</button></>}</p>}
       <div className="dck-ask__second">
       <p id="dck-hint" className="dck-hint">
-        {o.projects.length === 0 && "You have no Jira project to pick here, so the repository's own issues are the backlog. "}
-        Up to {ticketsPerCheck(o)} open {project ? 'tickets' : 'issues'}, the most recently active first. {PROMISE}
+        {example && `Try it on Dowser's own backlog: ${n} real tickets, some already finished, against its code of 21 December 2026. Nothing changes in your Jira.`}
+        {project && `Checks up to ${n} open tickets, the longest untouched first. The next check takes the next ones. ${PROMISE}`}
+        {source === GITHUB && `Checks up to ${n} open issues, the most recently active first. ${PROMISE}`}
         {earlier.run && <> Last checked {when(earlier.run.started_at)}. <button type="button" className="dck-inline" onClick={() => onOpen(/** @type {any} */ (earlier).run.id)}>Open that result</button></>}
         {earlier.error && <> The last check of this project could not load: {earlier.error}</>}
       </p>

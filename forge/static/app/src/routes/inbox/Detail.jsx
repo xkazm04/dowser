@@ -1,8 +1,8 @@
 // The reading content of one proposal: header (with the MVP, reserve and machine pre-triage markers, and for a
 // reopened or grown card the line saying what is new and what was decided before), rationale, a
-// facts grid (the stored score and its scan-score/1 breakdown, impact and its reason, the predicted verdict with the
-// precedent it quotes, effort, confidence and its reason, evidence strength, delivery risk, doc impact), the supporting views when the card has any, the evidence EXPANDED (this is where people decide; an item the delta counts is marked New), the write-up behind a
-// disclosure and the triage history. Used by the reading pane, the narrow accordion and the 360px issue panel.
+// table of the four signals in words with their reasons, the predicted verdict with the precedent it quotes, the evidence
+// EXPANDED (this is where people decide; an item the delta counts is marked New), the supporting views when the card has
+// any, the docs to update, then the full scoring and the write-up behind disclosures and the triage history. Used by the reading pane, the narrow accordion and the 360px issue panel.
 // Every fact is printed, "not measured" included: the pane is the expanded view.
 import React from 'react';
 import { Button, Lozenge } from '../../components/ui.jsx';
@@ -14,7 +14,7 @@ import {
   CHANGE_LABELS, EVIDENCE_LABELS, LENS_LABELS, LEVEL_LABELS, MACHINE_DECIDER, STATUS_APPEARANCE, STATUS_LABELS, VERDICT_LABELS, comesBack,
   deltaLine, evidenceStrength, plural, scoreBreakdown,
 } from '../../components/labels.js';
-import { EFFORT_WORDS, LENS_SHORT, LensDot, Meter, Pips, Spark, Tile, effortDays, impactWord } from './parts.jsx';
+import { EFFORT_WORDS, LENS_SHORT, LensDot, Meter, Pips, Tile, effortDays, impactWord } from './parts.jsx';
 import { safeHref } from '../../safeHref.js';
 
 /** A doc a card names: a path as is, a Confluence page id in words. @param {string} d */
@@ -76,23 +76,23 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
     <article className={`dwr-detail${compact ? ' dwr-detail--compact' : ''}`} aria-labelledby={titleId}>
       <header className="dwr-detail__head">
         <span className="dwr-detail__meta">
-          <span className={`dwr-lenschip dwr-lenschip--${card.lens}`}><LensDot lens={card.lens} />{LENS_LABELS[card.lens] ?? card.lens}</span>
+          <span className="dwr-detail__lens"><LensDot lens={card.lens} />{LENS_LABELS[card.lens] ?? card.lens}</span>
           <span className="dwr-ref">{card.ref}</span>
           {card.sample && <SampleChip />}
           {marker && (marker === 'reopened'
             ? <Lozenge appearance="moved">Reopened</Lozenge>
-            : <Lozenge appearance={marker === 'new' ? 'new' : 'inprogress'}>{CHANGE_LABELS[marker]}</Lozenge>)}
+            : <Lozenge>{CHANGE_LABELS[marker]}</Lozenge>)}
           {!isOpen && <Lozenge appearance={STATUS_APPEARANCE[card.status] ?? 'default'}>{STATUS_LABELS[card.status] ?? card.status}</Lozenge>}
-          {card.mvp && <Lozenge appearance="success">Top pick · {LENS_SHORT[card.lens] ?? card.lens}</Lozenge>}
+          {card.mvp && <Lozenge>Top pick · {LENS_SHORT[card.lens] ?? card.lens}</Lozenge>}
           {card.band === 'reserve' && <Lozenge appearance="default">In reserve</Lozenge>}
-          {card.pretriaged_by === MACHINE_DECIDER && <Lozenge appearance="moved">Agent pre-checked</Lozenge>}
+          {card.pretriaged_by === MACHINE_DECIDER && <Lozenge>Agent pre-checked</Lozenge>}
           {card.issue_ref && (safeHref(card.issue_url)
             ? <a href={safeHref(card.issue_url)} target="_blank" rel="noreferrer noopener">{card.issue_ref}</a>
             : <span>{card.issue_ref}</span>)}
         </span>
         <div className="dwr-detail__titlerow">
           <h2 className="dwr-detail__title" id={titleId}>{card.title}</h2>
-          {typeof card.score === 'number' && <span className="dwr-score" title="Score: impact x confidence / effort x risk"><span>Score</span>{card.score}</span>}
+          {typeof card.score === 'number' && <span className="dwr-score" title="Score: impact x confidence / effort x risk">Score {card.score}</span>}
         </div>
         {card.status === 'snoozed' && card.snooze_until && <p className="dwr-muted">{comesBack(card.snooze_until)}.</p>}
         {delta && <p className="dwr-delta"><strong>{/[.!?]$/.test(delta) ? delta : `${delta}.`}</strong></p>}
@@ -100,26 +100,29 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
 
       <p className="dwr-rationale">{card.rationale}</p>
 
-      <div className="dwr-tiles">
-        <Tile label="Impact" tone={card.impact >= 8 ? 'bad' : card.impact >= 5 ? 'warn' : 'info'} level={card.impact !== undefined ? card.impact / 10 : undefined}
-          value={card.impact !== undefined ? <>{impactWord(card.impact)} <span className="dwr-tile__num">{card.impact}/10</span></> : <span className="dwr-muted">Not judged</span>}
-          note={card.impact_why} />
-        <Tile label="Effort" tone="info" level={card.effort?.score !== undefined ? card.effort.score / 10 : undefined}
+      <dl className="dwr-tiles">
+        <Tile label="Impact" note={card.impact_why}
+          value={card.impact !== undefined ? <>{impactWord(card.impact)} <span className="dwr-tile__num">{card.impact}/10</span></> : <span className="dwr-muted">Not judged</span>} />
+        <Tile label="Effort"
           value={card.effort ? <>{EFFORT_WORDS[card.effort.size] ?? card.effort.size} <span className="dwr-tile__num">{card.effort.size}{days && ` · ${days}`}</span></> : <span className="dwr-muted">Not estimated</span>}
           note={basis.length > 0 && <>Rests on {basis.map((b, i) => <span key={b}>{i > 0 && ', '}<span className="dwr-ref">{b}</span></span>)}</>} />
-        <Tile label="Confidence" tone="good" level={({ low: 1, medium: 2, high: 3 })[card.confidence] / 3}
-          value={<>{LEVEL_LABELS[card.confidence] ?? card.confidence ?? 'Not stated'}</>} note={card.confidence_why} />
-        <Tile label="Evidence" tone="good" level={strength.level / 4}
-          value={<>{strength.label} <span className="dwr-tile__num">{strength.count === 0 ? 'none attached' : `${plural(strength.count, 'item')} of ${plural(strength.kinds, 'kind')}`}</span></>} />
-      </div>
+        <Tile label="Confidence" value={LEVEL_LABELS[card.confidence] ?? card.confidence ?? 'Not stated'} note={card.confidence_why} />
+        <Tile label="Evidence" value={strength.label} note={strength.count === 0 ? 'None attached' : `${plural(strength.count, 'item')} of ${plural(strength.kinds, 'kind')}`} />
+      </dl>
 
       {card.predicted_verdict && (
-        <div className={`dwr-predict dwr-predict--${card.predicted_verdict}`}>
-          <span className="dwr-predict__label"><Spark />Dowser predicts</span>
-          <strong className="dwr-predict__verdict">{VERDICT_LABELS[card.predicted_verdict] ?? card.predicted_verdict}</strong>
+        <p className={`dwr-predict dwr-predict--${card.predicted_verdict}`}>
+          Dowser predicts: <strong className="dwr-predict__verdict">{VERDICT_LABELS[card.predicted_verdict] ?? card.predicted_verdict}</strong>
           {card.predicted_why && <span className="dwr-predict__why">{card.predicted_why.replace(/\s*\([0-9a-f]{16}\)/g, '')}</span>}
-        </div>
+        </p>
       )}
+
+      <section className="dwr-section dwr-section--evidence" aria-label="Evidence">
+        <h3 className="dwr-h3">Evidence <span className="dwr-count">{card.evidence?.length ?? 0}</span></h3>
+        <Evidence evidence={card.evidence ?? []} />
+      </section>
+
+      <Artifacts artifacts={card.artifacts} compact={compact} />
 
       {card.doc_impact && card.doc_impact.length > 0 && (
         <div className="dwr-docs">
@@ -127,13 +130,6 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
           {card.doc_impact.map((d) => <span key={d} className="dwr-docs__chip">{docName(d)}</span>)}
         </div>
       )}
-
-      <Artifacts artifacts={card.artifacts} compact={compact} />
-
-      <section className="dwr-section dwr-section--evidence" aria-label="Evidence">
-        <h3 className="dwr-h3">Evidence <span className="dwr-count">{card.evidence?.length ?? 0}</span></h3>
-        <Evidence evidence={card.evidence ?? []} />
-      </section>
 
       <details className="dwr-more dwr-more--facts">
         <summary>How this was scored</summary>

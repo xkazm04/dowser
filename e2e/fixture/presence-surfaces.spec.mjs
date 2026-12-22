@@ -1,6 +1,7 @@
 // @ts-check
 // Dowser inside an issue and on a dashboard (forge/static/app/src/routes/presence): the issue's right column, the check
 // dialog and the gadget, each in the states a person meets. Conditions: src/dev/presence-fixture.js header.
+import { readFileSync } from 'node:fs';
 import { expect, needEnv, screen, test } from '../lib/guard.mjs';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -21,6 +22,9 @@ test.describe('issue column', () => {
     await expect(page.getByRole('link', { name: 'src/checkout/summary/ShippingLine.tsx, line 18, on GitHub' }))
       .toHaveAttribute('href', /^https:\/\/github\.com\/acme\/shop\/blob\/3f2a1bc[0-9a-f]+\/src\/checkout\/summary\/ShippingLine\.tsx#L18-L20$/);
     await expect(page.getByText('Checked 2 hours ago in acme/shop')).toBeVisible();
+    // the number is the measured one (tools/audit-eval/held-out.json)
+    const { false_built: f } = JSON.parse(readFileSync(new URL('../../tools/audit-eval/held-out.json', import.meta.url), 'utf8'));
+    await expect(page.getByText(`If you agree, close this ticket. If not, leave it open. Dowser can be wrong: in our test it called ${f.k} of ${f.n} unfinished tickets done.`)).toBeVisible();
     await screen(page, 'presence-issue-built');
   });
 
@@ -28,6 +32,7 @@ test.describe('issue column', () => {
     test(`the verdict ${state} says it in words`, async ({ page }) => {
       await page.goto(at(`issue-check&check=${state}`));
       await expect(verdict(page, word)).toBeVisible();
+      await expect(page.getByText('close this ticket')).toHaveCount(0);
     });
   }
 
@@ -128,6 +133,7 @@ test.describe('gadget', () => {
   test('the number, the four words, and the way to the full check', async ({ page }) => {
     await page.goto(at('gadget'));
     await expect(page.getByRole('heading', { name: '9 of 23 tickets are already done' })).toBeVisible();
+    await expect(page.getByText('23 of 340 open tickets checked so far.')).toBeVisible();
     await expect(page.getByRole('img', { name: "9 already done, 3 don't match the code, 8 still real, 3 can't tell" })).toBeVisible();
     await screen(page, 'presence-gadget-done');
     await page.getByRole('button', { name: 'Open the full check' }).click();

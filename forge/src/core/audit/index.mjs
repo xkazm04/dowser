@@ -35,6 +35,11 @@ export { checkQuote, settle } from './law.mjs';
 
 /** Offered to someone who has no repository at hand. */
 const DEMO = Object.freeze({ repo_url: 'https://github.com/xkazm04/dowser', source: /** @type {const} */ ('github') });
+/**
+ * The commit the example is checked at (21 December 2026). The repository has since published a recorded check of the same
+ * tickets, answers included: at a later commit Claude could read those instead of the code.
+ */
+export const EXAMPLE_REF = '6e11b9508b6a2a2cbd209e9f67b6502c7d3391d3';
 const PROJECT_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const BODY_MAX = 4000;
 /** Events per `audit.events` answer. */
@@ -220,9 +225,10 @@ export const AUDIT = {
       tickets = sentTickets(p.tickets, limit);
       if (!tickets.length) throw checkError('no-tickets', `${repo} has no open issues to check`);
     }
-    const gapsTo = await gapTarget(d, repo, acc);
+    if (p.example !== undefined && (p.example !== true || p.source !== DEMO.source || repo !== parseRepo(DEMO.repo_url))) throw checkError('bad-input', 'example is only for the example backlog');
+    const gapsTo = p.example ? undefined : await gapTarget(d, repo, acc);
     return { run_id: await startRun(d, {
-      source: p.source, repo, startedBy: deciderOf(accountId), tickets, ...(project ? { jiraProject: project } : {}), ...(gapsTo ? { gapsTo } : {}),
+      source: p.source, repo, startedBy: deciderOf(accountId), tickets, ...(project ? { jiraProject: project } : {}), ...(gapsTo ? { gapsTo } : {}), ...(p.example ? { ref: EXAMPLE_REF } : {}),
       trusted: p.source === 'jira' && project !== undefined && (await trustOf(d, project, repo, acc)),
     }) };
   },

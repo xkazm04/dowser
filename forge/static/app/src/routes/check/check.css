@@ -34,7 +34,7 @@
 .dck .dck-q { font-size: 68px; line-height: 1.02; font-weight: 700; letter-spacing: -.035em; text-wrap: balance; max-width: 12ch; white-space: normal; margin-right: -80px; }
 .dck .dck-hero__sub { margin-top: 20px; font-size: 17px; line-height: 27px; max-width: 46ch; color: var(--df-ink-dim); text-wrap: pretty; }
 .dck-poster { position: relative; min-width: 0; }
-.dck-poster__map { position: absolute; inset: 0 0 auto; -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%); mask-image: linear-gradient(90deg, transparent, #000 22%); }
+.dck-poster__map { position: absolute; inset: 0 0 auto; }
 .dck-poster figcaption { position: absolute; right: 24px; bottom: 66px; font-size: 12px; line-height: 16px; color: var(--df-ink-dim); text-align: right; }
 .dck-poster--rest svg { position: absolute; inset: 24px 0 72px; width: 100%; height: calc(100% - 96px); }
 .dck-ring { fill: none; stroke: var(--df-accent); stroke-width: 1.4; }
@@ -45,6 +45,7 @@
 .dck-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .dck-field label { font-size: 12px; line-height: 16px; font-weight: 653; color: var(--ds-text-subtle, #505258); }
 .dck .dck-input { width: 100%; height: 44px; padding: 0 12px; font-size: 15px; border-radius: 6px; text-overflow: ellipsis; }
+.dck .dck-input[readonly] { background: var(--ds-surface-sunken, #F8F8F8); color: var(--ds-text-subtle, #505258); }
 .dck .dck-input[aria-invalid="true"] { border-color: var(--ds-border-danger, #E2483D); }
 .dck-against { height: 44px; display: inline-flex; align-items: center; color: var(--ds-text-subtlest, #6B6E76); }
 .dck .dck-go { height: 44px; padding: 0 22px; font-size: 15px; font-weight: 653; border-radius: 6px; white-space: nowrap; justify-content: center; min-width: 176px; }
@@ -127,7 +128,7 @@
 .dck .dck-after__rest { margin-top: 16px; font-size: 18px; line-height: 26px; color: var(--df-ink); text-wrap: pretty; }
 .dck-after__rest em { font-style: normal; color: var(--df-struck); font-weight: 600; }
 .dck .dck-after__proof { margin-top: 6px; font-size: 14px; line-height: 20px; color: var(--df-ink-dim); }
-.dck-after__map { min-width: 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%); mask-image: linear-gradient(90deg, transparent, #000 12%); }
+.dck-after__map { min-width: 0; }
 .dck-bar { padding: 8px 40px 24px; }
 .dck-bar__track { display: flex; gap: 3px; height: 16px; border-radius: 8px; overflow: hidden; animation: dck-grow .9s var(--df-ease); }
 .dck-bar__track > span { flex-basis: 0; min-width: 6px; background: var(--v-glow, var(--df-line)); }
@@ -139,6 +140,12 @@
 .dck-bar__key strong { font-size: 24px; line-height: 28px; font-weight: 700; color: var(--v-glow, var(--df-ink-dim)); font-variant-numeric: tabular-nums; }
 .dck-stage :focus-visible { outline-color: var(--df-ink); }
 
+.dck-far { display: flex; align-items: center; gap: 8px 20px; margin: 0 40px; padding: 14px 0 20px; border-top: 1px solid var(--df-line); }
+.dck-bar:has(+ .dck-far) { padding-bottom: 16px; }
+.dck-far p { font-size: 15px; line-height: 22px; color: var(--df-ink-dim); }
+.dck-far strong { color: var(--df-ink); font-variant-numeric: tabular-nums; }
+.dck-far .dck-far__problem { color: var(--df-struck); }
+.dck-far .dw-btn { margin-left: auto; flex: none; height: 36px; padding: 0 16px; border-radius: 6px; font-weight: 653; }
 .dck-act { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; gap: 16px; margin: 16px var(--dck-pad) 0; padding: 10px 12px 10px 16px; border-radius: 10px; background: var(--ds-surface-overlay, #FFFFFF); box-shadow: var(--ds-shadow-overlay, 0 8px 12px #1E1F2126, 0 0 1px #1E1F214F); }
 /* hides the rows that would show above the bar while it sticks */
 .dck-act:not(.dck-act--off)::before { content: ""; position: absolute; left: -2px; right: -2px; top: -10px; height: 9px; background: var(--ds-surface, #FFFFFF); }
@@ -217,6 +224,14 @@
 .dck .dck-gap h3 { font-size: 16px; line-height: 22px; font-weight: 653; text-wrap: balance; }
 .dck-gap > p { margin-top: 6px !important; color: var(--ds-text-subtle, #505258); }
 .dck-gap .dck-quote { margin-top: 14px !important; }
+/* one gap alone: its reason beside its code, so the card is not one very long line */
+@media (min-width: 900px) {
+  .dck .dck-gaps > ul:has(> li:only-child) { grid-template-columns: minmax(0, 1fr); }
+  .dck-gap:only-child { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); grid-template-rows: auto auto auto 1fr; column-gap: 32px; }
+  .dck-gap:only-child > * { grid-column: 1; }
+  .dck .dck-gap:only-child .dck-quote { grid-column: 2; grid-row: 1 / -1; margin-top: 0 !important; align-self: start; }
+  .dck .dck-gap:only-child .dck-gap__do { margin-top: 0; align-self: start; }
+}
 .dck-gap .dck-quote figcaption { background: var(--ds-surface-raised, #FFFFFF); }
 .dck .dck-gap__near { margin-top: 12px !important; font-size: 13px; line-height: 18px; color: var(--ds-text, #292A2E); }
 .dck .dck-gap__do { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: auto; padding-top: 14px; font-weight: 500; }
@@ -253,6 +268,15 @@
 .dck-dlg__list .is-bad .dck-dlg__state { color: var(--ds-text-danger, #AE2E24); }
 .dck .dck-dlg__fine { margin-top: 12px; color: var(--ds-text-subtle, #505258); font-size: 13px; }
 
+/* What will be posted, word for word */
+.dck-post { margin: 12px 0; border: 1px solid var(--ds-border, #0B120E24); border-radius: 8px; overflow: hidden; }
+.dck .dck-post h3 { padding: 8px 12px; font-size: 13px; line-height: 18px; font-weight: 653; background: var(--ds-surface-sunken, #F8F8F8); }
+.dck-post__text { padding: 10px 12px; max-height: 240px; overflow: auto; font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dck-post__wait { display: grid; gap: 8px; padding: 14px 12px; }
+.dck-post__wait .dw-skel { height: 12px; }
+.dck-post__bad { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.dck-post__bad p { flex: 1; color: var(--ds-text-danger, #AE2E24); }
+
 /* ---- Narrower ---------------------------------------------------------------------------------------------------- */
 @media (max-width: 1180px) {
   .dck { --dck-pad: 24px; }
@@ -282,8 +306,8 @@
   .dck .dck-line { padding: 8px 20px; }
   .dck-after { grid-template-columns: minmax(0, 1fr); }
   .dck-after__copy { padding: 28px 24px 8px; }
-  .dck-after__map { -webkit-mask-image: none; mask-image: none; }
   .dck-bar { padding: 8px 24px 20px; }
+  .dck-far { margin: 0 24px; flex-wrap: wrap; }
   .dck-act { flex-wrap: wrap; gap: 8px 16px; }
   .dck-act__why { flex-basis: 100%; text-align: left; text-wrap: pretty; }
   .dck-act:has(.dck-act__why) .dck-spacer { display: none; }

@@ -9,7 +9,7 @@ import { useRunField } from './useCheck.js';
 import { VERDICT, VERDICT_ORDER, headline } from './verdicts.js';
 import { Glyph, NotLoaded, openCheckPage } from './parts.jsx';
 
-/** @typedef {{run?: import('./useCheck.js').Run, items: import('./useCheck.js').Item[]}} Latest */
+/** @typedef {{run?: import('./useCheck.js').Run, items: import('./useCheck.js').Item[], backlog?: {open: number, checked: number}}} Latest */
 
 const FOLLOW_MS = 4000;
 
@@ -43,6 +43,7 @@ export default function Gadget(_props) {
           <p className="pz-note">
             {going ? 'Claude is reading' : <>Checked <span title={formatDate(run.finished_at ?? run.started_at)}>{relativeTime(run.finished_at ?? run.started_at)}</span> in</>} {run.repo}.
             {!going && checked < run.tickets && ` ${run.tickets - checked} of ${run.tickets} tickets were not reached.`}
+            {!going && data?.backlog && ` ${data.backlog.checked.toLocaleString('en-GB')} of ${data.backlog.open.toLocaleString('en-GB')} open tickets checked so far.`}
             {closed > 0 && ` ${closed} closed with the proof.`}
           </p>
           <Button compact onClick={openCheckPage}>{going ? 'Watch it' : 'Open the full check'}</Button>

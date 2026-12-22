@@ -82,7 +82,8 @@ export const QUOTE_SLACK = 3;
  * @typedef {{projects: ProjectChoice[], live: LiveState, demo: {repo_url: string, source: TicketSource}, last_run?: Run, can_close: boolean,
  *   limits: {defaultTickets: number, maxTickets: number}}} AuditOptions
  *   `can_close`: closing is offered (the measured false "already done" rate met its bar), else comment only;
- *   `limits`: how many tickets one check takes when none is named, and at most
+ *   `limits`: how many tickets one check takes when none is named, and at most;
+ *   `example` in audit.start: the example backlog, checked at one fixed commit (index.mjs EXAMPLE_REF)
  * @typedef {{key: string, ok: boolean, message?: string, issue_key?: string}} ApplyResult
  */
 
@@ -90,7 +91,7 @@ export const QUOTE_SLACK = 3;
  * The resolver keys of the check (merged into ResolverContract).
  * @typedef {{
  *   'audit.options': [{}, AuditOptions],
- *   'audit.start': [{source: TicketSource, repo_url: string, jira_project?: string, tickets?: Ticket[], limit?: number}, {run_id: string}],
+ *   'audit.start': [{source: TicketSource, repo_url: string, jira_project?: string, tickets?: Ticket[], limit?: number, example?: true}, {run_id: string}],
  *   'audit.events': [{run_id: string, after: number}, {events: AuditEvent[], status: RunStatus, next: number}],
  *   'audit.get': [{run_id: string}, {run: Run, items: Item[], gaps: Gap[], backlog?: Backlog}],
  *   'audit.latest': [{jira_project?: string}, {run?: Run, items: Item[], gaps: Gap[], backlog?: Backlog}],

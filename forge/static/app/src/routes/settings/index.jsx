@@ -9,6 +9,7 @@
 // `dowser_verdicts_record` (forge/src/core/delegate.mjs). `settings.set` here is its only writer.
 import React, { useState } from 'react';
 import { call } from '../../api.js';
+import { PageBar } from '../../components/PageBar.jsx';
 import { Button, ErrorState, SectionMessage, SkeletonList, useAsync } from '../../components/ui.jsx';
 import { LENSES, LENS_LABELS, formatDay, plural } from '../../components/labels.js';
 import { LensDot } from '../inbox/parts.jsx';
@@ -27,9 +28,7 @@ export default function Settings({ context }) {
 
   return (
     <main className="dwr-page dwr-page--narrow">
-      <header className="dwr-page__bar">
-        <h1 className="dwr-page__h1">Settings</h1>
-      </header>
+      <PageBar title="Settings" />
       <p className="dwr-page__intro">
         Each inbox receives the proposals of one repository. Accept creates the Jira issue in the project and issue type
         set here; the Accept dialog can override it for one proposal.

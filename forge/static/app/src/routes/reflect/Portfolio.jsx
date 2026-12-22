@@ -22,7 +22,7 @@ export function Portfolio({ inboxes, onOpen }) {
     }));
     return rows;
   }, [keys.join('|')]);
-  if (r.status === 'loading') return <div className="dw-skel dw-skel-card" role="status" aria-label="Loading every project" style={{ margin: 32 }} />;
+  if (r.status === 'loading') return <div className="dw-skel dw-skel-card" role="status" aria-label="Loading every project" />;
   if (r.status === 'error') return <ErrorState what="The portfolio" error={r.error} onRetry={r.reload} />;
   const rows = r.data.map((x) => ({ ...x, inbox: inboxes.find((i) => i.project_key === x.key) }));
   const ok = rows.filter((x) => x.data);
@@ -46,12 +46,12 @@ export function Portfolio({ inboxes, onOpen }) {
   return (
     <div className="dwr-port">
       <div className="dwr-kpis" aria-hidden="true">
-        <div className="dwr-kpi dwr-kpi--brand">
+        <div className="dwr-kpi">
           <span className="dwr-kpi__label">Projects</span>
           <span className="dwr-kpi__value">{rows.length}</span>
           <span className="dwr-kpi__note">{open} open proposals waiting</span>
         </div>
-        <div className="dwr-kpi dwr-kpi--good">
+        <div className="dwr-kpi">
           <span className="dwr-kpi__label">Accepted, all projects</span>
           <span className="dwr-kpi__value">{pct(accepted, proposed)}</span>
           <span className="dwr-kpi__note">{accepted} of {proposed} proposals</span>

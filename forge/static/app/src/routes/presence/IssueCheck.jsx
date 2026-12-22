@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { AskDowser } from '../../components/AskDowser.jsx';
 import { Button } from '../../components/ui.jsx';
+import { TEST } from '../check/model.js';
 import { repoName } from './verdicts.js';
 import { useCheck } from './useCheck.js';
 import { Checked, CodeQuote, LiveStage, NotLoaded, ProofLine, RepoForm, StruckQuotes, VerdictHead } from './parts.jsx';
@@ -57,6 +58,9 @@ export default function IssueCheck({ context }) {
           )}
           <StruckQuotes quotes={c.result.struckQuotes} />
           <ProofLine result={c.result} />
+          {c.result.verdict === 'built' && c.result.applied?.as !== 'close' && (
+            <p className="pz-decide">If you agree, close this ticket. If not, leave it open. Dowser can be wrong: in our test it called {TEST.wrong} of {TEST.of} unfinished tickets done.</p>
+          )}
           {c.problem && <p className="pz-problem" role="alert">The new check gave no verdict. {c.problem}</p>}
           <Checked result={c.result}>{!moving && again('Check again')}</Checked>
           {issueKey && <AskDowser compact prompt={`Is ${issueKey} already done?`} />}

@@ -1,7 +1,7 @@
 // @ts-check
 // The one step that writes to Jira. The dialog says exactly what will happen and to which tickets, does it in view, and
 // reports each ticket: a failure stays here with its reason, never behind a closed dialog.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '../../api.js';
 import { Button, Dialog } from '../../components/ui.jsx';
 import { count, sentence } from './model.js';
@@ -42,6 +42,14 @@ export function ApplyDialog({ runId, action, tickets, onApplied, onClose }) {
     } catch (e) { setBroke(sentence(/** @type {any} */ (e)?.message ?? 'Jira did not answer')); }
     setBusy(false);
   }
+  // the server's own words, so what is read here is what gets posted; without them there is nothing to agree to
+  const [post, setPost] = useState(/** @type {{text?: string, error?: string}} */ ({}));
+  const sample = tickets[0].key;
+  const read = useCallback(() => {
+    setPost({});
+    return call('audit.preview', { run_id: runId, key: sample }).then((r) => setPost({ text: r.text }), (e) => setPost({ error: sentence(e?.message ?? 'Dowser did not answer') }));
+  }, [runId, sample]);
+  useEffect(() => { read(); }, [read]);
   const undone = tickets.filter((t) => !results[t.key]?.ok).map((t) => t.key);
   // what needs a person comes first once the work is over
   const shown = asked && !busy ? [...tickets].sort((a, b) => Number(Boolean(results[a.key]?.ok)) - Number(Boolean(results[b.key]?.ok))) : tickets;
@@ -51,17 +59,20 @@ export function ApplyDialog({ runId, action, tickets, onApplied, onClose }) {
     <Dialog title={title} onClose={() => { if (!busy) onClose(); }} footer={(
       <>
         <span ref={safe} className="dck-dlg__safe"><Button onClick={onClose} disabled={busy}>{asked && !busy ? 'Done' : 'Cancel'}</Button></span>
-        {(!asked || busy) && <Button appearance="primary" busy={busy} onClick={() => apply(tickets.map((t) => t.key))}>{busy ? `${list.length} of ${n}` : close ? `Close ${n} with proof` : `Comment on ${n}`}</Button>}
+        {(!asked || busy) && <Button appearance="primary" busy={busy} disabled={post.text === undefined} onClick={() => apply(tickets.map((t) => t.key))}>{busy ? `${list.length} of ${n}` : close ? `Close ${n} with proof` : `Comment on ${n}`}</Button>}
         {asked && !busy && undone.length > 0 && <Button appearance="primary" onClick={() => apply(undone)}>Try {undone.length === 1 ? 'it' : `the ${undone.length}`} again</Button>}
       </>
     )}>
       {!asked && !busy && (
         <>
-          <p>For each ticket below:</p>
-          <ol className="dck-dlg__steps">
-            <li>Dowser adds a comment with the quoted lines and links to the code.</li>
-            {close && <li>The ticket moves to done, as you.</li>}
-          </ol>
+          <p>Dowser adds one comment to {n > 1 ? 'each' : 'the'} ticket, with the quoted lines and links to the code{close && `, then moves ${n > 1 ? 'each' : 'the'} ticket to done, as you`}.</p>
+          <section className="dck-post" aria-labelledby="dck-post-h">
+            <h3 id="dck-post-h">This is what Dowser will post{n > 1 && ` on ${sample}`}</h3>
+            {post.text !== undefined && <div className="dck-post__text" tabIndex={0} role="group" aria-label="The comment">{post.text}</div>}
+            {post.error && <div className="dck-post__bad" role="alert"><p>The comment could not be shown, so nothing can be posted yet. {post.error}</p><Button compact onClick={read}>Retry</Button></div>}
+            {post.text === undefined && !post.error && <div className="dck-post__wait" role="status" aria-label="Loading the comment"><span className="dw-skel" /><span className="dw-skel" /><span className="dw-skel" /></div>}
+          </section>
+          <p className="dck-dlg__fine">People watching these tickets may be notified.</p>
         </>
       )}
       <p className="dw-visually-hidden" role="status">{busy ? `${list.length} of ${n} finished` : asked ? title : ''}</p>

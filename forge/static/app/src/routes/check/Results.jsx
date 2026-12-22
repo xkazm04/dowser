@@ -8,9 +8,10 @@ import { Button } from '../../components/ui.jsx';
 import { inboxUrl } from '../../components/deeplink.js';
 import { safeHref } from '../../safeHref.js';
 import FieldMap, { VerdictMark } from '../../field/FieldMap.jsx';
+import { isExample } from '../../replay/example.js';
 import { Prose } from './Prose.jsx';
 import { ApplyDialog } from './ApplyDialog.jsx';
-import { MEANS, ORDER, WORD, codeUrl, count, countOf, headline, linesOf, listText, proofText, quotesSaid, sameLine, TEST, sentence, span, ticketsOf, when } from './model.js';
+import { MEANS, ORDER, WORD, codeUrl, count, countOf, easiestFirst, headline, linesOf, listText, proofText, quotesSaid, sameLine, TEST, sentence, span, ticketsOf, when } from './model.js';
 
 /** The Jira site's address, for links to issues made here. */
 const Site = createContext('');
@@ -28,10 +29,10 @@ export function Out({ href, children, className, label }) {
 }
 
 /**
- * @param {{context: any, field: import('../../field/state.js').FieldState, run?: any, items?: any[], gaps?: any[], unsaved?: string, onRetry?: () => void,
+ * @param {{context: any, field: import('../../field/state.js').FieldState, run?: any, items?: any[], gaps?: any[], backlog?: {open: number, checked: number}, perCheck?: number, onNext?: (runId: string) => void, unsaved?: string, onRetry?: () => void,
  *   canClose: boolean, projects: {key: string, name: string}[], recorded: boolean, headRef: React.RefObject<HTMLHeadingElement | null>, onAgain: () => void, mapHeight: number}} props
  */
-export function Results({ context, field, run, items, gaps, unsaved, onRetry, canClose, projects, recorded, headRef, onAgain, mapHeight }) {
+export function Results({ context, field, run, items, gaps, backlog, perCheck, onNext, unsaved, onRetry, canClose, projects, recorded, headRef, onAgain, mapHeight }) {
   const base = useMemo(() => ticketsOf(items, field), [items, field]);
   const [applied, setApplied] = useState(/** @type {Record<string, any>} */ ({}));
   // a recording's tickets live on another site: their keys are text here, never links
@@ -41,7 +42,8 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
   const h = headline(tickets.length, checked, counts);
   const failed = (run?.status ?? field.status) === 'failed';
   const jira = run?.source === 'jira';
-  const built = tickets.filter((t) => t.verdict === 'built');
+  const built = easiestFirst(tickets.filter((t) => t.verdict === 'built'));
+  const example = !recorded && isExample(run, tickets);
   const pickable = jira && !recorded && !unsaved ? built.filter((t) => !t.applied) : [];
   const action = canClose ? 'close' : 'comment';
 
@@ -51,7 +53,7 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
   // a run over a Jira project files new issues there; a GitHub backlog has no project of its own
   const [target, setTarget] = useState(() => run?.jira_project ?? projects[0]?.key ?? '');
   const create = useCreate(run, target);
-  const may = !recorded && !unsaved && Boolean(target);
+  const may = !recorded && !example && !unsaved && Boolean(target);
   const chosen = pickable.filter((t) => picked.has(t.key));
   const toggle = (/** @type {Set<string>} */ s, /** @type {string} */ k) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; };
   const show = (/** @type {string} */ key) => {
@@ -70,7 +72,7 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
       <section className="dck-stage dck-stage--after" aria-labelledby="dck-head">
         <div className="dck-after">
           <div className="dck-after__copy">
-            <p className="dck-facts"><span>{run?.repo ?? field.repo}</span>{jira && <span>against {run.jira_project}</span>}{run?.source === 'github' && <span>against its GitHub issues</span>}{run?.started_at && <span>{when(run.started_at)}</span>}</p>
+            <p className="dck-facts"><span>{run?.repo ?? field.repo}</span>{jira && <span>against {run.jira_project}</span>}{run?.source === 'github' && <span>{example ? 'against its own backlog, the example' : 'against its GitHub issues'}</span>}{run?.started_at && <span>{when(run.started_at)}</span>}</p>
             <h1 id="dck-head" className={`dck-head${h.tone ? ` dck-v--${h.tone}` : ''}`} tabIndex={-1} ref={headRef}>
               <span className="dck-head__lead">{h.lead} </span>
               <span className="dck-head__main">{h.number && <><strong>{h.number}</strong> </>}{h.rest}</span>
@@ -83,9 +85,10 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
               {typeof ms === 'number' && <>The check took {span(ms)}{typeof usage?.cost_usd === 'number' ? ` and cost $${usage.cost_usd.toFixed(2)}` : ''}.</>}
             </p>
           </div>
-          <div className="dck-after__map"><FieldMap state={field} height={mapHeight} legend={false} onSelectTicket={show} /></div>
+          <div className="dck-after__map"><FieldMap state={field} height={mapHeight} legend={false} fade={0.12} onSelectTicket={show} /></div>
         </div>
         <Bar counts={counts} unchecked={tickets.length - checked} />
+        {backlog && run && perCheck && onNext && !recorded && <Progress backlog={backlog} run={run} perCheck={perCheck} onNext={onNext} />}
       </section>
 
       {unsaved && <div className="dck-note dck-note--warn" role="alert"><p>The saved result could not load: {unsaved} This page shows what the check reported while it ran.</p><Button onClick={onRetry}>Retry</Button></div>}
@@ -112,7 +115,14 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
         </div>
       )}
       {recorded && built.length > 0 && <div className="dck-act dck-act--off"><p>This is a recording, so nothing here changes Jira. <Why /></p></div>}
-      {run?.source === 'github' && !recorded && (
+      {example && (
+        <div className="dck-act dck-act--off">
+          <p>These are Dowser's own tickets, so there is nothing to change in your Jira. On a project of yours, Dowser puts the proof on the ticket, and you decide.</p>
+          <span className="dck-spacer" />
+          <Button onClick={onAgain}>Check your own backlog</Button>
+        </div>
+      )}
+      {run?.source === 'github' && !recorded && !example && (
         <div className="dck-act dck-act--off">
           <p>These are GitHub issues, and Dowser does not write to GitHub.{built.length > 0 && ' Open one to copy its proof, and paste it there.'}</p>
           <span className="dck-spacer" />
@@ -133,11 +143,11 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
               {v === 'real' && counts.real > 1 && <span className="dck-group__do"><Copy label="Copy as a list" text={listText(tickets.filter((t) => t.verdict === v), run)} /></span>}
             </header>
             <ul className="dck-list">
-              {tickets.filter((t) => t.verdict === v).map((t) => (
+              {(v === 'built' ? built : tickets.filter((t) => t.verdict === v)).map((t) => (
                 <Row key={t.key} t={t} run={run} open={open.has(t.key)} onToggle={() => setOpen((s) => toggle(s, t.key))}
                   pick={pickable.some((p) => p.key === t.key) ? { on: picked.has(t.key), set: () => setPicked((s) => toggle(s, t.key)) } : undefined}
                   onComment={jira && !recorded && !unsaved && (v === 'contradicted' || v === 'real') && t.quotes.length > 0 && !t.applied ? () => setAsking({ action: 'comment', tickets: [t] }) : undefined}
-                  copy={run?.source === 'github'} make={may && run?.source === 'github' && v !== 'built' ? create : undefined} />
+                  copy={run?.source === 'github' && !example} make={may && run?.source === 'github' && v !== 'built' ? create : undefined} />
               ))}
             </ul>
           </section>
@@ -158,6 +168,30 @@ export function Results({ context, field, run, items, gaps, unsaved, onRetry, ca
           onClose={() => setAsking(undefined)} />
       )}
     </Site.Provider>
+  );
+}
+
+/**
+ * How far the checks have come through the whole backlog, and the next step. @param {{backlog: {open: number, checked: number}, run: any,
+ *   perCheck: number, onNext: (runId: string) => void}} props
+ */
+function Progress({ backlog, run, perCheck, onNext }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const left = backlog.open - backlog.checked;
+  const n = Math.min(perCheck, left);
+  async function next() {
+    setBusy(true); setProblem('');
+    try { onNext((await call('audit.start', { source: 'jira', jira_project: run.jira_project, repo_url: run.repo_url })).run_id); } catch (e) {
+      setBusy(false); setProblem(sentence(/** @type {any} */ (e)?.message ?? 'The check could not start'));
+    }
+  }
+  return (
+    <div className="dck-far">
+      <p><strong>{backlog.checked.toLocaleString('en-GB')}</strong> of {count(backlog.open, 'open ticket')} checked so far</p>
+      {problem && <p className="dck-far__problem" role="alert">{problem}</p>}
+      {left > 0 && <Button appearance="primary" busy={busy} onClick={next}>{n === 1 ? 'Check the last one' : `Check the next ${n}`}</Button>}
+    </div>
   );
 }
 
@@ -327,7 +361,7 @@ function Gaps({ gaps, tickets, run, recorded, make, context }) {
               <p>{g.why}</p>
               <figure className="dck-quote"><figcaption><Out href={codeUrl(run, g.path, g.line)} label={`${g.path}, line ${g.line}, on GitHub`}>{g.path}<b>:{g.line}</b></Out></figcaption>
                 <Lines q={{ path: g.path, line: g.line, text: g.quote }} /></figure>
-              {near && <p className="dck-gap__near"><span className="dck-key">{near.key}</span> quotes this same line. Compare the two first.</p>}
+              {near && <p className="dck-gap__near"><span className="dck-key">{near.key}</span> quotes this same line.</p>}
               {!recorded && (to || make) && (
                 <div className="dck-gap__do">
                   {to ? <a href={to} onClick={(e) => { e.preventDefault(); router.navigate(to).catch(() => {}); }}>Open {g.ref} in the inbox</a> : <Make id={`gap:${i + 1}`} make={make} />}

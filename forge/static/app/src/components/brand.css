@@ -25,11 +25,7 @@
 .dw-stop-a { stop-color: var(--dw-accent); }
 .dw-stop-b { stop-color: var(--dw-accent-2); }
 
-/* ---- Buttons: the primary action's focus ring carries the signature ------------------------------------------ */
-.dw-btn--primary:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--ds-surface-overlay, #FFFFFF), 0 0 0 4px var(--dw-accent), 0 0 0 6px var(--dw-ink-soft);
-}
+/* ---- Buttons: every control, primary ones too, has the one blue focus ring of theme.css ------------------------ */
 .dw-btn { transition: background-color .12s ease; }
 
 /* ---- Card ---------------------------------------------------------------------------------------------------- */
@@ -94,7 +90,7 @@
 
 /* Triage history notes */
 .dw-note { margin: 2px 0 0; padding: 4px 8px; border-left: 2px solid var(--dw-accent); color: var(--ds-text, #292A2E); }
-.dw-note__k { font-size: 11px; font-weight: 653; text-transform: uppercase; color: var(--ds-text-subtlest, #6B6E76); margin-right: 6px; }
+.dw-note__k { font-size: 12px; font-weight: 600; color: var(--ds-text-subtlest, #6B6E76); margin-right: 6px; }
 
 /* Rendered issue preview (Accept dialog) */
 .dw-md { font-size: 13px; line-height: 20px; }

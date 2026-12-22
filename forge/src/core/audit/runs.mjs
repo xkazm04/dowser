@@ -176,7 +176,7 @@ export async function insertRun(d, r) {
 
 /**
  * Starts a run under the site's limits and hands it to the queue.
- * @param {Deps} d @param {{source: 'jira' | 'github', repo: string, startedBy: string, tickets: Ticket[], jiraProject?: string, trusted?: boolean, gapsTo?: string}} r
+ * @param {Deps} d @param {{source: 'jira' | 'github', repo: string, startedBy: string, tickets: Ticket[], jiraProject?: string, ref?: string, trusted?: boolean, gapsTo?: string}} r
  * @returns {Promise<string>} the run id
  */
 export async function startRun(d, r) {

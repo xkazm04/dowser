@@ -33,9 +33,9 @@
 :root .dwr-ref { font-family: var(--dwr-mono); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 :root .dwr-kbd {
   display: inline-block; font-family: var(--dwr-mono); font-size: 11px; line-height: 14px; padding: 0 4px; margin-left: 4px;
-  border: 1px solid currentColor; border-radius: 3px; opacity: .7; font-weight: 400;
+  border: 1px solid currentColor; border-radius: 3px; font-weight: 400;
 }
-:root .dwr-decide__hint .dwr-kbd { margin: 0 2px 0 0; opacity: 1; border-color: var(--ds-border-bold, #7D818A); }
+:root .dwr-decide__hint .dwr-kbd { margin: 0 2px 0 0; border-color: var(--ds-border-bold, #7D818A); }
 :root .dwr-decide__hint { color: var(--ds-text-subtle, #505258); font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
 :root .dwr-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; background: var(--ds-border-bold, #7D818A); }
 :root .dwr-dot--opportunity { background: var(--dwr-lens-opportunity); }
@@ -58,7 +58,6 @@
   display: flex; align-items: center; gap: 8px; min-height: var(--dwr-bar-h); padding: 8px 16px; box-sizing: border-box; flex-wrap: wrap;
   background: var(--ds-surface, #FFFFFF); border-bottom: 1px solid var(--ds-border, #0B120E24); flex: none;
 }
-:root .dwr-toolbar__mark { display: inline-flex; margin-right: 4px; }
 :root .dwr-field { display: inline-flex; }
 :root .dwr-select {
   font: inherit; height: 32px; padding: 0 24px 0 8px; border: 0; border-radius: 4px; cursor: pointer; color: var(--ds-text, #292A2E);
@@ -67,7 +66,6 @@
 :root .dwr-select { max-width: 128px; text-overflow: ellipsis; }
 /* The inbox picker names the sample in full ("Sample - Dowser self-scan (N open)"): its marker must not be cut off. */
 :root .dwr-select--inbox { max-width: 300px; }
-@media (min-width: 960px) and (max-width: 1199px) { :root .dwr-select--inbox { max-width: 200px; } } /* the one-row toolbar */
 :root .dwr-select:hover { background-color: var(--ds-background-neutral-hovered, #0B120E24); }
 :root .dwr-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: var(--ds-background-neutral, #0515240F); }
 :root .dwr-seg__btn {
@@ -154,7 +152,7 @@
 :root .dwr-mark--reopened { color: var(--ds-text-warning, #9E4C00); }
 :root .dwr-mark--mvp { color: var(--ds-text-success, #4C6B1F); }
 :root .dwr-mark--machine { color: var(--ds-text-subtle, #505258); font-weight: 500; }
-:root .dwr-row .dw-lozenge { font-size: 10px; line-height: 14px; }
+:root .dwr-row .dw-lozenge { flex: none; }
 :root .dwr-sig { display: grid; grid-template-columns: 52px 18px 30px 40px; gap: 8px; align-items: center; justify-items: start; flex: none; }
 :root .dwr-sig__score { font-weight: 653; font-variant-numeric: tabular-nums; color: var(--ds-text, #292A2E); justify-self: end; }
 :root .dwr-sig__score--none { font-weight: 400; color: var(--ds-text-subtlest, #6B6E76); }
@@ -187,7 +185,7 @@
 }
 :root .dwr-ev { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 :root .dwr-ev__item { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 0 12px; }
-:root .dwr-ev__type { font-size: 11px; line-height: 20px; font-weight: 653; text-transform: uppercase; letter-spacing: .02em; color: var(--ds-text-subtle, #505258); }
+:root .dwr-ev__type { font-size: 12px; line-height: 20px; font-weight: 600; color: var(--ds-text-subtle, #505258); }
 :root .dwr-ev__ref { font-family: var(--dwr-mono); font-size: 12px; line-height: 20px; word-break: break-all; }
 :root pre.dwr-code {
   font-family: var(--dwr-mono); font-size: 12px; line-height: 18px; margin: 4px 0 0; padding: 8px 12px; border-radius: 4px;
@@ -210,7 +208,7 @@
 :root .dwr-decide--sticky { position: sticky; bottom: 0; z-index: 1; padding: 12px 16px; }
 
 /* Narrow: the selected row opens in place */
-:root .dwr-inline { padding: 8px 16px 0 20px; background: var(--ds-surface, #FFFFFF); border-left: 2px solid var(--ds-border-selected, #1868DB); }
+:root .dwr-inline { padding: 8px 16px 0 20px; background: var(--ds-surface, #FFFFFF); border-left: 3px solid var(--ds-border-selected, #1868DB); }
 :root .dwr-inline .dwr-decide { margin: 8px -16px 0 -20px; padding-left: 20px; padding-right: 16px; }
 :root .dwr-root:not(.dwr-root--wide) .dwr-toolbar { position: sticky; top: 0; z-index: 5; }
 :root .dwr-root:not(.dwr-root--wide) .dwr-runline { display: none; }
@@ -252,13 +250,10 @@
 :root .dwr-detail--compact .dwr-section, :root .dwr-detail--compact .dwr-more { margin-top: 16px; }
 :root .dwr-detail--compact .dwr-ev__item { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 
-/* ---- Page shell (Learning, Opportunity map, Settings): one bar with the h1 and the inbox, then sections ------
+/* ---- Page shell (Learning, Opportunity map, Settings): the bar (PageBar.jsx, polish.css), then sections ------
    Jira's own page tabs are the navigation, so the shell carries none. */
 :root .dwr-page { max-width: 1120px; padding-bottom: 48px; }
 :root .dwr-page--narrow { max-width: 860px; }
-:root .dwr-page__bar { display: flex; align-items: center; gap: 8px; min-height: var(--dwr-bar-h); padding: 8px 24px; box-sizing: border-box; border-bottom: 1px solid var(--ds-border, #0B120E24); }
-:root .dwr-page__bar .dwr-select { max-width: none; }
-:root .dwr-page__h1 { font-size: 16px; line-height: 20px; font-weight: 653; margin: 0; }
 :root .dwr-page__intro { margin: 20px 24px 0; max-width: 72ch; color: var(--ds-text-subtle, #505258); }
 :root .dwr-page__sub { font-size: 16px; line-height: 20px; font-weight: 653; margin: 32px 24px 12px; }
 :root .dwr-page__body { padding: 0 24px; }
@@ -277,15 +272,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root .dwr-item { transition: none; }
-}
-
-/* The toolbar stays one 48px row down to 960px; the run line gives way (ellipsis) before "?" wraps. Below 960px it
-   wraps to a second row: with the "Pre-triaged" filter its controls need about 910px, and nowrap scrolled sideways.
-   A map cell's area chip and the counts note add width at any size, so with either on the toolbar wraps as well. */
-@media (min-width: 960px) {
-  :root .dwr-toolbar:not(:has(.dwr-chip, .dwr-seg__note)) { flex-wrap: nowrap; }
-  :root .dwr-runline { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  :root .dwr-toolbar > :not(.dwr-runline):not(.dwr-spacer) { flex: none; }
 }
 
 /* ---- Supporting views (artifacts: table, flow, before/after, matrix) ---------------------------------------
@@ -366,14 +352,12 @@
    Accent orange, as the card chip, with the words "Sample data" first: the mark survives a cropped screenshot and is
    never colour alone. Text is ds-text on the orange subtlest surface (token pair, >= 4.5:1 in both modes). */
 :root .dw-sample {
-  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; flex: none; padding: 6px 16px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; flex: none; margin: 12px var(--dw-pad) 0; padding: 8px 8px 8px 16px; border-radius: 8px; box-sizing: border-box;
   background: var(--ds-background-accent-orange-subtlest, #FFF4E5); color: var(--ds-text, #292A2E);
-  border-bottom: 1px solid var(--ds-border-accent-orange, #E06C00); font-size: 13px; line-height: 18px;
+  font-size: 13px; line-height: 18px;
 }
-:root .dwr-page .dw-sample { padding: 6px 24px; }
 :root .dw-sample__tag {
-  flex: none; font-size: 11px; line-height: 16px; font-weight: 653; text-transform: uppercase; letter-spacing: .02em; padding: 0 4px; border-radius: 3px;
-  background: var(--ds-background-accent-orange-subtler, #FCE4A6); color: var(--ds-text-accent-orange-bolder, #5F3811);
+  flex: none; font-weight: 653;
 }
 :root .dw-sample__text { margin: 0; flex: 1 1 420px; min-width: 0; }
 :root .dw-sample__text code { font-size: 12px; }
@@ -389,6 +373,8 @@
 :root .dw-first__h { font-size: 20px; line-height: 24px; font-weight: 653; margin: 0; }
 :root .dw-first__lede { margin: 4px 0 0; color: var(--ds-text-subtle, #505258); max-width: 64ch; }
 :root .dw-first__cards { display: flex; flex-direction: column; gap: 12px; }
+:root .dw-first__more > summary { padding: 8px 4px; font-weight: 653; cursor: pointer; border-radius: 4px; width: fit-content; }
+:root .dw-first__more > .dw-first__cards { margin-top: 8px; }
 :root .dw-first__card {
   display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 12px; padding: 16px 20px; border-radius: 6px;
   border: 1px solid var(--ds-border, #0B120E24); background: var(--ds-surface, #FFFFFF);

@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '../../api.js';
 import { Button, ErrorState, Lozenge, SectionMessage, useAsync } from '../../components/ui.jsx';
+import { PageBar } from '../../components/PageBar.jsx';
 import { EmptyArt } from '../../components/Brand.jsx';
 import {
   LENS_LABELS, RATINGS, RATING_APPEARANCE, RATING_LABELS, REASON_LABELS, STATUS_APPEARANCE, STATUS_LABELS,
@@ -13,7 +14,7 @@ import { BarTrend, HBars, StackedBar } from './charts.jsx';
 import { readDupRate, readyToRate, trustChangeReason, withOutcome, withRule } from './readouts.js';
 import './reflect.css';
 import './learn.css';
-import { LensDot, Spark } from '../inbox/parts.jsx';
+import { LensDot } from '../inbox/parts.jsx';
 import { safeHref } from '../../safeHref.js';
 import { SampleStrip, defaultInbox, inboxOption, sampleShown } from '../../components/SampleStrip.jsx';
 import { ToastRegion } from '../../components/Toast.jsx';
@@ -56,8 +57,7 @@ export default function Reflect({ context }) {
 
   return (
     <main className="dwr-page">
-      <header className="dwr-page__bar">
-        <h1 className="dwr-page__h1">What Dowser learned</h1>
+      <PageBar title="Learning" heading={false}>
         <span className="dwr-spacer" />
         {inboxes.status === 'ready' && inboxes.data.length > 0 && (
           <label className="dwr-field">
@@ -68,8 +68,9 @@ export default function Reflect({ context }) {
             </select>
           </label>
         )}
-      </header>
+      </PageBar>
       {sample && <SampleStrip inbox={sample} context={context} notify={cw.notify} onRemoved={() => { setProjectKey(''); inboxes.reload(); }} />}
+      <h1 className="dwr-page__h1">What Dowser learned</h1>
       {inboxes.status === 'loading' && <div className="dw-skel dw-skel-card" role="status" aria-label="Loading the inboxes" />}
       {inboxes.status === 'error' && <ErrorState what="The inbox list" error={inboxes.error} onRetry={inboxes.reload} />}
       {inboxes.status === 'ready' && inboxes.data.length === 0 && (
@@ -150,7 +151,7 @@ function Kpis({ d }) {
   if (proposed === 0 && !latest && rules.length === 0) return null;
   return (
     <div className="dwr-kpis" aria-hidden="true">
-      <div className="dwr-kpi dwr-kpi--good">
+      <div className="dwr-kpi">
         <span className="dwr-kpi__label">Accepted</span>
         <span className="dwr-kpi__value">{proposed > 0 ? `${Math.round((accepted / proposed) * 100)}%` : '-'}</span>
         <span className="dwr-kpi__note">{accepted} of {proposed} proposals</span>
@@ -160,7 +161,7 @@ function Kpis({ d }) {
         <span className="dwr-kpi__value">{latest?.dup_rate !== undefined ? `${Math.round(latest.dup_rate * 100)}%` : latest ? '0%' : '-'}</span>
         <span className="dwr-kpi__note">{latest ? `${latest.created} new, ${latest.updated} already known` : 'No scan yet'}</span>
       </div>
-      <div className="dwr-kpi dwr-kpi--brand">
+      <div className="dwr-kpi">
         <span className="dwr-kpi__label">Rules learned</span>
         <span className="dwr-kpi__value">{learned}</span>
         <span className="dwr-kpi__note">{offered > 0 ? `${offered} more suggested from your decisions` : 'from repeated decisions'}</span>
@@ -319,7 +320,7 @@ function RuleOffer({ rule, projectKey, onDecided }) {
   return (
     <article className="dwr-need" aria-label={`Offered rule for ${LENS_LABELS[rule.lens] ?? rule.lens}`}>
       <div className="dwr-need__meta">
-        <span className="dwr-need__kicker"><Spark />Dowser suggests a rule</span>
+        <span className="dwr-need__kicker">Dowser suggests a rule</span>
         <LensDot lens={rule.lens} /><span>{LENS_LABELS[rule.lens] ?? rule.lens}</span>
         <span className="dwr-need__when">offered {formatDay(rule.offered_at)}</span>
       </div>

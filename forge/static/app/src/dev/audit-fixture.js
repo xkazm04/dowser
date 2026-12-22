@@ -16,10 +16,13 @@
 //                     open ticket, so its check does not start
 //   &speed=<n>        a started run plays n times faster       &norecording  the recorded run is absent
 //   &recording=real   the player plays the real recording instead of the scripted one
+//   &gaps=<n>             only the first n gaps of the finished run (0 = none)
+//   &backlog=all | none   every open ticket is checked | Jira gave no count (else 23 of 340)
 //   &github=ok | empty | missing | limit | offline   what api.github.com answers (stubbed here, never called)
 // A run started with the button survives a reload of the tab (sessionStorage), as the stored run does on the server.
 
 import real from '../replay/recorded-run.json';
+import { EXAMPLE_REPO, isExample } from '../replay/example.js';
 import { presenceFixture } from './presence-fixture.js';
 
 /**
@@ -155,8 +158,20 @@ function files() {
 function hash(s) { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 const FILES = files();
 
+/** @param {{key: string}[] | undefined} sent */
+const fromExample = (sent) => Boolean(sent?.length) && isExample({ source: 'github', repo: EXAMPLE_REPO }, sent);
+/** The recorded events of these tickets alone: what a check of the example looks like. @param {{key: string}[]} sent @returns {AuditEvent[]} */
+function exampleEvents(sent) {
+  const mine = (/** @type {string} */ key) => sent.some((t) => t.key === key);
+  const list = real.items.filter((i) => mine(i.key));
+  return /** @type {any} */ (real.events.filter((/** @type {any} */ e) => !e.data.key || mine(e.data.key)).map((/** @type {any} */ e, i) => ({
+    ...e, seq: i + 1, data: e.type === 'run.started' ? { ...e.data, tickets: e.data.tickets.filter((/** @type {any} */ t) => mine(t.key)) } : e.type === 'run.finished' ? { ...e.data, counts: counts(/** @type {any} */ (list)) } : e.data,
+  })));
+}
+
 /** @param {{key: string, title: string}[] | undefined} sent @param {string} mode @returns {Scripted[]} */
 function scripted(sent, mode) {
+  if (fromExample(sent)) return /** @type {any} */ (real.items.filter((i) => sent?.some((t) => t.key === i.key)));
   let list = sent ? sent.map((t, i) => ({ ...SCRIPT[i % SCRIPT.length], ...t })) : SCRIPT;
   if (mode === 'zero') list = [];
   if (mode === 'allreal') list = list.filter((t) => t.verdict === 'real');
@@ -240,7 +255,7 @@ const played = new Map();
 /** @param {Stored} s */
 function eventsOf(s) {
   if (s.mode === 'real') return /** @type {any} */ (real.events);
-  const all = played.get(s.id) ?? play(scripted(s.sent, s.mode), s.mode, s.repo);
+  const all = played.get(s.id) ?? (s.sent && fromExample(s.sent) ? exampleEvents(s.sent) : play(scripted(s.sent, s.mode), s.mode, s.repo));
   played.set(s.id, all);
   const now = (Date.now() - s.started) * s.speed;
   return all.filter((e) => e.at_ms <= now);
@@ -257,14 +272,14 @@ function snapshot(s) {
   /** @type {any} */
   const run = { id: s.id, source: s.source, repo: s.repo, repo_url: `https://github.com/${s.repo}`, status: 'running', started_at: new Date(s.started).toISOString(), tickets: list.length };
   if (s.jira_project) run.jira_project = s.jira_project;
-  if (seen.some((e) => e.type === 'repo.mapped')) run.head_sha = SHA;
+  if (seen.some((e) => e.type === 'repo.mapped')) run.head_sha = fromExample(s.sent) ? real.run.head_sha : SHA;
   if (last?.type === 'run.finished') Object.assign(run, { status: 'done', finished_at: new Date(s.started + last.at_ms / s.speed).toISOString(), counts: last.data.counts, usage: last.data.usage, ms: last.data.ms });
   if (last?.type === 'run.failed') Object.assign(run, { status: 'failed', finished_at: new Date(s.started + last.at_ms / s.speed).toISOString(), error: last.data, ...(done.size ? { counts: counts(list.filter((t) => done.has(t.key))) } : {}) });
   const items = list.map((t) => {
     const v = done.get(t.key);
-    const url = s.sent?.find((x) => x.key === t.key)?.url ?? `https://acme.atlassian.net/browse/${t.key}`;
+    const url = s.sent ? s.sent.find((x) => x.key === t.key)?.url : `https://acme.atlassian.net/browse/${t.key}`;
     const struck = t.struck?.length;
-    return { key: t.key, title: t.title, body: t.body, url, ...(v ? { verdict: v.verdict, confidence: v.confidence, headline: v.headline, quotes: v.quotes, ...(struck ? { struck } : {}) } : {}),
+    return { key: t.key, title: t.title, body: t.body, ...(url ? { url } : {}), ...(v ? { verdict: v.verdict, confidence: v.confidence, headline: v.headline, quotes: v.quotes, ...(struck ? { struck } : {}) } : {}),
       ...(applied[t.key] ? { applied: applied[t.key] } : {}) };
   });
   return { run, items, gaps: seen.filter((e) => e.type === 'gap.found').map((e) => e.data) };
@@ -288,6 +303,13 @@ function need(id, params) {
   const s = [stored(params), OTHER].find((x) => x?.id === id);
   if (!s) throw fail('not-found', 'That check does not exist, or it reads a project you cannot see.');
   return s;
+}
+
+/** How far the project's backlog is checked, for a finished run over Jira. @param {Stored} s @param {URLSearchParams} params */
+function backlogOf(s, params) {
+  const how = params.get('backlog');
+  if (how === 'none' || s.source !== 'jira' || snapshot(s).run.status !== 'done') return {};
+  return { backlog: how === 'all' ? { open: 23, checked: 23 } : { open: 340, checked: 23 } };
 }
 
 /** @param {string} key @param {any} p @param {URLSearchParams} params @returns {any} */
@@ -321,13 +343,20 @@ export function auditFixture(key, p, params) {
       const events = seen.filter((e) => e.seq > (p.after ?? 0)).slice(0, 200);
       return { events, status: snapshot(s).run.status, next: events.length ? events[events.length - 1].seq : p.after ?? 0 };
     }
-    case 'audit.get': return snapshot(need(p.run_id, params));
-    case 'audit.latest': return mine && (!p.jira_project || mine.jira_project === p.jira_project) ? snapshot(mine) : { items: [], gaps: [] };
+    case 'audit.get': { const s = need(p.run_id, params); const r = snapshot(s), n = params.get('gaps'); return { ...r, ...(n ? { gaps: r.gaps.slice(0, Number(n)) } : {}), ...backlogOf(s, params) }; }
+    case 'audit.preview': {
+      const { run, items } = snapshot(need(p.run_id, params));
+      const t = items.find((i) => i.key === p.key);
+      if (!t?.verdict || !t.quotes?.length) throw fail('bad-input', 'There is no proof to post for this ticket');
+      const word = { built: 'Already done', contradicted: "Doesn't match the code", real: 'Still real', unclear: "Can't tell" }[/** @type {Verdict} */ (t.verdict)];
+      return { text: [`${word}. ${t.headline}`, ...t.quotes.map((/** @type {any} */ q) => `${q.path}:${q.line}\n${q.text}`), `Checked by Dowser against ${run.repo} at ${String(run.head_sha).slice(0, 7)}. Each quoted line was found in the file.`].join('\n\n') };
+    }
+    case 'audit.latest': return mine && (!p.jira_project || mine.jira_project === p.jira_project) ? { ...snapshot(mine), ...backlogOf(mine, params) } : { items: [], gaps: [] };
     case 'audit.apply': {
       const s = need(p.run_id, params);
       const now = p.keys.slice(0, 3);
       const results = now.map((/** @type {string} */ k) => {
-        if (k === 'SHOP-46' && p.action !== 'create') return { key: k, ok: false, message: 'Jira did not let you move SHOP-46: the workflow asks for a resolution first.' };
+        if (k === 'SHOP-46' && p.action !== 'create') return { key: k, ok: false, message: p.action === 'close' ? 'Jira did not let you move SHOP-46: the workflow asks for a resolution first.' : 'You do not have permission to comment on SHOP-46' };
         const issue_key = p.action === 'create' ? `${p.jira_project ?? s.jira_project ?? 'SHOP'}-${nextIssue++}` : undefined;
         applied[k] = { as: p.action, at: new Date().toISOString(), ...(issue_key ? { issue_key } : {}) };
         return { key: k, ok: true, ...(issue_key ? { issue_key } : {}) };

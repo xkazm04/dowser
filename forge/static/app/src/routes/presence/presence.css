@@ -63,6 +63,8 @@ html[data-color-mode='dark'] .pz-glyph path { stroke: var(--df-stage); }
 .pz-orb::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--df-agent); animation: pz-sonar 1.9s var(--df-ease) infinite; }
 @keyframes pz-sonar { from { opacity: .8; } to { opacity: 0; transform: scale(2); } }
 
+.pz-decide { font-size: 13px; line-height: 19px; color: var(--ds-text, #292A2E); text-wrap: pretty; }
+
 .pz-trail { display: grid; align-content: start; font-size: 12px; line-height: 20px; }
 .pz-trail li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; color: var(--ds-text-subtle, #505258); }
 .pz-trail__what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ds-text, #292A2E); }

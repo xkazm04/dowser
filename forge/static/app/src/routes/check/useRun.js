@@ -10,7 +10,7 @@ import { timeline } from '../../replay/timeline.js';
 /**
  * @typedef {import('../../field/state.js').FieldState} FieldState
  * @typedef {'opening' | 'queued' | 'running' | 'done' | 'failed'} RunState
- * @typedef {{field: FieldState, status: RunState, run?: any, items?: any[], gaps?: any[], lastAt?: number, missing?: string,
+ * @typedef {{field: FieldState, status: RunState, run?: any, items?: any[], gaps?: any[], backlog?: {open: number, checked: number}, lastAt?: number, missing?: string,
  *   trouble?: {message: string, next: number}, unsaved?: string}} Shown
  *   `lastAt` = when the newest event happened (this browser's clock); `missing` = the run cannot be shown at all;
  *   `trouble` = the last poll failed and the next one is due at `next`; `unsaved` = the stored result could not load
@@ -47,7 +47,7 @@ export function useLiveRun(runId) {
     async function finish(/** @type {RunState} */ status) {
       try {
         const r = await call('audit.get', { run_id: runId });
-        set({ status, field: field.status === 'running' ? { ...field, status: status === 'failed' ? 'failed' : 'done', agents: [] } : field, run: r.run, items: r.items, gaps: r.gaps, trouble: undefined, unsaved: undefined });
+        set({ status, field: field.status === 'running' ? { ...field, status: status === 'failed' ? 'failed' : 'done', agents: [] } : field, run: r.run, items: r.items, gaps: r.gaps, backlog: r.backlog, trouble: undefined, unsaved: undefined });
       } catch (e) { set({ status, trouble: undefined, unsaved: message(e) }); }
     }
     async function poll() {

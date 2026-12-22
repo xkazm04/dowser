@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runResolver, runRovo } from '../src/core/app.mjs';
-import { issueStatus, runAudit } from '../src/core/audit/index.mjs';
+import { EXAMPLE_REF, issueStatus, runAudit } from '../src/core/audit/index.mjs';
 import { ModelQuotaError, checkError } from '../src/core/audit/errors.mjs';
 import { LIMITS, TICKET_USD } from '../src/core/audit/types.mjs';
 import { ME, makeDeps, scriptedModel, snapshot } from './helpers.mjs';
@@ -584,4 +584,16 @@ test('tickets sent without an address, as the example’s are: checked, shown, g
   assert.equal(t.d.jira.comments.length, 0);
   const made = await t.call('audit.apply', { run_id: id, action: 'create', keys: ['SHOP-2', 'gap:1'], jira_project: 'SHOP' });
   assert.deepEqual(made.results.map((/** @type {any} */ r) => r.ok), [true, true], JSON.stringify(made));
+});
+
+test('the example is checked at the commit from before its answers were published', async () => {
+  /** @type {any[]} */
+  const opened = [];
+  const t = setup({ repo: { open: async (/** @type {any} */ r) => { opened.push(r); return snapshot(FILES); } } });
+  const tickets = [{ key: 'DWB-1', title: 'One' }];
+  const start = (/** @type {object} */ p) => t.call('audit.start', { source: 'github', repo_url: 'https://github.com/xkazm04/dowser', tickets, ...p });
+  for (const p of [{ example: true, repo_url: 'acme/shop' }, { example: 'yes' }, { example: true, source: 'jira', jira_project: 'SHOP', tickets: undefined }]) assert.equal((await start(p)).error, 'bad-input');
+  const { run_id: id } = await start({ example: true });
+  await runAudit(t.d, id);
+  assert.deepEqual(opened, [{ repo: 'xkazm04/dowser', ref: EXAMPLE_REF }]);
 });

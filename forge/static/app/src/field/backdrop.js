@@ -1,6 +1,6 @@
 // @ts-check
 // The still part of the field map, painted once per size: night, sky grid, the depth lines of the ground water under the
-// files, faint constellations, every file as an unlit star, and folder names. The moving part is stage.js.
+// files, faint constellations, and every file as an unlit star. paintNames writes the folder names, over whatever stage.js has drawn. The moving part is stage.js.
 
 /** @typedef {{stage: string, stage2: string, line: string, ink: string, dim: string, agent: string, core: string, struck: string,
  *   built: string, contradicted: string, real: string, unclear: string, sans: string, mono: string}} Palette */
@@ -85,8 +85,8 @@ export function paintNight(g, w, h, c) {
   skyGrid(g, w, h, c);
 }
 
-/** @param {import('./layout.js').Layout} l @param {number} dpr @param {Palette} c @param {string} labelFont */
-export function paintBackdrop(l, dpr, c, labelFont) {
+/** @param {import('./layout.js').Layout} l @param {number} dpr @param {Palette} c */
+export function paintBackdrop(l, dpr, c) {
   const { w, h } = l, { c: canvas, g } = newCanvas(w, h, dpr);
   paintNight(g, w, h, c);
   if (!l.stars.length) return canvas;
@@ -135,12 +135,11 @@ export function paintBackdrop(l, dpr, c, labelFont) {
       g.strokeStyle = ray; g.lineWidth = 0.9; g.beginPath(); g.moveTo(s.x - dx * len, s.y - dy * len); g.lineTo(s.x + dx * len, s.y + dy * len); g.stroke();
     }
   }
-  g.font = labelFont; g.textBaseline = 'middle';
-  for (const r of l.regions) {
-    if (!r.label) continue;
-    const y = r.label.y + r.label.h / 2, off = g.measureText(r.label.dim).width;
-    if (r.label.dim) inkText(g, r.label.dim, r.label.x, y, alpha(c.dim, 0.72), alpha(c.stage, 0.7));
-    inkText(g, r.label.text, r.label.x + off, y, alpha(c.ink, 0.82), alpha(c.stage, 0.7));
-  }
   return canvas;
+}
+
+/** The folder names, at full strength. @param {CanvasRenderingContext2D} g @param {import('./layout.js').Layout} l @param {Palette} c @param {string} font */
+export function paintNames(g, l, c, font) {
+  g.font = font; g.textBaseline = 'middle'; g.textAlign = 'left';
+  for (const { label } of l.regions) if (label) inkText(g, label.dim + label.text, label.x, label.y + label.h / 2, c.dim, alpha(c.stage, 0.9));
 }

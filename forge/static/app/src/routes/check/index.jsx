@@ -7,9 +7,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { call } from '../../api.js';
 import { Button, useAsync } from '../../components/ui.jsx';
 import { Mark } from '../../components/Brand.jsx';
+import { isExample } from '../../replay/example.js';
 import { loadRecording } from '../../replay/index.js';
 import '../../field/field.css';
 import './check.css';
+import { ticketsPerCheck } from './github.js';
 import { Before, RodArt } from './Before.jsx';
 import { During } from './Stage.jsx';
 import { Results } from './Results.jsx';
@@ -58,7 +60,7 @@ export default function Check({ context }) {
         {here.at !== 'before' && !(here.at === 'run' && working) && <Button onClick={before}>{here.at === 'replay' ? 'Leave the recording' : 'New check'}</Button>}
       </header>
       {here.at === 'before' && <Before options={options} recording={recording} headRef={headRef} stopped={stopped} onReplay={() => go({ at: 'replay' })} onOpen={(id, watched) => go({ at: 'run', id, watched })} />}
-      {here.at === 'run' && <LiveRun key={here.id} id={here.id} context={context} canClose={Boolean(options.data?.can_close)} projects={options.data?.projects ?? []} hint={last?.id === here.id ? last : undefined} headRef={headRef} focusHead={focusHead} onAgain={before} recorded={Boolean(recording)} onReplay={() => go({ at: 'replay' })} onWorking={setWorking} />}
+      {here.at === 'run' && <LiveRun key={here.id} id={here.id} context={context} canClose={Boolean(options.data?.can_close)} projects={options.data?.projects ?? []} perCheck={ticketsPerCheck(options.data)} onNext={(/** @type {string} */ next) => go({ at: 'run', id: next, watched: true })} hint={last?.id === here.id ? last : undefined} headRef={headRef} focusHead={focusHead} onAgain={before} recorded={Boolean(recording)} onReplay={() => go({ at: 'replay' })} onWorking={setWorking} />}
       {here.at === 'replay' && recording && <Replay recording={recording} context={context} headRef={headRef} focusHead={focusHead} onAgain={before} />}
     </main>
   );
@@ -82,7 +84,7 @@ function useSettled(over, watched) {
   return over && settled;
 }
 
-function LiveRun({ id, context, canClose, projects, hint, headRef, focusHead, onAgain, recorded, onReplay, onWorking }) {
+function LiveRun({ id, context, canClose, projects, perCheck, onNext, hint, headRef, focusHead, onAgain, recorded, onReplay, onWorking }) {
   const s = useLiveRun(id);
   const seenRunning = useRef(false);
   if (s.status === 'running' || s.status === 'queued') seenRunning.current = true;
@@ -109,8 +111,8 @@ function LiveRun({ id, context, canClose, projects, hint, headRef, focusHead, on
     <>
       <Announcer field={s.field} on={!after} done={after} />
       {after
-        ? <Results context={context} field={s.field} run={run} items={s.items} gaps={s.gaps} unsaved={s.unsaved} onRetry={s.retry} canClose={canClose} projects={projects} recorded={false} headRef={headRef} onAgain={onAgain} mapHeight={300} />
-        : <During live field={s.field} repo={s.field.repo ?? run?.repo ?? ''} of={run?.jira_project ? `against ${run.jira_project}` : run?.source === 'github' ? 'against its GitHub issues' : ''} height={height} headRef={headRef} now={now}
+        ? <Results context={context} field={s.field} run={run} items={s.items} gaps={s.gaps} backlog={s.backlog} perCheck={perCheck} onNext={onNext} unsaved={s.unsaved} onRetry={s.retry} canClose={canClose} projects={projects} recorded={false} headRef={headRef} onAgain={onAgain} mapHeight={300} />
+        : <During live field={s.field} repo={s.field.repo ?? run?.repo ?? ''} of={run?.jira_project ? `against ${run.jira_project}` : run?.source === 'github' ? (isExample(run, s.field.tickets) ? 'against its own backlog, the example' : 'against its GitHub issues') : ''} height={height} headRef={headRef} now={now}
             elapsed={Number.isFinite(started) && !over ? now - started : undefined} quiet={s.lastAt && !over ? now - s.lastAt : 0} trouble={s.trouble} onRetry={s.retry} opening={s.status === 'opening'} queued={s.status === 'queued'} />}
     </>
   );

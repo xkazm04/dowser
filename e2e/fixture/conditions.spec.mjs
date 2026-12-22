@@ -95,7 +95,7 @@ test('&project=&lens=&area=: the inbox opens filtered, as a map heat cell links'
 // @covers fixture:empty
 test('&empty: the first-run screen and an empty Learning tab', async ({ page }) => {
   await page.goto(at('inbox&empty'));
-  await expect(page.getByRole('heading', { name: 'Start with Dowser', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What should you build next?', level: 2 })).toBeVisible();
   await screen(page, 'empty-inbox');
   await page.goto(at('reflect&empty'));
   await expect(page.getByRole('heading', { name: 'Nothing to learn from yet.' })).toBeVisible();
@@ -113,12 +113,14 @@ test('&empty -> Load the sample: the sample inbox appears with its strip', async
 // @covers fixture:calls resolver:setup.status
 test('&calls=<n>: the setup checklist turns green', async ({ page }) => {
   await page.goto(at('inbox&empty&calls=3'));
+  await page.getByText('Connect a coding agent', { exact: true }).click();
   await expect(page.getByText('3 tool calls have reached Dowser')).toBeVisible();
 });
 
 // @covers fixture:nomcp
 test('&nomcp: the checklist says the MCP address is not known', async ({ page }) => {
   await page.goto(at('inbox&empty&nomcp'));
+  await page.getByText('Connect a coding agent', { exact: true }).click();
   await expect(page.getByText('The MCP server address is not known here; see the app listing.')).toBeVisible();
 });
 

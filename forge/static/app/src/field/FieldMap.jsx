@@ -3,6 +3,7 @@
 // wells up as a spring at the code that proves it. The canvas is a picture; the hidden list beside it carries the same
 // springs for keyboards and screen readers.
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { MARKS, MARK_STROKE } from './marks.js';
 import { Stage } from './stage.js';
 import './field.css';
 
@@ -36,15 +37,13 @@ function readPalette(el) {
     sans: css.fontFamily || 'sans-serif', mono: 'ui-monospace, Menlo, Consolas, monospace' };
 }
 
-/** @param {{verdict: typeof ORDER[number]}} p */
+/** The sign is cut out of the disc, so the mark is right on any background. @param {{verdict: typeof ORDER[number]}} p */
 export function VerdictMark({ verdict }) {
-  const c = 'currentColor';
+  const id = useId();
   return (
-    <svg className={`df-mark df-mark--${verdict}`} viewBox="-12 -12 24 24" aria-hidden="true">
-      {verdict === 'built' ? <><circle r="5.2" fill={c} /><circle r="9.5" fill="none" stroke={c} strokeWidth="1.8" /></>
-        : verdict === 'contradicted' ? <path d="M0-10.5 2.1-2.1 10.5 0 2.1 2.1 0 10.5-2.1 2.1-10.5 0-2.1-2.1Z" fill={c} />
-          : verdict === 'real' ? <><circle r="8" fill="none" stroke={c} strokeWidth="1.8" /><circle r="2.4" fill={c} /></>
-            : <circle r="7.5" fill="none" stroke={c} strokeWidth="1.8" strokeDasharray="2.6 2.8" />}
+    <svg className={`df-mark df-mark--${verdict}`} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <mask id={id}><rect width="16" height="16" fill="#fff" /><path d={MARKS[verdict]} fill="none" stroke="#000" strokeWidth={MARK_STROKE} strokeLinecap="round" strokeLinejoin="round" /></mask>
+      <circle cx="8" cy="8" r="8" fill="currentColor" mask={`url(#${id})`} />
     </svg>
   );
 }
@@ -79,10 +78,11 @@ function Tip({ hit, state, width, height }) {
 
 /**
  * The living map of the repository. Fills its container's width.
- * @param {{state: import('./state.js').FieldState, height?: number, selectedKey?: string, onSelectTicket?: (key: string) => void, legend?: boolean}} props
- *   `legend` false hides the key of verdict marks (shown by default from 760 px).
+ * @param {{state: import('./state.js').FieldState, height?: number, selectedKey?: string, onSelectTicket?: (key: string) => void, legend?: boolean, fade?: number}} props
+ *   `legend` false hides the key of verdict marks (shown by default from 760 px). `fade` is the share of the
+ *   width over which the drawing comes out of the dark at the left; names and marks stay at full strength.
  */
-export default function FieldMap({ state, height, selectedKey, onSelectTicket, legend = true }) {
+export default function FieldMap({ state, height, selectedKey, onSelectTicket, legend = true, fade = 0 }) {
   const box = useRef(/** @type {HTMLDivElement | null} */ (null)), canvas = useRef(/** @type {HTMLCanvasElement | null} */ (null));
   const stage = useRef(/** @type {Stage | null} */ (null));
   const [width, setWidth] = useState(0);
@@ -105,6 +105,7 @@ export default function FieldMap({ state, height, selectedKey, onSelectTicket, l
     return () => { calm.removeEventListener('change', onCalm); watch.disconnect(); s.destroy(); stage.current = null; };
   }, []);
   useEffect(() => { stage.current?.setLegend(legend); }, [legend]);
+  useEffect(() => { stage.current?.setFade(fade); }, [fade]);
   // The state goes in first, so the first size already lays out the right files.
   useEffect(() => { stage.current?.setState(state); }, [state]);
   useEffect(() => { if (width) stage.current?.resize(width, tall, Math.min(2, window.devicePixelRatio || 1)); }, [width, tall]);

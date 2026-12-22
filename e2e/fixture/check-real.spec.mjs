@@ -66,6 +66,7 @@ test('who closes is said with the measured number and its source', async ({ page
 
 test('a long ticket opens short, unfolds, and shows its code as code', async ({ page }) => {
   await page.goto(at('check&run=real'));
+  await page.getByRole('button', { name: /DWB-1 / }).click();
   const row = page.locator('#dck-t-DWB-1');
   await expect(row.getByText('Load Settings in parts')).toBeVisible();
   await expect(row.getByText('Done means:')).toHaveCount(0);

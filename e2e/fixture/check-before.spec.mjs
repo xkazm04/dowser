@@ -1,6 +1,7 @@
 // @ts-check
 // The backlog check before a run: one question, two inputs, one button, and no dead end. An empty Jira still has the
 // repository's own GitHub issues and the recorded check (audit-fixture.js `&noprojects`, `&live=`, `&github=`).
+import { readFileSync } from 'node:fs';
 import { expect, needEnv, screen, test } from '../lib/guard.mjs';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -11,19 +12,56 @@ const watch = (/** @type {Page} */ page) => page.getByRole('button', { name: 'Wa
 // @covers route:check resolver:audit.options
 test('the page asks one question and offers one check', async ({ page }) => {
   await page.goto(at('check'));
+  await page.getByLabel('Backlog', { exact: true }).selectOption('jira:SHOP');
   await expect(page.getByRole('heading', { level: 1, name: 'How much of your backlog is still true?' })).toBeVisible();
   await expect(page.getByLabel('Backlog', { exact: true })).toHaveValue('jira:SHOP');
   await expect(page.getByLabel('Public repository')).toHaveValue('https://github.com/acme/shop');
   await expect(go(page)).toBeEnabled();
   await expect(watch(page)).toBeVisible();
-  await expect(page.getByText('Up to 12 open tickets, the most recently active first.')).toBeVisible();
+  await expect(page.getByText('Checks up to 12 open tickets, the longest untouched first. The next check takes the next ones.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Already done' })).toBeVisible();
   await screen(page, 'check-before');
 });
 
-test('without a Jira project the repository\'s own issues are the backlog', async ({ page }) => {
+test('a first check starts on the example, also on a site with projects: it needs one click', async ({ page }) => {
+  await page.goto(at('check'));
+  await expect(page.getByLabel('Backlog', { exact: true })).toHaveValue('example');
+});
+
+test('an empty site starts on Dowser\'s own backlog, live, and promises nothing it cannot do', async ({ page }) => {
+  /** @type {string[]} */
+  const asked = [];
+  page.on('request', (r) => { if (r.url().includes('api.github.com')) asked.push(r.url()); });
+  await page.goto(at('check&noprojects&speed=60'));
+  await expect(page.getByLabel('Backlog', { exact: true })).toHaveValue('example');
+  await expect(page.getByLabel('Public repository')).toHaveValue('https://github.com/xkazm04/dowser');
+  await expect(page.getByLabel('Public repository')).not.toBeEditable();
+  await expect(page.getByText("Try it on Dowser's own backlog: 12 real tickets, some already finished, against its code of 21 December 2026.")).toBeVisible();
+  await go(page).click();
+  await expect(page.getByRole('heading', { level: 1, name: /12 tickets\. 5 are already done\./ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("These are Dowser's own tickets, so there is nothing to change in your Jira.")).toBeVisible();
+  await expect(page.getByRole('button', { name: /Comment|Close \d|Create the issue|Copy the proof/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /DWB-/ })).toHaveCount(0);
+  expect(asked).toEqual([]);
+  await page.getByRole('button', { name: 'Check your own backlog' }).click();
+  await expect(go(page)).toBeVisible();
+});
+
+test('the example is copied from the recording unchanged, and does not say what is finished', () => {
+  const json = (/** @type {string} */ name) => JSON.parse(readFileSync(new URL(`../../forge/static/app/src/replay/${name}`, import.meta.url), 'utf8'));
+  const { tickets } = json('example-backlog.json');
+  const from = new Map(json('recorded-run.json').items.map((/** @type {any} */ i) => [i.key, i]));
+  expect(tickets).toHaveLength(12);
+  for (const t of tickets) {
+    const { key, title, body } = /** @type {any} */ (from.get(t.key));
+    expect(t).toEqual({ key, title, body });
+  }
+});
+
+test('a repository\'s own GitHub issues are a backlog too', async ({ page }) => {
   await page.goto(at('check&noprojects&speed=40'));
-  await expect(page.getByLabel('Backlog', { exact: true })).toHaveValue('github');
+  await page.getByLabel('Backlog', { exact: true }).selectOption('github');
+  await expect(page.getByText('Checks up to 12 open issues, the most recently active first.')).toBeVisible();
   await go(page).click();
   await expect(page.getByRole('heading', { level: 1, name: /12 tickets\. 5 are already done\./ })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Dowser does not write to GitHub')).toBeVisible();
@@ -41,6 +79,7 @@ for (const [how, says] of REFUSALS) {
   test(`GitHub answers "${how}": plain words, and the form stays`, async ({ page }) => {
     // Chromium logs nothing here: the fixture answers api.github.com itself
     await page.goto(at(`check&noprojects&github=${how}`));
+    await page.getByLabel('Backlog', { exact: true }).selectOption('github');
     await go(page).click();
     await expect(page.getByRole('alert')).toHaveText(says);
     await expect(go(page)).toBeEnabled();
@@ -49,6 +88,7 @@ for (const [how, says] of REFUSALS) {
 
 test('a repository that is not one is refused beside its field, and the field takes the focus', async ({ page }) => {
   await page.goto(at('check'));
+  await page.getByLabel('Backlog', { exact: true }).selectOption('jira:SHOP');
   await page.getByLabel('Public repository').fill('https://example.com/a/b');
   await go(page).click();
   await expect(page.getByRole('alert')).toContainText('Give a public GitHub repository');
@@ -60,7 +100,9 @@ test('a project with no open ticket says so', async ({ page }) => {
   await page.goto(at('check'));
   await page.getByLabel('Backlog', { exact: true }).selectOption('jira:OPS');
   await go(page).click();
-  await expect(page.getByRole('alert')).toHaveText('OPS has no open tickets to check.');
+  await expect(page.getByRole('alert')).toHaveText("OPS has no open tickets to check. Try Dowser's own backlog");
+  await page.getByRole('button', { name: "Try Dowser's own backlog" }).click();
+  await expect(page.getByLabel('Backlog', { exact: true })).toHaveValue('example');
 });
 
 /** @type {[string, RegExp][]} */
@@ -120,6 +162,7 @@ test('the last check of the picked project is one press away', async ({ page }) 
 // @covers fail:audit.latest
 test('the last check cannot load: said quietly, the check still starts', async ({ page }) => {
   await page.goto(at('check&fail=audit.latest'));
+  await page.getByLabel('Backlog', { exact: true }).selectOption('jira:SHOP');
   await expect(page.getByText(/The last check of this project could not load: The audit\.latest resolver is unavailable/)).toBeVisible();
   await expect(go(page)).toBeEnabled();
 });

@@ -120,7 +120,7 @@ export function presenceFixture(key, payload, params) {
     if (state === 'running') delete r.finished_at;
     const items = backlog(state);
     if (state === 'done') for (const i of items.slice(0, 6)) i.applied = { as: 'close', at: ago(100) };
-    return { run: r, items, gaps: [] };
+    return { run: r, items, gaps: [], ...(state === 'done' ? { backlog: { open: 340, checked: 23 } } : {}) };
   }
   if (key === 'audit.issue') {
     if (started) {

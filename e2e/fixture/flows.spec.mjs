@@ -62,5 +62,5 @@ test('inbox: removing the sample says so and leaves the first-run screen', async
   await page.getByRole('button', { name: 'Remove sample data' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove sample data' }).click();
   await expect(page.getByText(/^Sample removed\./)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Start with Dowser', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What should you build next?', level: 2 })).toBeVisible();
 });

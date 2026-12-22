@@ -9,6 +9,7 @@ const h1 = (/** @type {Page} */ page) => page.getByRole('heading', { level: 1 })
 // @covers resolver:audit.start resolver:audit.events
 test('a check starts, survives a reload and ends on the number', async ({ page }) => {
   await page.goto(at('check&speed=5'));
+  await page.getByLabel('Backlog', { exact: true }).selectOption('jira:SHOP');
   await page.getByRole('button', { name: 'Check the backlog' }).click();
   await expect(h1(page)).toHaveText(/\d+ of 23 tickets checked/);
   await expect(h1(page)).toBeFocused();
@@ -53,6 +54,7 @@ const ENDS = [
 for (const [next, title, text] of ENDS) {
   test(`a check that ends "${next}" says why and offers the ways on`, async ({ page }) => {
     await page.goto(at(`check&next=${next}`));
+    await page.getByLabel('Backlog', { exact: true }).selectOption('jira:SHOP');
     await page.getByRole('button', { name: 'Check the backlog' }).click();
     await expect(h1(page)).toHaveText(title, { timeout: 10_000 });
     await expect(page.getByRole('alert')).toContainText(text);
@@ -77,6 +79,6 @@ test('the recording is labelled, plays at 4x, skips to the end, and changes noth
   // the recorded tickets are on another site, so only the code links out
   await expect(page.getByRole('heading', { name: 'The ticket asks' })).toBeVisible();
   await expect(page.getByRole('link', { name: /SHOP-/ })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'services/cart/src/merge.ts, line 41, on GitHub' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'services/orders/src/invoice.ts, line 24, on GitHub' })).toBeVisible();
   await expect(page.getByRole('button', { name: /with proof|Comment the proof|Create the issue/ })).toHaveCount(0);
 });

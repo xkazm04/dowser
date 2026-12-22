@@ -11,9 +11,8 @@ test('the number leads, and the first done ticket shows its proof', async ({ pag
   await page.goto(at('check&run=done&canclose'));
   await expect(h1(page)).toHaveText(/23 tickets\. 9 are already done\./);
   await expect(page.getByRole('button', { name: "3 Doesn't match the code, go to the list" })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Open SHOP-12' })).toBeVisible();
-  await expect(page.getByText('Merge the guest cart into the account cart at sign-in')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'services/cart/src/merge.ts, line 41, on GitHub' })).toHaveAttribute('href', /github\.com\/acme\/shop\/blob\/[0-9a-f]{40}\/services\/cart\/src\/merge\.ts#L41$/);
+  await expect(page.getByRole('link', { name: 'Open SHOP-24' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'services/orders/src/invoice.ts, line 24, on GitHub' })).toHaveAttribute('href', /github\.com\/acme\/shop\/blob\/[0-9a-f]{40}\/services\/orders\/src\/invoice\.ts#L24$/);
   await screen(page, 'check-after');
 });
 
@@ -31,7 +30,7 @@ test('close with proof: preselected, confirmed, and reported per ticket', async 
   await page.getByRole('button', { name: 'Close 9 with proof' }).click();
   const dialog = page.getByRole('dialog', { name: 'Close 9 tickets with proof?' });
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await expect(dialog.getByText('The ticket moves to done, as you.')).toBeVisible();
+  await expect(dialog.getByText(/links to the code, then moves each ticket to done, as you\.$/)).toBeVisible();
   await expect(dialog.getByRole('list', { name: 'Tickets' }).getByRole('listitem')).toHaveCount(9);
   await dialog.getByRole('button', { name: 'Close 9 with proof' }).click();
   const after = page.getByRole('dialog', { name: '8 of 9 closed' });
@@ -50,7 +49,7 @@ test('closing off: nothing is preselected, one line says why, and the proof can 
   await page.getByRole('checkbox', { name: /^Select SHOP-12/ }).check();
   await page.getByRole('button', { name: 'Comment the proof on 1' }).click();
   const dialog = page.getByRole('dialog', { name: 'Comment the proof on 1 ticket?' });
-  await expect(dialog.getByText('moves to done')).toHaveCount(0);
+  await expect(dialog.getByText('to done')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Comment on 1' }).click();
   await expect(page.getByRole('dialog', { name: 'Proof added to 1 ticket' })).toBeVisible();
 });
@@ -120,3 +119,65 @@ for (const width of [1440, 1024, 720]) {
     }
   });
 }
+
+// @covers resolver:audit.preview
+test('the confirm shows the very comment, and says who may hear of it', async ({ page }) => {
+  await page.goto(at('check&run=done'));
+  await page.getByRole('checkbox', { name: /^Select SHOP-12/ }).check();
+  await page.getByRole('button', { name: 'Comment the proof on 1' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'This is what Dowser will post' })).toBeVisible();
+  await expect(dialog.getByRole('group', { name: 'The comment' })).toContainText('services/cart/src/merge.ts:41');
+  await expect(dialog.getByText('Dowser adds one comment to the ticket, with the quoted lines and links to the code.')).toBeVisible();
+  await expect(dialog.getByText('People watching these tickets may be notified.')).toBeVisible();
+});
+
+// @covers fail:audit.preview
+test('no preview, no posting: the reason, a retry, and the confirm stays off', async ({ page }) => {
+  await page.goto(at('check&run=done&fail=audit.preview'));
+  await page.getByRole('button', { name: 'Comment the proof on all 9' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toContainText('The audit.preview resolver is unavailable (fixture).');
+  await expect(dialog.getByRole('button', { name: 'Comment on 9' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Retry' })).toBeVisible();
+});
+
+test('a comment that Jira refuses says it is the comment', async ({ page }) => {
+  await page.goto(at('check&run=done'));
+  await page.getByRole('button', { name: 'Comment the proof on all 9' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Comment on 9' }).click();
+  await expect(page.getByRole('dialog').getByText('You do not have permission to comment on SHOP-46.')).toBeVisible();
+});
+
+test('a large backlog: how far it is, and the next check in one press', async ({ page }) => {
+  await page.goto(at('check&run=done'));
+  await expect(page.getByText('23 of 340 open tickets checked so far')).toBeVisible();
+  await page.getByRole('button', { name: 'Check the next 12' }).click();
+  await expect(h1(page)).toHaveText(/tickets checked|^Reading/);
+});
+
+test('nothing left to check offers no next check; no count says nothing', async ({ page }) => {
+  await page.goto(at('check&run=done&backlog=all'));
+  await expect(page.getByText('23 of 23 open tickets checked so far')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Check the next/ })).toHaveCount(0);
+  await page.goto(at('check&run=done&backlog=none'));
+  await expect(page.getByText('Another 9 are still real.')).toBeVisible();
+  await expect(page.getByText('checked so far')).toHaveCount(0);
+});
+
+test('the next check cannot start: the reason stands beside the button', async ({ page }) => {
+  await page.goto(at('check&run=done&fail=audit.start'));
+  await page.getByRole('button', { name: 'Check the next 12' }).click();
+  await expect(page.getByRole('alert')).toHaveText('The audit.start resolver is unavailable (fixture).');
+});
+
+test('what may be missing: one card, two cards, or no section', async ({ page }) => {
+  for (const n of [2, 1]) {
+    await page.goto(at(`check&run=done&gaps=${n}`));
+    await expect(page.locator('.dck-gap')).toHaveCount(n);
+    await screen(page, `check-gaps-${n}`);
+  }
+  await page.goto(at('check&run=done&gaps=0'));
+  await expect(page.getByText('Another 9 are still real.')).toBeVisible();
+  await expect(page.getByText('What the backlog may be missing')).toHaveCount(0);
+});

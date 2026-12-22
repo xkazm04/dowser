@@ -2,8 +2,9 @@
 // The moving part of the field map: one canvas, one frame loop that stops when nothing moves. It takes FieldStates and
 // animates the events between two of them; where a jump is too large to animate it settles on the newest state.
 import { applyEvent, emptyField } from './state.js';
-import { boxesTouch, hash01, layoutField, shortestTree } from './layout.js';
-import { alpha, inkText, newCanvas, paintBackdrop } from './backdrop.js';
+import { boxesTouch, hash01, layoutField } from './layout.js';
+import { MARKS, MARK_STROKE } from './marks.js';
+import { alpha, inkText, newCanvas, paintBackdrop, paintNames } from './backdrop.js';
 
 /**
  * @typedef {import('./state.js').FieldState} FieldState
@@ -20,6 +21,8 @@ import { alpha, inkText, newCanvas, paintBackdrop } from './backdrop.js';
 
 /** No event for this long: the agents rest, so a stalled run does not look busy. */
 const REST_MS = 20_000;
+/** The size of a verdict's mark on a full-size map. */
+const MARK_R = 10;
 /** A jump of more events than this settles at once (a reload, "skip to the end"). */
 const JUMP = 48;
 /** All events of one delivery have started within this time. */
@@ -52,7 +55,7 @@ export class Stage {
     /** @type {Effect[]} */ this.effects = [];
     this.lastEventAt = -Infinity; this.wipeAt = -Infinity; this.doneAt = Infinity; this.quiet = 0;
     /** @type {string | undefined} */ this.focus = undefined;
-    this.focusV = 0; this.lastFrame = 0;
+    this.focusV = 0; this.lastFrame = 0; this.fade = 0;
     /** @type {number[]} */ this.frames = [];
     this.tick = this.tick.bind(this);
   }
@@ -73,6 +76,8 @@ export class Stage {
 
   /** Whether the key of marks covers a corner. @param {boolean} on */
   setLegend(on) { if (on !== this.legend) { this.legend = on; this.laidOut = undefined; this.settle(this.target, false); } }
+  /** @param {number} share of the width */
+  setFade(share) { if (share !== this.fade) { this.fade = share; this.wake(); } }
   /** @param {boolean} on */
   setReduced(on) { if (on !== this.reduced) { this.reduced = on; this.settle(this.target, false); } }
   /** The ticket whose way through the code is drawn. @param {string | undefined} key */
@@ -100,12 +105,14 @@ export class Stage {
 
   // --- where things are ---
 
+  nameFont() { return `500 ${this.compact ? 10.5 : 12}px ${this.c.sans}`; }
+
   ready() {
     if (this.laidOut === this.shown.files && this.backdrop) return;
-    const font = `500 ${this.compact ? 10.5 : 12}px ${this.c.sans}`;
+    const font = this.nameFont();
     this.g.font = font;
     this.layout = layoutField(this.shown.files, this.w, this.h, (t) => this.g.measureText(t).width, this.keep());
-    this.backdrop = paintBackdrop(this.layout, this.dpr, this.c, font);
+    this.backdrop = paintBackdrop(this.layout, this.dpr, this.c);
     this.laidOut = this.shown.files;
   }
 
@@ -135,7 +142,7 @@ export class Stage {
   /** The nearest place to `from` that no spring or beacon holds. @param {Spot} from @param {string} seed @returns {Spot} */
   freeSpot(from, seed) {
     const gap = this.compact ? 19 : 34, m = this.compact ? 14 : 26, springs = [...this.springs.values()], taken = [...springs, ...this.beacons];
-    const boxes = [...this.keep(), ...springs.flatMap((s) => (s.box ? [s.box] : []))];
+    const boxes = [...this.keep(), ...springs.flatMap((s) => (s.box ? [s.box] : [])), ...this.layout.regions.flatMap((r) => (r.label ? [r.label] : []))];
     let at = { x: from.x, y: from.y };
     for (let i = 0; i < 90; i++) {
       const d = i ? gap * 0.32 * Math.sqrt(i) : 0, a = i * 2.39996 + hash01(seed) * 6.283;
@@ -410,12 +417,18 @@ export class Stage {
     g.globalCompositeOperation = 'lighter';
     this.drawHeat();
     this.drawEffects(now, false);
-    this.drawConstellation(now);
     this.drawFocus();
     for (const s of this.springs.values()) if (now >= s.born) this.light(this.verdictColor(s.verdict), s.x, s.y, (this.compact ? 19 : 40) * (1 + (s.verdict === 'built' ? 0.5 : 0) * this.quiet) * easeOut((now - s.born) / 700), 0.62 * this.dimmed(s));
     for (const a of this.agents.values()) this.drawTrail(a, now);
     g.globalCompositeOperation = 'source-over';
 
+    if (this.fade > 0) {
+      const dark = g.createLinearGradient(0, 0, w * this.fade, 0);
+      dark.addColorStop(0, c.stage); dark.addColorStop(1, alpha(c.stage, 0));
+      g.fillStyle = dark; g.fillRect(0, 0, w * this.fade, h);
+    }
+    // the folder names come after everything that dims the picture: they must stay readable to the end
+    g.globalAlpha = clamp01(wipe); paintNames(g, this.layout, c, this.nameFont()); g.globalAlpha = 1;
     this.drawSpotlight(now);
     this.drawScars();
     for (const s of this.springs.values()) this.drawSpring(s, now);
@@ -551,23 +564,6 @@ export class Stage {
     g.globalAlpha = 1;
   }
 
-  /** At the end the springs of one verdict become one constellation. @param {number} now */
-  drawConstellation(now) {
-    if (this.doneAt === Infinity || now < this.doneAt) return;
-    const { g } = this, go = easeOut((now - this.doneAt) / 1700), all = [...this.springs.values()];
-    for (const v of VERDICT) {
-      const own = all.filter((s) => s.verdict === v);
-      if (own.length < 2) continue;
-      g.lineWidth = 1.1;
-      for (const [a, b] of shortestTree(own.map((_, i) => i), own)) {
-        const p = own[a], q = own[b], len = Math.hypot(q.x - p.x, q.y - p.y), ux = (q.x - p.x) / len, uy = (q.y - p.y) / len, r = this.compact ? 7 : 13;
-        if (len < r * 2.4 || len > this.w * (this.compact ? 0.34 : 0.2)) continue;
-        g.strokeStyle = alpha(this.verdictColor(v), (v === 'built' ? 0.6 : 0.34) * Math.min(this.dimmed(p), this.dimmed(q)));
-        g.beginPath(); g.moveTo(p.x + ux * r, p.y + uy * r); g.lineTo(p.x + ux * (r + (len - 2 * r) * go), p.y + uy * (r + (len - 2 * r) * go)); g.stroke();
-      }
-    }
-  }
-
   /** The way one ticket was checked: a thread to every file read for it. */
   drawFocus() {
     const s = this.focus ? this.springs.get(this.focus) : undefined, t = s && this.shown.tickets.find((x) => x.key === s.key);
@@ -671,17 +667,16 @@ function hermite(p, now) {
   return { x: p.x0 + (p.x1 - p.x0) * a + p.vx * b, y: p.y0 + (p.y1 - p.y0) * a + p.vy * b };
 }
 
-/** One verdict's mark, also used by the key under the map. @param {CanvasRenderingContext2D} g @param {string} verdict @param {number} x @param {number} y @param {number} k @param {string} color @param {string} night */
-export function drawMark(g, verdict, x, y, k, color, night) {
-  g.fillStyle = color; g.strokeStyle = color; g.lineWidth = 1.8 * Math.min(1, k + 0.15);
-  /** @param {number} r */
-  const ring = (r) => { g.beginPath(); g.arc(x, y, r * k, 0, 6.2832); };
-  ring(9.5); g.fillStyle = alpha(night, 0.72); g.fill(); g.fillStyle = color;
-  if (verdict === 'built') { ring(5.2); g.fill(); ring(9.5); g.stroke(); }
-  else if (verdict === 'contradicted') {
-    g.beginPath();
-    for (let i = 0; i < 8; i++) { const r = (i % 2 ? 3 : 10.5) * k, a = (i * Math.PI) / 4 - Math.PI / 2; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
-    g.closePath(); g.fill();
-  } else if (verdict === 'real') { ring(8); g.stroke(); ring(2.4); g.fill(); }
-  else { g.setLineDash([2.6 * k, 2.8 * k]); ring(7.5); g.stroke(); g.setLineDash([]); }
+/** @type {Map<string, Path2D>} */
+const signs = new Map();
+/** One verdict's mark, the same sign as in the page. @param {CanvasRenderingContext2D} g @param {string} verdict @param {number} x @param {number} y @param {number} k @param {string} color @param {string} night */
+function drawMark(g, verdict, x, y, k, color, night) {
+  const v = /** @type {keyof typeof MARKS} */ (Object.hasOwn(MARKS, verdict) ? verdict : 'unclear');
+  let sign = signs.get(v);
+  if (!sign) { sign = new Path2D(MARKS[v]); signs.set(v, sign); }
+  g.save();
+  g.translate(x, y); g.scale((MARK_R * k) / 8, (MARK_R * k) / 8); g.translate(-8, -8);
+  g.fillStyle = color; g.beginPath(); g.arc(8, 8, 8, 0, 6.2832); g.fill();
+  g.strokeStyle = night; g.lineWidth = MARK_STROKE + 0.3; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(sign);
+  g.restore();
 }

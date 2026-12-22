@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { router } from '@forge/bridge';
 import { call } from '../../api.js';
+import { PageBar } from '../../components/PageBar.jsx';
 import { ErrorState, SectionMessage, SkeletonList, useAsync } from '../../components/ui.jsx';
 import { CardDialog } from '../../components/CardDialog.jsx';
 import { plural } from '../../components/labels.js';
@@ -35,8 +36,7 @@ export default function MapView({ context }) {
 
   return (
     <main className="dwr-page">
-      <header className="dwr-page__bar">
-        <h1 className="dwr-page__h1">Opportunity map</h1>
+      <PageBar title="Opportunity map">
         <span className="dwr-spacer" />
         {inboxes.status === 'ready' && inboxes.data.length > 0 && (
           <label className="dwr-field">
@@ -46,7 +46,7 @@ export default function MapView({ context }) {
             </select>
           </label>
         )}
-      </header>
+      </PageBar>
       {sample && <SampleStrip inbox={sample} context={context} notify={cw.notify} onRemoved={() => { setProjectKey(''); inboxes.reload(); }} />}
       <p className="dwr-page__intro">
         Where the proposals of one repository concentrate, next to how often that code changes and how many people

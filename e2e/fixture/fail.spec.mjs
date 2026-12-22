@@ -94,7 +94,7 @@ const CASES = [
     await page.getByRole('button', { name: 'Remove sample data' }).last().click();
   } },
   // @covers fail:setup.status
-  { key: 'setup.status', hash: 'inbox&empty' },
+  { key: 'setup.status', hash: 'inbox&empty', act: async (page) => { await page.getByText('Connect a coding agent', { exact: true }).click(); } },
 ];
 
 for (const c of CASES) {
