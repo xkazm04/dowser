@@ -236,6 +236,10 @@ suggested example, Dowser's own backlog, and choose Check the backlog. The check
 model budget is used up, choose the recorded check on the same page: a real run, played back with its waits skipped and labelled
 with its date. To check your own tickets, pick a Jira project and any public GitHub repository.
 
+**About the demo backlog.** The 21 tickets in the video, and the 12 of the example, are real proposals from Dowser's own history. We copied
+them into a Jira project for this demo and knew which were finished. Dowser did not. They show how a check works; the 84 cases
+above are the measurement.
+
 **Honest limits.** Public GitHub repositories only; there is no access to private code. A check reads 12 tickets by default and
 25 at most. The app calls GitHub, so it is not eligible for Runs on Atlassian. The hourly model budget is Atlassian's and is shared by all sites
 that use the app.

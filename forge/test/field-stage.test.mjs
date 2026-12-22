@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyEvent, emptyField } from '../static/app/src/field/state.js';
-import { Stage } from '../static/app/src/field/stage.js';
+
+// browser code: loaded by address, so the backend's typecheck (no DOM) does not read it; the UI's own typecheck does
+const { Stage } = await import(new URL('../static/app/src/field/stage.js', import.meta.url).href);
 
 /** A stage that lays out and draws nothing, but plays events as the real one does. @returns {any} */
 function stage() {
