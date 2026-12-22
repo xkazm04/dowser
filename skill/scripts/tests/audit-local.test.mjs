@@ -48,6 +48,9 @@ test('the seeded backlog is checked while the page polls: every ticket gets its 
     const got = await call('audit.get', { run_id });
     assert.equal(got.run.status, 'done', JSON.stringify(got.run));
     assert.deepEqual(got.items.map((/** @type {any} */ i) => [i.title, i.verdict]).sort(), [['Export rows as CSV', 'built'], ['Export rows as PDF', 'real']]);
+    assert.deepEqual(got.items.map((/** @type {any} */ i) => i.title), ['Export rows as CSV', 'Export rows as PDF'], 'the oldest first');
+    assert.deepEqual(got.backlog, { open: 2, checked: 2 });
+    assert.match((await call('audit.preview', { run_id, key: got.items[0].key })).text, /^Looks already done\. It writes CSV\./);
   } finally { open(); await forge.idle(); forge.close(); removeDir(dir); }
 });
 
