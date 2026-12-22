@@ -8,8 +8,8 @@
 //   #byline (Confluence page 90211, two proposals)   &page=<id> another page (48213: one; 1: none)
 //   &project=&lens=&area=  deep link: the inbox opens filtered (the map's heat cells link this way)
 //   &fail=<resolver key>  that key answers {error, message}     &empty  no proposals at all
-//   &failonce=<key>       that key fails only while the page loads (its first second; React's dev StrictMode calls
-//                         twice), so a later Retry succeeds
+//   &failonce=<key>       that key fails for one second from its first call (React's dev StrictMode calls twice), so a
+//                         later Retry succeeds; not from the page's load, which takes longer on a busy machine
 //   <key>:<status>        in fail / failonce: only calls with that status (inbox.list:accepted = the Merge dialog's list)
 //   &slow                 every call takes 1.5 s (to see skeletons)
 //   &delay=<key>:<ms>[,<key>:<ms>]   those keys answer that much later; the others keep their time
@@ -334,13 +334,16 @@ const handlers = {
   },
 };
 
-/** `&fail=` fails every matching call, `&failonce=` those of the page's first second; `key:status` matches one status. */
-const LOADED_AT = Date.now();
+/** `&fail=` fails every matching call, `&failonce=` those within a second of the first; `key:status` matches one status. */
+/** @type {number | undefined} */
+let failingSince;
 function fails(key, payload) {
   const match = (spec) => spec === key || (payload?.status && spec === `${key}:${payload.status}`);
   if (match(params().get('fail'))) return true;
   const once = params().get('failonce');
-  return Boolean(once && match(once) && Date.now() - LOADED_AT < 1000);
+  if (!once || !match(once)) return false;
+  failingSince ??= Date.now();
+  return Date.now() - failingSince < 1000;
 }
 
 /** The extra time `&delay=` gives a key, in ms. */
