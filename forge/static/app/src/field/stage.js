@@ -278,7 +278,12 @@ export class Stage {
     this.shown = applyEvent(this.shown, e);
     this.lastEventAt = now;
     switch (e.type) {
-      case 'run.started': this.effects = []; this.settle(this.shown, false); break;
+      case 'run.started': {
+        // what came in the same delivery still waits; without it the map would never learn of its files
+        const rest = this.queue;
+        this.effects = []; this.settle(this.shown, false); this.queue = rest;
+        break;
+      }
       case 'repo.mapped': this.ready(); this.wipeAt = this.reduced ? -Infinity : now; break;
       case 'ticket.assigned': { const a = this.agent(e.data.agent); a.key = e.data.key; delete a.say; a.sayAt = now; a.liftTo = 20; break; }
       case 'code.searched': {
