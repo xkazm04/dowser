@@ -7,6 +7,7 @@ app:
   id: ari:cloud:ecosystem::app/68371a5c-644f-4311-b1c8-8d9582995796
   runtime:
     name: nodejs22.x
+    memoryMB: 1024
   compatibility:
     jira:
       required: true
@@ -26,6 +27,16 @@ modules:
   sql:
     - key: main
       engine: mysql
+
+  # Backlog check (core/audit): Claude reads the code for each ticket inside a queue consumer; the page polls the stored events.
+  llm:
+    - key: dowser-llm
+      model:
+        - claude
+  consumer:
+    - key: dowser-check-consumer
+      queue: dowser-check-queue
+      function: check-consumer
 
   rovo:mcp:
     - key: dowser-mcp
@@ -174,6 +185,13 @@ modules:
       description: One proposal with its full evidence trail, effort basis, risk and triage history.
       inputs:
         ref: { title: Reference, type: string, required: true, description: The inbox ref (DW-12) or the fingerprint. }
+    - key: dowser_ticket_check
+      name: Check a ticket against the code
+      function: rovo
+      actionVerb: TRIGGER
+      description: Checks one Jira issue against the repository last used for its project and says whether it is already built, still real or does not match the code, with quoted lines. Answers the newest result when one exists.
+      inputs:
+        issue_key: { title: Issue key, type: string, required: true, description: The Jira issue key, for example SHOP-12. }
     - key: dowser_verdict_record
       name: Record a verdict
       function: rovo
@@ -199,6 +217,7 @@ modules:
         - dowser_inbox_list
         - dowser_proposal_explain
         - dowser_verdict_record
+        - dowser_ticket_check
         - dowser_sources_goals
 
   rovo:skill:
@@ -210,6 +229,11 @@ modules:
           - dowser_inbox_list
           - dowser_proposal_explain
 
+  automation:actionProvider:
+    - key: dowser-automation
+      actions:
+        - dowser_ticket_check
+
   jira:globalPage:
     - key: dowser-inbox
       resource: main
@@ -217,6 +241,8 @@ modules:
         function: resolver
       title: Dowser
       pages:
+        - title: Backlog check
+          route: check
         - title: Inbox
           route: inbox
         - title: Opportunity map
@@ -225,6 +251,45 @@ modules:
           route: reflect
         - title: Settings
           route: settings
+
+  jira:issueContext:
+    - key: dowser-issue-check
+      resource: main
+      resolver:
+        function: resolver
+      title: Dowser
+      label: Checked against the code
+      icon: resource:main;icon.svg
+      dynamicProperties:
+        function: issue-check-status
+
+  jira:issueAction:
+    - key: dowser-check-action
+      resource: main
+      resolver:
+        function: resolver
+      viewportSize: large
+      title: Check against the code
+
+  jira:dashboardGadget:
+    - key: dowser-gadget
+      resource: main
+      resolver:
+        function: resolver
+      title: Dowser backlog check
+      description: How much of the backlog is still true, checked against the code.
+      thumbnail: resource:main;icon.svg
+
+  jira:command:
+    - key: dowser-command
+      title: Check the backlog against the code
+      icon: activity
+      keywords:
+        - dowser
+        - stale
+        - backlog
+      target:
+        page: dowser-inbox
 
   jira:issuePanel:
     - key: dowser-evidence
@@ -316,6 +381,11 @@ modules:
       handler: index.issueEvent
     - key: page-event
       handler: index.pageEvent
+    - key: check-consumer
+      handler: index.checkConsumer
+      timeoutSeconds: 900
+    - key: issue-check-status
+      handler: index.issueCheckStatus
 
 resources:
   - key: main
@@ -324,6 +394,16 @@ resources:
     path: rovo
 
 permissions:
+  # The repository archive is read by the consumer, a repository's public issues by the person's own browser. Only the
+  # repository name leaves the site: no Jira text, no user data.
+  external:
+    fetch:
+      backend:
+        - address: codeload.github.com
+          inScopeEUD: false
+      client:
+        - address: api.github.com
+          inScopeEUD: false
   scopes:
     - read:jira-work
     - write:jira-work

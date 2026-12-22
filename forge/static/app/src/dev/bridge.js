@@ -29,7 +29,8 @@
 //   setup.status          &calls=<n> tool calls seen (default 0); &nomcp leaves mcp_url out
 //   &fail=sample.load | sample.remove | setup.status   that call fails
 import { setGlobalTheme } from '@atlaskit/tokens/set-global-theme';
-import { linkQuery } from './link.js';
+import { linkQuery, moduleOf } from './link.js';
+import { auditFixture } from './audit-fixture.js';
 import {
   AREAS, CARDS, GROUP_OF, HISTORY, INBOXES, PROJECTS, PUSHES, REFLECT, SAMPLE_AREAS, SAMPLE_CARDS, SAMPLE_INBOX, SAMPLE_KEY, SAMPLE_PUSH, SAMPLE_REFLECT,
 } from './fixture.js';
@@ -354,7 +355,7 @@ function delayOf(key) {
 export async function invoke(key, payload = {}) {
   await new Promise((r) => setTimeout(r, (params().has('slow') ? 1500 : 150) + delayOf(key)));
   if (fails(key, payload)) return err('unavailable', `The ${key} resolver is unavailable (fixture).`);
-  const h = handlers[key];
+  const h = key.startsWith('audit.') ? (/** @type {any} */ p) => auditFixture(key, p, params()) : handlers[key];
   if (!h) return err('bad-input', `Unknown resolver ${key}.`);
   try {
     return structuredClone(h(payload));
@@ -362,6 +363,17 @@ export async function invoke(key, payload = {}) {
     if (e && typeof e === 'object' && 'error' in e) return e;
     throw e;
   }
+}
+
+/** The context of the check's surfaces outside the global page. @param {string} s @param {any} base @param {string} issue */
+function issueSurface(s, base, issue) {
+  const moduleKey = moduleOf(s);
+  if (s === 'gadget') return { ...base, localId: `${base.localId}${moduleKey}`, moduleKey, extension: { type: 'jira:dashboardGadget', entryPoint: 'view', gadget: { id: '10001' } } };
+  if (s === 'issue-check' || s === 'check-action') {
+    return { ...base, localId: `${base.localId}${moduleKey}`, moduleKey,
+      extension: { type: s === 'issue-check' ? 'jira:issueContext' : 'jira:issueAction', issue: { key: issue, id: '10000' }, project: { key: issue.split('-')[0] } } };
+  }
+  return undefined;
 }
 
 export const view = {
@@ -383,6 +395,8 @@ export const view = {
         extension: { type: 'confluence:contentBylineItem', content: { id: params().get('page') ?? '90211', type: 'page' }, space: { key: 'OPS' } },
       };
     }
+    const shown = issueSurface(s, base, params().get('issue') ?? 'SHOP-101');
+    if (shown) return shown;
     return { ...base, localId: `${base.localId}dowser-inbox`, moduleKey: 'dowser-inbox', extension: { type: 'jira:globalPage', location: `https://acme.atlassian.net/jira/apps/dev/dowser/${s}${linkQuery(params())}` } };
   },
   close: async () => { console.info('[fixture] view.close'); },

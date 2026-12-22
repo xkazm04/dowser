@@ -18,6 +18,9 @@
   },
   "dependencies": {
     "@forge/api": "^8.4.0",
+    "@forge/events": "^3.0.13",
+    "@forge/llm": "^1.1.2",
+    "@forge/realtime": "^1.0.3",
     "@forge/resolver": "^2.0.2",
     "@forge/sql": "^4.0.9"
   },

@@ -12,6 +12,8 @@ import { onIssueEvent } from './core/delivery.mjs';
 import { backfillPageLinks, onPageEvent } from './core/doc-drift.mjs';
 import { confluence, installationId, jira, links, perms, sources, users } from './adapters/atlassian.mjs';
 import { errTag } from './core/util.mjs';
+import { issueStatus, runAudit } from './core/audit/index.mjs';
+import { checkQueue, model, repo } from './adapters/audit.mjs';
 
 // @forge/resolver is CommonJS: tsc (nodenext) sees module.exports, the Forge bundler sees the class.
 /** @type {typeof import('@forge/resolver').default} */
@@ -24,7 +26,7 @@ const Resolver = /** @type {any} */ (ResolverPkg).default ?? ResolverPkg;
 const { ensureSchema, withSchema, markMigrated } = schemaGuard({ runMigrations, installationId, isSchemaBehind });
 
 /** @returns {Deps} */
-const deps = () => ({ db: forgeDb, jira, confluence, sources, links, users, perms, now: () => new Date(), ensureSchema });
+const deps = () => ({ db: forgeDb, jira, confluence, sources, links, users, perms, model, repo, checkQueue, now: () => new Date(), ensureSchema });
 
 /** @param {unknown} context @returns {string | undefined} the caller's Atlassian account id */
 function accountOf(context) {
@@ -69,12 +71,15 @@ for (const key of KEYS) {
     const type = context?.extension?.type;
     const module = context?.moduleKey
       ?? (type === 'jira:issuePanel' ? 'dowser-evidence' : type === 'confluence:contentBylineItem' ? 'dowser-doc-impact'
-        : type === 'confluence:pageBanner' ? 'dowser-doc-banner' : type === 'jira:globalPage' ? 'dowser-inbox' : runtimeModuleKey());
+        : type === 'confluence:pageBanner' ? 'dowser-doc-banner' : type === 'jira:globalPage' ? 'dowser-inbox'
+          : type === 'jira:issueContext' ? 'dowser-issue-check' : type === 'jira:issueAction' ? 'dowser-check-action'
+            : type === 'jira:dashboardGadget' ? 'dowser-gadget' : runtimeModuleKey());
     if (!resolverAllowed(module, key)) {
       console.log(JSON.stringify({ dowser: 'module-denied', module: module ?? 'unknown', key }));
       return { error: 'bad-input', message: `${key} is not available from this Dowser view` };
     }
     // The panel and byline may omit their subject; the module context names it.
+    if ((key === 'audit.issue' || key === 'audit.check') && p.issue_key === undefined) p.issue_key = context?.extension?.issue?.key;
     if (key === 'panel.forIssue' && p.issue_key === undefined) p.issue_key = context?.extension?.issue?.key;
     if ((key === 'byline.forPage' || key === 'byline.draftFix') && p.page_id === undefined) p.page_id = context?.extension?.content?.id;
     return safe(() => runResolver(deps(), key, p, context?.accountId, via), true);
@@ -166,4 +171,26 @@ export async function migrate(_event) {
   } catch (e) {
     console.error(`dowser: page-links backfill failed (${errTag(e)})`);
   }
+}
+
+/**
+ * The backlog check's queue consumer (up to 15 minutes; no person in this context).
+ * @param {{body?: Record<string, any>}} event
+ * @returns {Promise<void>}
+ */
+export async function checkConsumer(event) {
+  const runId = event?.body?.runId;
+  if (typeof runId !== 'string') return;
+  try { await withSchema(() => runAudit(deps(), runId)); } catch (e) { console.error(`dowser: backlog check failed (${errTag(e)})`); }
+}
+
+/**
+ * The issue context panel's status lozenge (dynamicProperties): the verdict word only.
+ * @param {Record<string, any>} payload
+ * @returns {Promise<object>}
+ */
+export async function issueCheckStatus(payload) {
+  const key = payload?.extension?.issue?.key;
+  if (typeof key !== 'string') return {};
+  try { return await withSchema(() => issueStatus(deps(), key)); } catch (e) { console.error(`dowser: issue status failed (${errTag(e)})`); return {}; }
 }

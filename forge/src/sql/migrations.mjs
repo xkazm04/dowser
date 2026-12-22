@@ -304,4 +304,59 @@ export const MIGRATIONS = Object.freeze([
   { name: 'v034_inboxes_delegate_rejects', statement: 'ALTER TABLE inboxes ADD COLUMN delegate_rejects_per_day INT' },
   // The Jira issue a merge of this open item already commented on, so a retry after a failed record posts no second copy.
   { name: 'v035_proposals_merge_comment_on', statement: 'ALTER TABLE proposals ADD COLUMN merge_comment_on VARCHAR(255)' },
+  {
+    name: 'v036_audit_runs',
+    // The backlog check (core/audit/types.mjs). `repo` is owner/name; the *_json columns hold Counts, CheckUsage, Gap[] and the error.
+    statement: `CREATE TABLE IF NOT EXISTS audit_runs (
+  id VARCHAR(64) NOT NULL,
+  source VARCHAR(8) NOT NULL,
+  jira_project VARCHAR(64),
+  repo VARCHAR(191) NOT NULL,
+  head_sha VARCHAR(64),
+  status VARCHAR(16) NOT NULL,
+  started_by VARCHAR(255) NOT NULL,
+  started_at VARCHAR(32) NOT NULL,
+  beat_at VARCHAR(32),
+  finished_at VARCHAR(32),
+  tickets INT NOT NULL,
+  counts_json TEXT,
+  usage_json TEXT,
+  gaps_json TEXT,
+  error_json TEXT,
+  PRIMARY KEY (id)
+)`,
+  },
+  {
+    name: 'v037_audit_items',
+    statement: `CREATE TABLE IF NOT EXISTS audit_items (
+  run_id VARCHAR(64) NOT NULL,
+  ticket_key VARCHAR(64) NOT NULL,
+  ord INT NOT NULL,
+  title TEXT NOT NULL,
+  body MEDIUMTEXT,
+  url TEXT,
+  verdict VARCHAR(16),
+  confidence VARCHAR(8),
+  headline TEXT,
+  quotes_json MEDIUMTEXT,
+  struck INT,
+  checked_at VARCHAR(32),
+  applied_as VARCHAR(16),
+  applied_at VARCHAR(32),
+  applied_issue VARCHAR(64),
+  PRIMARY KEY (run_id, ticket_key)
+)`,
+  },
+  { name: 'v038_audit_items_ticket_ix', statement: 'CREATE INDEX ix_audit_items_ticket ON audit_items (ticket_key, checked_at)' },
+  {
+    name: 'v039_audit_events',
+    statement: `CREATE TABLE IF NOT EXISTS audit_events (
+  run_id VARCHAR(64) NOT NULL,
+  seq INT NOT NULL,
+  at_ms INT NOT NULL,
+  type VARCHAR(24) NOT NULL,
+  data_json MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (run_id, seq)
+)`,
+  },
 ]);

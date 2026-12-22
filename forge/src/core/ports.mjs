@@ -45,7 +45,10 @@
  *   listProjects: () => Promise<{key: string, name: string, issue_types: {id: string, name: string}[]}[]>,
  *   issueStatuses: (keys: string[]) => Promise<Record<string, {name: string, category: 'new' | 'indeterminate' | 'done'}>>,
  *   setIssueProperty?: (issueKey: string, key: string, value: Record<string, string | number>) => Promise<void>,
+ *   closeIssue?: (issueKey: string) => Promise<{status: string}>,
  * }} Jira
+ *  `closeIssue` moves an issue to a done status AS THE USER (Jira's workflow and permissions decide); throws when no
+ *  transition leads to one.
  *  `issueStatuses` reads as the calling user and answers only the keys Jira returned (a missing key is one the user
  *  cannot browse, or gone); it throws on failure.
  *  `labels` (createIssue) is set only on an issue from the sample inbox (`dowser-sample`) or one a delegate accepted
@@ -91,6 +94,26 @@
  */
 
 /**
+ * The backlog check's ports (core/audit).
+ * Model: one turn of a tool-using chat. `args` is parsed; a call whose arguments do not parse carries `args: {}`. Throws
+ * `ModelQuotaError` (core/audit/errors.mjs) on the hourly usage quota, any other error on failure.
+ * @typedef {{type: 'object', properties: Record<string, any>, required?: string[]}} ToolSchema
+ * @typedef {{name: string, description: string, parameters: ToolSchema}} ModelTool
+ * @typedef {{id: string, name: string, args: Record<string, any>}} ToolCall
+ * @typedef {{role: 'user', content: string} | {role: 'assistant', content: string, toolCalls?: ToolCall[]} | {role: 'tool', toolCallId: string, name: string, content: string}} ModelMessage
+ * @typedef {{turn: (r: {model: string, system: string, messages: ModelMessage[], tools: ModelTool[], toolChoice?: 'auto' | 'required' | {name: string}, maxTokens: number}) =>
+ *   Promise<{content: string, toolCalls: ToolCall[], usage: {input: number, output: number}}>}} Model
+ *
+ * Repo: a public repository's text files at one commit. Throws AppError `not-found` or `too-large`.
+ * @typedef {{repo: string, headSha: string, files: Map<string, string>, sizes: Map<string, number>, totalFiles: number}} RepoSnapshot
+ *   `files` holds readable text files; `sizes` every file (the map draws binaries too)
+ * @typedef {{open: (r: {repo: string, ref?: string}) => Promise<RepoSnapshot>}} Repo
+ *
+ * CheckQueue: hands a stored run to the consumer.
+ * @typedef {{push: (m: {runId: string}) => Promise<void>}} CheckQueue
+ */
+
+/**
  * Everything a core function may need. `now` is injected so tests control time; `log` receives the dispatch
  * door's structured lines (default console.log). `perms` is required wherever an inbox is read or decided
  * (core/access.mjs): without it, only the scan-source tools work.
@@ -99,7 +122,7 @@
  */
 
 /**
- * @typedef {{db: Db, jira?: Jira, confluence?: Confluence, sources?: Sources, links: Links, users?: Users, perms?: Perms, now: () => Date, log?: (line: string) => void,
+ * @typedef {{db: Db, jira?: Jira, confluence?: Confluence, sources?: Sources, links: Links, users?: Users, perms?: Perms, model?: Model, repo?: Repo, checkQueue?: CheckQueue, now: () => Date, log?: (line: string) => void,
  *   ensureSchema?: (e: unknown) => Promise<boolean>}} Deps
  *   `ensureSchema(e)`: when `e` says the schema is behind and this installation has not migrated in this runtime,
  *   runs the migrations and answers true (the caller may retry its own statement once); else false. For writes that

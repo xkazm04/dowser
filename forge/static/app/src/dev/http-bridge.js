@@ -48,6 +48,12 @@ export const view = {
         extension: { type: 'confluence:contentBylineItem', content: { id: params().get('page') ?? '1', type: 'page' }, space: { key: 'LOCAL' } },
       };
     }
+    if (s === 'gadget' || s === 'issue-check' || s === 'check-action') {
+      const issue = params().get('issue') ?? 'DOW-1';
+      return { ...base, localId: `${base.localId}${moduleOf(s)}`, moduleKey: moduleOf(s), extension: s === 'gadget'
+        ? { type: 'jira:dashboardGadget', entryPoint: 'view', gadget: { id: '10001' } }
+        : { type: s === 'issue-check' ? 'jira:issueContext' : 'jira:issueAction', issue: { key: issue, id: '10000' }, project: { key: issue.split('-')[0] } } };
+    }
     return { ...base, localId: `${base.localId}dowser-inbox`, moduleKey: 'dowser-inbox', extension: { type: 'jira:globalPage', location: `http://127.0.0.1/jira/apps/local/dowser/${s}${linkQuery(params())}` } };
   },
   close: async () => { console.info('[local] view.close'); },

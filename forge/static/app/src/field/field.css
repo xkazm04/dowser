@@ -1,0 +1,17 @@
+/* The backlog check's visual language, shared by the map, the check page and the Jira surfaces.
+   Colour means ONE thing here: the verdict. Agents are Dowser's light (indigo to violet), told apart by number.
+   The map is a dark stage in both themes; everything around it follows the Jira theme through ADS tokens. */
+:root {
+  --dv-built: #1f9d63; --dv-built-bg: #dcf7ea; --dv-built-glow: #4be3a0;
+  --dv-contradicted: #c25b05; --dv-contradicted-bg: #ffecd6; --dv-contradicted-glow: #ffab4a;
+  --dv-real: #2f64d6; --dv-real-bg: #e3ecff; --dv-real-glow: #79a8ff;
+  --dv-unclear: #5e6c84; --dv-unclear-bg: #edeff3; --dv-unclear-glow: #a7b1c4;
+  --df-stage: #0b0e24; --df-stage-2: #151a3d; --df-line: #2a3163; --df-ink: #e9ecff; --df-ink-dim: #98a1cf;
+  --df-agent: #a99bff; --df-agent-core: #ffffff; --df-accent: #6a5cff; --df-accent-2: #b14bff;
+  --df-struck: #ff6b81;
+  --df-ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+html[data-color-mode='dark'] {
+  --dv-built: #4be3a0; --dv-built-bg: #123c2a; --dv-contradicted: #ffab4a; --dv-contradicted-bg: #43290d;
+  --dv-real: #79a8ff; --dv-real-bg: #182c58; --dv-unclear: #a7b1c4; --dv-unclear-bg: #2a2f3b;
+}

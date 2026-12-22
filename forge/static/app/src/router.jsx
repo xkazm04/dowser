@@ -13,11 +13,16 @@ import MapView from './routes/map/index.jsx';
 import Byline from './routes/byline/index.jsx';
 import Banner from './routes/byline/Banner.jsx';
 import Reflect from './routes/reflect/index.jsx';
+import Check from './routes/check/index.jsx';
+import IssueCheck from './routes/presence/IssueCheck.jsx';
+import CheckAction from './routes/presence/CheckAction.jsx';
+import Gadget from './routes/presence/Gadget.jsx';
 import { locationKey, pageRoute } from './components/route.js';
 import { pageUrl } from './components/deeplink.js';
 
-const MODULES = { 'dowser-evidence': Panel, 'dowser-doc-impact': Byline, 'dowser-doc-banner': Banner };
-const PAGES = { inbox: Inbox, map: MapView, reflect: Reflect, settings: Settings };
+const MODULES = { 'dowser-evidence': Panel, 'dowser-doc-impact': Byline, 'dowser-doc-banner': Banner,
+  'dowser-issue-check': IssueCheck, 'dowser-check-action': CheckAction, 'dowser-gadget': Gadget };
+const PAGES = { check: Check, inbox: Inbox, map: MapView, reflect: Reflect, settings: Settings };
 
 /**
  * The context a tab sees: `extension.location` rewritten to the URL the history is at now, so deep links

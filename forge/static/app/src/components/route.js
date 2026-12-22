@@ -4,7 +4,7 @@
 // page URL) is the fallback when the history is unavailable. Pure: no bridge import, so Node tests load it.
 
 /** The global page's tabs, by their manifest `pages` route. */
-export const PAGE_ROUTES = ['inbox', 'map', 'reflect', 'settings'];
+export const PAGE_ROUTES = ['check', 'inbox', 'map', 'reflect', 'settings'];
 
 /**
  * The tab a path or a page URL names: its last non-empty path segment when that is a known route, else `inbox`.

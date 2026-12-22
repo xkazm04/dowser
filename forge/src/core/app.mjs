@@ -17,6 +17,7 @@ import { getInbox, isSampleKey } from './store.mjs';
 import { accept, deciderOf, merge, pullVerdicts, record, reject, snooze } from './verdicts.mjs';
 import { DELEGATE, VERBS, delegationInput, recordVerdicts } from './delegate.mjs';
 import { accessFor } from './access.mjs';
+import { AUDIT, ticketCheck } from './audit/index.mjs';
 import { AppError, FP_RE, ISSUE_KEY_RE, errTag, isObj, isSchemaBehind, needStr, omitAbsent, optStr } from './util.mjs';
 
 export { isSchemaBehind };
@@ -38,7 +39,7 @@ export const TOOL_NAMES = /** @type {const} */ (['dowser_sources_tickets', 'dows
   'dowser_proposals_push', 'dowser_verdicts_pull', 'dowser_areas_push', 'dowser_reflect_sync', 'dowser_direction_get', 'dowser_memory_pull',
   'dowser_work_list', 'dowser_work_get', 'dowser_work_report', 'dowser_verdicts_record']);
 /** The Rovo agent actions (dowser_sources_goals is shared with the MCP tools). */
-export const ROVO_ACTIONS = /** @type {const} */ (['dowser_inbox_list', 'dowser_proposal_explain', 'dowser_verdict_record']);
+export const ROVO_ACTIONS = /** @type {const} */ (['dowser_inbox_list', 'dowser_proposal_explain', 'dowser_verdict_record', 'dowser_ticket_check']);
 
 // ------------------------------------------------------------------------------------------------ access
 // Every handler below opens its inbox through `acc` (core/access.mjs) before it reads or writes: by project key,
@@ -316,6 +317,15 @@ export const RESOLVERS = {
   'sample.load': (d, _, id) => loadSample(d, id),
   'sample.remove': (d, _, id) => removeSample(d, id),
   'setup.status': (d) => setupStatus(d),
+  // The backlog check (core/audit): each entry checks its own access through `acc`.
+  'audit.options': (d, p, id, _, acc) => AUDIT['audit.options'](d, p, id, acc),
+  'audit.start': (d, p, id, _, acc) => AUDIT['audit.start'](d, p, id, acc),
+  'audit.events': (d, p, id, _, acc) => AUDIT['audit.events'](d, p, id, acc),
+  'audit.get': (d, p, id, _, acc) => AUDIT['audit.get'](d, p, id, acc),
+  'audit.latest': (d, p, id, _, acc) => AUDIT['audit.latest'](d, p, id, acc),
+  'audit.apply': (d, p, id, _, acc) => AUDIT['audit.apply'](d, p, id, acc),
+  'audit.issue': (d, p, id, _, acc) => AUDIT['audit.issue'](d, p, id, acc),
+  'audit.check': (d, p, id, _, acc) => AUDIT['audit.check'](d, p, id, acc),
 };
 
 /** The `settings.set` keys of the delegation (core/delegate.mjs). */
@@ -373,6 +383,9 @@ export const MODULE_KEYS = Object.freeze({
   'dowser-evidence': ['panel.forIssue'],
   'dowser-doc-impact': ['byline.forPage', 'byline.draftFix'],
   'dowser-doc-banner': ['byline.forPage'],
+  'dowser-issue-check': ['audit.issue', 'audit.check', 'audit.events'],
+  'dowser-check-action': ['audit.issue', 'audit.check', 'audit.events'],
+  'dowser-gadget': ['audit.latest'],
   'dowser-inbox': Object.keys(RESOLVERS).filter((k) => k !== 'panel.forIssue' && k !== 'byline.forPage' && k !== 'byline.draftFix'),
 });
 
@@ -449,6 +462,7 @@ const ROVO = {
     const { card } = await recordOne(d, acc, { ref: a.ref, status: a.status, reason: a.reason, note: a.note, merged_into: a.merged_into }, who(id, 'rovo'));
     return { recorded: card.status, card: brief(card) };
   },
+  dowser_ticket_check: (d, a, id, acc) => ticketCheck(d, a, id, acc),
 };
 
 /**
@@ -508,6 +522,7 @@ export function actionName(surface, candidates, payload) {
     if (has(payload, 'project_key')) return 'dowser_verdicts_pull';
     return 'dowser_sources_goals';
   }
+  if (has(payload, 'issue_key')) return 'dowser_ticket_check';
   if (has(payload, 'ref')) return has(payload, 'status') ? 'dowser_verdict_record' : 'dowser_proposal_explain';
   return 'dowser_inbox_list';
 }

@@ -84,7 +84,7 @@ test('every Rovo agent action is a manifest action the code knows', () => {
 });
 
 test('the Custom UI modules are exactly MODULE_KEYS, each on the resolver function, and call only real resolvers', () => {
-  const ui = ['jira:globalPage', 'jira:issuePanel', 'confluence:contentBylineItem', 'confluence:pageBanner'].flatMap((t) => modules[t] ?? []);
+  const ui = ['jira:globalPage', 'jira:issuePanel', 'jira:issueContext', 'jira:issueAction', 'jira:dashboardGadget', 'confluence:contentBylineItem', 'confluence:pageBanner'].flatMap((t) => modules[t] ?? []);
   assert.deepEqual(sorted(ui.map((i) => i.key)), sorted(Object.keys(MODULE_KEYS)));
   for (const i of ui) assert.equal(i.resolverFunction, 'resolver', `${i.key} must use the resolver function`);
   for (const [mod, keys] of Object.entries(MODULE_KEYS)) {

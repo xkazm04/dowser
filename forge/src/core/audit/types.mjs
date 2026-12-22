@@ -1,0 +1,90 @@
+// @ts-check
+// Backlog check: the contract. Every ticket of a backlog is checked against the code of one public repository by a
+// model that can only read; every quote it gives is re-found in the file by a program. The stored event stream is the
+// one source for the live page, the recorded run and the film (static/app/src/field/state.js reduces it).
+//
+// Absent values: the key is omitted. Never null, never 0 for something unmeasured.
+
+/** The four verdicts, in display order. UI words: Already built, Doesn't match the code, Still real, Can't tell. */
+export const VERDICTS = /** @type {const} */ (['built', 'contradicted', 'real', 'unclear']);
+export const AUDIT_ACTIONS = /** @type {const} */ (['close', 'comment', 'create']);
+export const RUN_STATUSES = /** @type {const} */ (['queued', 'running', 'done', 'failed']);
+
+/** The model the check runs on, and its price in USD per million tokens (Forge LLMs pricing, read 2026-12-22). */
+export const CHECK_MODEL = 'claude-haiku-5-5';
+export const PRICE = Object.freeze({ input: 0.5, output: 2.5 });
+
+/** What one run, and one site, may spend. */
+export const LIMITS = Object.freeze({
+  tickets: 25, agents: 4, turns: 6, usdPerRun: 0.3, runsPerHour: 3,
+  archiveBytes: 60 * 1024 * 1024, textBytes: 25 * 1024 * 1024, fileBytes: 400 * 1024, mapFiles: 1500, runMs: 14 * 60 * 1000,
+});
+/** A quote holds when its text is found within this many lines of the line it names. */
+export const QUOTE_SLACK = 3;
+
+/**
+ * @typedef {typeof VERDICTS[number]} Verdict
+ * @typedef {typeof AUDIT_ACTIONS[number]} AuditAction
+ * @typedef {typeof RUN_STATUSES[number]} RunStatus
+ * @typedef {'high' | 'medium' | 'low'} CheckConfidence
+ * @typedef {'jira' | 'github'} TicketSource
+ * @typedef {{key: string, title: string, body?: string, url?: string}} Ticket
+ * @typedef {{path: string, line: number, text: string}} Quote  `line` is where the program found it (1-based)
+ * @typedef {{built: number, contradicted: number, real: number, unclear: number}} Counts
+ * @typedef {{input: number, output: number, cost_usd: number}} CheckUsage
+ * @typedef {{title: string, why: string, path: string, line: number, quote: string, lens: string, ref?: string}} Gap
+ *   something the code needs that no ticket names; `ref` = the inbox item it was filed as
+ *
+ * @typedef {{id: string, source: TicketSource, jira_project?: string, repo: string, repo_url: string, head_sha?: string,
+ *   status: RunStatus, started_at: string, finished_at?: string, tickets: number, counts?: Counts, usage?: CheckUsage,
+ *   ms?: number, error?: {code: string, message: string}}} Run   `repo` is owner/name
+ * @typedef {{key: string, title: string, url?: string, verdict?: Verdict, confidence?: CheckConfidence, headline?: string,
+ *   quotes?: Quote[], struck?: number, applied?: {as: AuditAction, at: string, issue_key?: string}}} Item
+ *   no `verdict` = not checked (yet); `struck` = quotes the program did not find
+ */
+
+/**
+ * Events: `{seq, at_ms, type, data}`, seq from 1 without gaps, at_ms since the run started. `agent` is 1..LIMITS.agents.
+ * @typedef {{
+ *   'run.started': {repo: string, ref: string, tickets: {key: string, title: string}[]},
+ *   'repo.mapped': {files: [string, number][], total_files: number},
+ *   'ticket.assigned': {agent: number, key: string},
+ *   'code.searched': {agent: number, key: string, query: string, hits: number, paths?: string[]},
+ *   'code.read': {agent: number, key: string, path: string, from: number, to: number},
+ *   'quote.checked': {agent: number, key: string, path: string, line: number, held: boolean, text: string},
+ *   'ticket.verdict': {agent: number, key: string, verdict: Verdict, confidence: CheckConfidence, headline: string, quotes: Quote[]},
+ *   'gap.found': Gap,
+ *   'run.finished': {counts: Counts, gaps: number, usage: CheckUsage, ms: number},
+ *   'run.failed': {code: string, message: string},
+ * }} EventData
+ * @typedef {{[K in keyof EventData]: {seq: number, at_ms: number, type: K, data: EventData[K]}}[keyof EventData]} AuditEvent
+ */
+
+/**
+ * `audit.options`. `live.available` false: `reason` says why and the page offers the recorded run.
+ * @typedef {{key: string, name: string}} ProjectChoice
+ * @typedef {{available: boolean, reason?: 'quota' | 'site-limit' | 'busy' | 'unavailable', resets_at?: string, running?: string}} LiveState
+ * @typedef {{projects: ProjectChoice[], live: LiveState, demo: {repo_url: string, source: TicketSource}, last_run?: Run, can_close: boolean}} AuditOptions
+ *   `can_close`: closing is offered (the measured false "already built" rate met its bar), else comment only
+ * @typedef {{key: string, ok: boolean, message?: string, issue_key?: string}} ApplyResult
+ */
+
+/**
+ * The resolver keys of the check (merged into ResolverContract).
+ * @typedef {{
+ *   'audit.options': [{}, AuditOptions],
+ *   'audit.start': [{source: TicketSource, repo_url: string, jira_project?: string, tickets?: Ticket[], limit?: number}, {run_id: string}],
+ *   'audit.events': [{run_id: string, after: number}, {events: AuditEvent[], status: RunStatus, next: number}],
+ *   'audit.get': [{run_id: string}, {run: Run, items: Item[], gaps: Gap[]}],
+ *   'audit.latest': [{jira_project?: string}, {run?: Run, items: Item[], gaps: Gap[]}],
+ *   'audit.apply': [{run_id: string, keys: string[], action: AuditAction}, {results: ApplyResult[], more?: true}],
+ *   'audit.issue': [{issue_key?: string}, {item?: Item, run?: Run, repo_url?: string}],
+ *   'audit.check': [{issue_key?: string, repo_url?: string}, {run_id: string}],
+ * }} AuditContract
+ *   `audit.start` with source `jira` reads the tickets itself, as the person (`tickets` is refused); with `github` the
+ *   browser sends the repository's public issues. `audit.events` returns events with seq > after; `next` = the last seq
+ *   sent. `audit.check` starts a one-ticket run on the repository last used for the issue's project. `issue_key` may be
+ *   omitted inside an issue module (the context names it).
+ */
+
+export {};

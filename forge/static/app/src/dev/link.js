@@ -16,4 +16,6 @@ export function linkQuery(q) {
 
 /** The module key a dev surface stands for, as Forge sets context.moduleKey. @param {string} surface */
 export const moduleOf = (surface) => (surface === 'panel' || surface === 'panel-none' ? 'dowser-evidence'
-  : surface === 'byline' ? 'dowser-doc-impact' : surface === 'banner' ? 'dowser-doc-banner' : 'dowser-inbox');
+  : surface === 'byline' ? 'dowser-doc-impact' : surface === 'banner' ? 'dowser-doc-banner'
+    : surface === 'issue-check' ? 'dowser-issue-check' : surface === 'check-action' ? 'dowser-check-action'
+      : surface === 'gadget' ? 'dowser-gadget' : 'dowser-inbox');

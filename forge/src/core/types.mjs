@@ -225,7 +225,7 @@ export const RECORD_MAX = 50;
  *   'sample.load': [{}, SampleLoadOutput],
  *   'sample.remove': [{}, SampleRemoveOutput],
  *   'setup.status': [{}, SetupStatus],
- * }} ResolverContract
+ * } & import('./audit/types.mjs').AuditContract} ResolverContract
  *   `direction.set` replaces the lens's direction whole; all four fields absent or empty clears it (`direction` omitted).
  *   `settings.set` sets the accept target (`jira_project_key` with `issue_type_id`), the delegation (`delegate_until`
  *   with both caps; `delegate_until: ''` alone switches it off), or both in one call.
