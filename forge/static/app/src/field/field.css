@@ -15,3 +15,25 @@ html[data-color-mode='dark'] {
   --dv-built: #4be3a0; --dv-built-bg: #123c2a; --dv-contradicted: #ffab4a; --dv-contradicted-bg: #43290d;
   --dv-real: #79a8ff; --dv-real-bg: #182c58; --dv-unclear: #a7b1c4; --dv-unclear-bg: #2a2f3b;
 }
+
+/* --- The field map (FieldMap.jsx) --- */
+.df-map { position: relative; overflow: hidden; border-radius: 10px; background: var(--df-stage); color: var(--df-ink); isolation: isolate; }
+.df-map::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(152 161 207 / 22%); pointer-events: none; }
+.df-map:has(.df-map__list:focus-visible) { outline: 2px solid var(--ds-border-focused, #4688EC); outline-offset: 2px; }
+.df-map--hand { cursor: pointer; }
+.df-map__canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
+.df-map__wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--df-ink-dim); font-size: 14px; text-align: center; padding: 0 24px; }
+.df-map__key { position: absolute; left: 20px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 12px; border-radius: 8px; background: rgb(11 14 36 / 78%); font-size: 12px; line-height: 18px; pointer-events: none; }
+.df-map__key span { display: inline-flex; align-items: center; gap: 6px; }
+.df-map__key i { font-style: normal; color: var(--df-ink); }
+.df-map__list { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.df-mark { width: 16px; height: 16px; flex: none; }
+.df-ink--built { color: var(--dv-built-glow); } .df-ink--contradicted { color: var(--dv-contradicted-glow); }
+.df-ink--real { color: var(--dv-real-glow); } .df-ink--unclear { color: var(--dv-unclear-glow); } .df-ink--gap { color: #ffe49a; }
+.df-tip { position: absolute; z-index: 2; max-width: min(320px, calc(100% - 24px)); width: max-content; padding: 8px 12px; border-radius: 8px; background: #1b2150; color: var(--df-ink);
+  box-shadow: 0 0 0 1px rgb(152 161 207 / 35%), 0 10px 30px rgb(0 0 0 / 45%); font-size: 13px; line-height: 18px; pointer-events: none; overflow-wrap: anywhere; }
+.df-tip__verdict { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.df-tip__title b { font-weight: 600; }
+.df-tip__dim { color: #b9c1e8; font-size: 12px; }
+.df-tip__path { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.df-tip__path span { color: #b9c1e8; }
