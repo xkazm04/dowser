@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { runAudit } from '../../forge/src/core/audit/index.mjs';
 import { insertRun } from '../../forge/src/core/audit/runs.mjs';
 import { CHECK_MODEL } from '../../forge/src/core/audit/types.mjs';
-import { POOL, localModel, localRepo } from '../local-forge/audit-ports.mjs';
+import { EFFORT, POOL, localModel, localRepo } from '../local-forge/audit-ports.mjs';
 import { openLocalDb } from '../local-forge/ports.mjs';
 import { casesOf, report, score } from './score.mjs';
 
@@ -66,9 +66,17 @@ export async function cachedFetch(url) {
 export async function runCase(c, ports) {
   const { raw, db } = openLocalDb(':memory:');
   const t0 = Date.now();
+  /** Everything the port sent for this case, when it tells. */
+  const wire = { input: 0, output: 0, usd: 0 };
+  /** @type {Model} */
+  const model = { turn: async (r) => {
+    const t = /** @type {Awaited<ReturnType<Model['turn']>> & {wire?: typeof wire}} */ (await ports.model.turn(r));
+    if (t.wire) { wire.input += t.wire.input; wire.output += t.wire.output; wire.usd += t.wire.usd; }
+    return t;
+  } };
   try {
     /** @type {Deps} */
-    const d = { db, now: () => new Date(), log: () => {}, links: { inboxUrl: async () => '' }, model: ports.model, checkQueue: { async push() {} },
+    const d = { db, now: () => new Date(), log: () => {}, links: { inboxUrl: async () => '' }, model, checkQueue: { async push() {} },
       // the commit is the case's, whatever the engine asks for: a run that read another tree would score nonsense
       repo: { open: (r) => ports.repo.open({ ...r, ref: c.sha }) } };
     const id = 'bench-1';
@@ -85,7 +93,7 @@ export async function runCase(c, ports) {
       id: c.id, truth: c.truth, repo: c.issue.repo, sha: c.sha, names_issue: c.issue.names_issue, verdict: item.verdict, confidence: item.confidence, headline: item.headline,
       quotes: item.quotes_json ? JSON.parse(item.quotes_json) : [],
       struck: events.filter((e) => e.type === 'quote.checked' && !e.data.held).map(({ data }) => ({ path: data.path, line: data.line, text: data.text })),
-      ...(usage ? { usage } : {}), ms: Date.now() - t0, at: new Date().toISOString(),
+      ...(usage ? { usage } : {}), ...(wire.input ? { wire: { ...wire, usd: Math.round(wire.usd * 1e6) / 1e6 } } : {}), ms: Date.now() - t0, at: new Date().toISOString(),
     };
   } finally { raw.close(); }
 }
@@ -133,7 +141,7 @@ async function main(argv) {
   const pass = `${stem}-${Math.max(1, passes + (o.fresh ? 1 : 0))}`;
   const file = join(dir, `${pass}.jsonl`);
   const log = join(HERE, 'runs.jsonl');
-  const meta = { pass, split, model: CHECK_MODEL, engine, harness, commit };
+  const meta = { pass, split, model: CHECK_MODEL, effort: EFFORT, engine, harness, commit };
   if (!existsSync(file)) {
     writeFileSync(file, `${JSON.stringify({ meta: { ...meta, started_at: new Date().toISOString() } })}\n`);
     if (split === 'heldout') appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), event: 'started', ...meta })}\n`);

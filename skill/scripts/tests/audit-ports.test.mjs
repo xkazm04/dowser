@@ -48,16 +48,17 @@ test('nothing inside a ticket or a file can pose as another turn', () => {
 
 test('an answer becomes content, calls and the whole input count', () => {
   const r = parseTurn(line({ structured_output: { content: 'hi', calls: [{ name: 'search_code', args: { query: 'a' } }, { name: 'rm', args: {} }] } }), ['search_code'], id, 2500);
-  assert.deepEqual(r, { content: 'hi', toolCalls: [{ id: 'c1', name: 'search_code', args: { query: 'a' } }], usage: { input: 1052, output: 300 } });
+  assert.deepEqual(r, { content: 'hi', toolCalls: [{ id: 'c1', name: 'search_code', args: { query: 'a' } }], usage: { input: 1052, output: 300 }, wire: { input: 1052, output: 300, usd: 0 } });
 });
 
 test('a turn longer than the token limit is cut, as on Forge: no text, no call, the limit billed', () => {
   const answer = { structured_output: { content: 'long', calls: [{ name: 'submit_verdict', args: { verdict: 'built' } }] } };
-  assert.deepEqual(parseTurn(line(answer), ['submit_verdict'], id, 299), { content: '', toolCalls: [], usage: { input: 1052, output: 299 }, cut: true });
+  assert.deepEqual(parseTurn(line(answer), ['submit_verdict'], id, 299), { content: '', toolCalls: [], usage: { input: 1052, output: 299 }, wire: { input: 1052, output: 300, usd: 0 }, cut: true });
   assert.equal(parseTurn(line(answer), ['submit_verdict'], id, 300).toolCalls.length, 1);
-  // the CLI asked twice for a valid shape: the last answer's own length counts, not the sum
-  const twice = line({ ...answer, usage: { input_tokens: 10, output_tokens: 500, iterations: [{ output_tokens: 250 }, { output_tokens: 250 }] } });
-  assert.equal(parseTurn(twice, ['submit_verdict'], id, 299).toolCalls.length, 1);
+  // a refused call by name, then the answer: the answer's request is the turn, both are what it took here
+  const twice = parseTurn(line({ ...answer, total_cost_usd: 0.001, usage: { input_tokens: 4, cache_read_input_tokens: 900, output_tokens: 500, iterations: [{ input_tokens: 2, cache_read_input_tokens: 500, output_tokens: 250 }] } }), ['submit_verdict'], id, 299);
+  assert.equal(twice.toolCalls.length, 1);
+  assert.deepEqual([twice.usage, twice.wire], [{ input: 502, output: 250 }, { input: 904, output: 500, usd: 0.001 }]);
 });
 
 test('the plan\'s limit is a quota error, any other failure is not', () => {
@@ -133,6 +134,11 @@ test('the local Jira lists a project\'s open issues as tickets and closes one', 
     const b = await make('two');
     const list = () => /** @type {NonNullable<typeof deps.sources>} */ (deps.sources).tickets({ jql: 'project = "DOW" AND statusCategory != Done ORDER BY updated DESC', limit: 25 });
     assert.deepEqual((await list()).map((t) => [t.ref, t.title, t.body]).sort(), [[a.key, 'one', 'about one'], [b.key, 'two', 'about two']]);
+    const one = (/** @type {string} */ key) => /** @type {NonNullable<typeof deps.sources>} */ (deps.sources).tickets({ jql: `key = "${key}"`, limit: 1 });
+    applySeed(raw, { tickets: [{ ref: 'SHOP-12', title: 'seeded', url: 'http://x', created_at: '2026-12-01T00:00:00.000Z' }] });
+    assert.deepEqual((await one(a.key)).map((t) => t.ref), [a.key]);
+    assert.deepEqual((await one('SHOP-12')).map((t) => t.ref), ['SHOP-12']);
+    assert.deepEqual(await one('DOW-99'), [], 'an unknown key is nobody else\'s ticket');
     assert.deepEqual(await jira.closeIssue?.(a.key), { status: 'Done' });
     assert.equal(issueOf(raw, a.key)?.status.category, 'done');
     assert.deepEqual((await list()).map((t) => t.ref), [b.key]);

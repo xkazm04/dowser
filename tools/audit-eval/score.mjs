@@ -7,7 +7,7 @@
  *   fix_url: string, before: string, fixed: string, why: string, names_issue: boolean}} Issue
  * @typedef {{id: string, issue: Issue, truth: 'built' | 'real', sha: string}} Case
  * @typedef {{id: string, truth: 'built' | 'real', repo: string, sha: string, names_issue: boolean, verdict: Verdict, confidence: string, headline: string,
- *   quotes: {path: string, line: number, text: string}[], struck: {path: string, line: number, text: string}[], usage?: {input: number, output: number, cost_usd: number}, ms: number, at: string}} Result
+ *   quotes: {path: string, line: number, text: string}[], struck: {path: string, line: number, text: string}[], usage?: {input: number, output: number, cost_usd: number}, wire?: {input: number, output: number, usd: number}, ms: number, at: string}} Result
  * @typedef {{k: number, n: number, rate?: number, low?: number, high?: number}} Rate  no `rate` when n is 0
  */
 
@@ -60,6 +60,7 @@ export function score(rs, asked) {
     struck: rate(struck, quotes + struck),
     /** built found when the fixed tree does not name the issue number itself */
     built_found_unnamed: rate(said(built.filter((r) => !r.names_issue), 'built'), built.filter((r) => !r.names_issue).length),
+    ...(rs.some((r) => r.wire) ? { wire: { input: rs.reduce((n, r) => n + (r.wire?.input ?? 0), 0), output: rs.reduce((n, r) => n + (r.wire?.output ?? 0), 0), usd: Math.round(rs.reduce((n, r) => n + (r.wire?.usd ?? 0), 0) * 1e4) / 1e4 } } : {}),
     cost_usd: Math.round(rs.reduce((n, r) => n + (r.usage?.cost_usd ?? 0), 0) * 1e4) / 1e4,
     bar_met: rs.length === asked && real.length >= BAR.minN && (falseBuilt.rate ?? 1) <= BAR.falseBuilt,
   };
@@ -80,7 +81,8 @@ export function report(rs, s, split) {
     `both sides right ${pct(s.both_right)}`,
     `built found where the fix does not name the issue ${pct(s.built_found_unnamed)}`,
     `struck quotes    ${pct(s.struck)}`,
-    `cost             $${s.cost_usd} (Forge price on this machine's token counts)`,
+    `cost on Forge    $${s.cost_usd} (Forge price of the requests that answered)`,
+    ...(s.wire ? [`used here        ${s.wire.input} tokens in, ${s.wire.output} out, all requests; $${s.wire.usd} at the Claude API's list price`] : []),
     '',
     `${'truth \\ said'.padEnd(12)}${['built', 'real', 'contradicted', 'unclear'].map((v) => v.padStart(13)).join('')}`,
     `${'real'.padEnd(12)}${row('real')}`,

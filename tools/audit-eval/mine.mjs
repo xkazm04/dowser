@@ -11,6 +11,9 @@
 //     issue text, and the two commits. At most PER_REPO issues a repository, and the split, are chosen by the hash of
 //     the id, so no hand picks which issue is held out. `fixed` is the pull request's merge commit, `before` its first parent, so the
 //     two trees differ by that one change. Refuses when cases.json exists: it is fixed before any run.
+//   node tools/audit-eval/mine.mjs check
+//     Asks for every case whether its `before` commit belongs to the fixing pull request itself. Then it holds part of the
+//     fix (a rebase merge of several commits), and `real` is the wrong answer for it. Changes nothing.
 //
 // Exit codes: 0 done, 1 a pick does not hold up (says which), 2 bad arguments.
 import { spawnSync } from 'node:child_process';
@@ -93,6 +96,18 @@ function find(repo, since, out) {
   console.log(`${repo}: ${data.search.nodes.length} closed issues, ${kept} candidates`);
 }
 
+/** Whether a commit is part of a pull request, as GitHub links them. @param {string} repo @param {string} sha @param {number} pr */
+const inPull = (repo, sha, pr) => /** @type {number[]} */ (JSON.parse(gh(['api', `repos/${repo}/commits/${sha}/pulls`, '--jq', '[.[].number]']))).includes(pr);
+
+function check() {
+  /** @type {import('./score.mjs').Issue[]} */
+  const issues = JSON.parse(readFileSync(CASES, 'utf8')).issues;
+  const bad = issues.filter((i) => inPull(i.repo, i.before, Number(i.fix_url.split('/').pop())));
+  for (const i of bad) console.log(`${i.id} (${i.split}): ${i.before.slice(0, 8)} is part of ${i.fix_url}`);
+  console.log(`${issues.length} issues, ${bad.length} whose earlier commit already holds part of the fix`);
+  return bad.length ? 1 : 0;
+}
+
 function build() {
   /** @type {{repo: string, issue: number, why: string}[]} */
   const all = JSON.parse(readFileSync(PICKS, 'utf8')).picks;
@@ -111,6 +126,7 @@ function build() {
     const pr = is.closedByPullRequestsReferences.nodes[0];
     const fixed = pr.mergeCommit.oid;
     const before = pr.mergeCommit.parents.nodes[0].oid;
+    if (inPull(p.repo, before, Number(pr.url.split('/').pop()))) { console.error(`${p.repo}#${p.issue}: the commit before the merge is part of the same pull request`); bad++; continue; }
     const added = gh(['api', `repos/${p.repo}/compare/${before}...${fixed}`, '-H', 'Accept: application/vnd.github.diff'])
       .split('\n').filter((l) => l.startsWith('+')).join('\n');
     issues.push({
@@ -142,4 +158,5 @@ else if (cmd === 'find') {
   mkdirSync(out, { recursive: true });
   for (const r of repos) { try { find(r, since, out); } catch (e) { console.error(`${r}: ${/** @type {Error} */ (e).message.slice(0, 300)}`); } }
 } else if (cmd === 'build') process.exit(build());
-else { console.error('usage: mine.mjs find|build'); process.exit(2); }
+else if (cmd === 'check') process.exit(check());
+else { console.error('usage: mine.mjs find|build|check'); process.exit(2); }

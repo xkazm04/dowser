@@ -43,7 +43,22 @@ actions, a dashboard gadget, an Automation action, and the Dowser agent in Rovo 
 4. **A person decides.** Nothing in Jira changes until you confirm the list. Closing a ticket happens as you, and is
    offered only when the measured rate of wrong "Already done" answers is low enough; otherwise Dowser only comments.
 
-<!-- accuracy -->
+### How often is it right?
+
+We measured it on 84 cases from 17 open-source projects, each a real issue checked before and after its fix. The engine never
+saw them while it was tuned, and the pass ran once (22 December 2026, Claude Haiku 5.5).
+
+| | |
+| --- | --- |
+| Right | 75 of 84 (89%) |
+| Unfinished work called "Already done" | 3 of 42 (7%; 95% interval 2.5% to 19%) |
+| Finished work it did not recognise | 4 of 42 (10%) |
+| Quotes that were not in the file | 0 of 177 |
+
+Our own limit for the second row, set before the test, was 5%. **It was missed, so Dowser does not offer to close tickets**: it
+puts the proof on the ticket, and a person decides. Two of the three turned out to be mistakes in our test data; we found that
+only by looking into the misses, so the number stays as it ran. The method, every answer and what has to happen before closing
+is turned on: [`tools/audit-eval`](tools/audit-eval/README.md).
 
 ## Limits, and what leaves your site
 

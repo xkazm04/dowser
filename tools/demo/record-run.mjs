@@ -3,7 +3,8 @@
 // record-run - one real backlog check over all the demo tickets, saved as it happened.
 //
 //   node tools/demo/record-run.mjs record              runs it (local Forge core, Claude Haiku through the CLI, the public repository)
-//   node tools/demo/record-run.mjs judge <n>           attempt n against the private truth (backlog-seed.mjs), on stdout only
+//   node tools/demo/record-run.mjs judge <n | file>    attempt n, or a recording made elsewhere (a run on Forge), against the
+//                                                      private truth (backlog-seed.mjs), on stdout only. Matched by title.
 //   node tools/demo/record-run.mjs use <n>             copies attempt n to forge/static/app/src/replay/recorded-run.json
 //   node tools/demo/record-run.mjs list                every attempt and how it ended
 //
@@ -86,13 +87,20 @@ export function use(home, n, slot) {
   return rec;
 }
 
+/** A title as Jira may hand it back: spaces only. @param {string} t */
+const sameTitle = (t) => t.replace(/\s+/g, ' ').trim();
+
 /** @param {Recording} rec @returns {number} the exit code */
 function judged(rec) {
   const picks = readPicks();
   const stale = rec.run.head_sha ? staleTruths(picks, rec.run.head_sha) : ['the run names no commit'];
-  const j = judge(picks, rec.items);
-  console.log(JSON.stringify({ attempt: rec.attempt, commit: rec.run.head_sha, tickets: rec.items.length, unchecked: rec.items.filter((i) => !i.verdict).map((i) => i.title), ...j, stale_truth: stale }, null, 2));
-  return j.false_built.length || stale.length ? 1 : 0;
+  const j = judge(picks, rec.items.map((i) => ({ ...i, title: sameTitle(i.title) })));
+  const known = new Set(picks.map((p) => p.title));
+  const missing = picks.filter((p) => !rec.items.some((i) => sameTitle(i.title) === p.title)).map((p) => p.title);
+  console.log(JSON.stringify({ ...(rec.attempt === undefined ? { attempt_not_stated: true } : { attempt: rec.attempt, attempts: rec.attempts }), commit: rec.run.head_sha, tickets: rec.items.length,
+    struck: rec.events.filter((e) => e.type === 'quote.checked' && !e.data.held).length, unchecked: rec.items.filter((i) => !i.verdict).map((i) => i.title),
+    not_demo_tickets: rec.items.filter((i) => !known.has(sameTitle(i.title))).map((i) => i.title), missing, ...j, stale_truth: stale }, null, 2));
+  return j.false_built.length || stale.length || missing.length ? 1 : 0;
 }
 
 /** @param {string[]} argv */
@@ -112,6 +120,10 @@ async function main([cmd, arg]) {
     } finally { await forge.idle(); forge.close(); rmSync(dir, { recursive: true, force: true }); }
   }
   if (cmd === 'list') { for (const l of readLog(HOME)) console.log(JSON.stringify(l)); return 0; }
+  if (cmd === 'judge' && arg && !/^\d+$/.test(arg)) {
+    if (!existsSync(arg)) { console.error(`no file ${arg}`); return 3; }
+    return judged(JSON.parse(readFileSync(arg, 'utf8')));
+  }
   if ((cmd === 'judge' || cmd === 'use') && Number.isInteger(n) && n > 0) {
     if (!existsSync(fileOf(HOME, n))) { console.error(`no recording of attempt ${n}`); return 3; }
     if (cmd === 'judge') return judged(JSON.parse(readFileSync(fileOf(HOME, n), 'utf8')));
@@ -119,7 +131,7 @@ async function main([cmd, arg]) {
     console.log(`${SLOT}: attempt ${n} of ${attemptsOf(HOME)}`);
     return 0;
   }
-  console.error('usage: record-run.mjs record | judge <n> | use <n> | list');
+  console.error('usage: record-run.mjs record | judge <n | file> | use <n> | list');
   return 2;
 }
 

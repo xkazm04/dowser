@@ -58,6 +58,15 @@ test('held-out has enough open tickets for the bar, and no issue is on both side
   assert.ok(!tune.some((t) => held.some((h) => h.issue.id === t.issue.id)));
 });
 
+test('the published result is the logged held-out pass, as it ran', () => {
+  const lines = readFileSync(new URL('../../../tools/audit-eval/runs.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const p = read('held-out.json');
+  const run = lines.find((l) => l.event === 'finished' && l.split === 'heldout' && l.engine === p.engine);
+  const s = run.score;
+  assert.deepEqual([p.cases, p.right, p.false_built.k, p.false_built.n, p.missed_built.k, p.missed_built.n, p.unclear, p.struck, p.quotes, p.cost_usd, p.close_bar, p.bar_met],
+    [s.answered, s.accuracy.k, s.false_built.k, s.false_built.n, s.missed_built.k, s.missed_built.n, s.unclear.k, s.struck.k, s.struck.n, s.cost_usd, BAR.falseBuilt, s.bar_met]);
+});
+
 test('held-out is refused without --final, and is never run in part', () => {
   assert.throws(() => parseArgs(['--split', 'heldout']), /final measurement/);
   assert.throws(() => parseArgs(['--split', 'heldout', '--final', '--limit', '3']), /whole/);

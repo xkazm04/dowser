@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-22",
+  "engine": "e6481bba82",
+  "model": "claude-haiku-5-5",
+  "effort": "medium",
+  "cases": 84,
+  "repos": 17,
+  "right": 75,
+  "accuracy": 0.8929,
+  "false_built": {
+    "k": 3,
+    "n": 42,
+    "low": 0.0246,
+    "high": 0.1901
+  },
+  "missed_built": {
+    "k": 4,
+    "n": 42
+  },
+  "unclear": 5,
+  "struck": 0,
+  "quotes": 177,
+  "cost_usd": 1.725,
+  "close_bar": 0.05,
+  "bar_met": false,
+  "wrong_labels": [
+    "serilog/serilog#2231",
+    "marshmallow-code/marshmallow#3137"
+  ]
+}

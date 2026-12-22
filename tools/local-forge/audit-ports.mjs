@@ -29,6 +29,7 @@ import { resolveClaude } from '../claude-bin.mjs';
  * @typedef {import('../../forge/src/core/ports.mjs').Deps} Deps
  * @typedef {Parameters<Model['turn']>[0]} TurnInput
  * @typedef {Awaited<ReturnType<Model['turn']>>} TurnOutput
+ * @typedef {{input: number, output: number, usd: number}} Wire
  * @typedef {<T>(fn: () => Promise<T>) => Promise<T>} Serial
  */
 
@@ -59,7 +60,7 @@ export function turnSchema(tools, choice) {
 export function systemText(r) {
   if (!r.tools.length) return r.system;
   const tools = r.tools.map((t) => `### ${t.name}\n${t.description}\nArguments (JSON Schema): ${JSON.stringify(t.parameters)}`).join('\n\n');
-  return `${r.system}\n\n# Tools\nThese tools are run for you after your turn, and their results come back in the next one. You call them by listing them in "calls" of your structured answer; there is no other way to call them.\n\n${tools}`;
+  return `${r.system}\n\n# Tools\nThe only tool you can call directly is StructuredOutput: answer with it, once, at once. The tools below cannot be called by name. To use one, put it in "calls" of the StructuredOutput input. They run after your turn, and their results come back in the next one.\n\n${tools}\n\n# How to answer\nMake exactly one tool call: StructuredOutput. A direct call to any other name fails.`;
 }
 
 /** The conversation as text. Bodies are JSON strings, so nothing inside one can pose as another turn. @param {TurnInput['messages']} messages */
@@ -73,8 +74,14 @@ export function transcript(messages) {
   return `The conversation so far, one JSON message a line (you are "assistant"):\n${lines.join('\n')}\n\nGive your next turn.`;
 }
 
+/**
+ * How hard the model thinks. @forge/llm has no such setting, so on Forge the model runs at its own default, which is `medium`
+ * for claude-haiku-5-5 (platform.claude.com, model overview, read 2026-12-22). The CLI's default may differ, so it is named.
+ */
+export const EFFORT = 'medium';
+
 /** The CLI's flags for one turn. @param {{model: string, schema: object, systemFile: string}} o */
-export const turnArgs = (o) => ['-p', '--model', o.model, '--effort', 'high', '--output-format', 'json', '--json-schema', JSON.stringify(o.schema), '--system-prompt-file', o.systemFile,
+export const turnArgs = (o) => ['-p', '--model', o.model, '--effort', EFFORT, '--output-format', 'json', '--json-schema', JSON.stringify(o.schema), '--system-prompt-file', o.systemFile,
   '--tools', '', '--safe-mode', '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--no-chrome'];
 
 /**
@@ -83,7 +90,10 @@ export const turnArgs = (o) => ['-p', '--model', o.model, '--effort', 'high', '-
  * counts, as on Forge) is a cut turn, `cut: true` with no text, no call and `maxTokens` billed. Forge may still hand over
  * the first part of such an answer; an empty one is the harder case for the engine.
  * @param {string} stdout @param {readonly string[]} names @param {() => string} id @param {number} [maxTokens]
- * @returns {TurnOutput & {cut?: true}}
+ * `usage` is the request that gave the answer, which is what Forge would send. The CLI may have made another before it: the
+ * model calls one of our tools by name, is refused, and then answers. `wire` is all of them, with the CLI's own price
+ * (the Claude API's list price, cached input at its discount): what the turn took here.
+ * @returns {TurnOutput & {wire: Wire, cut?: true}}
  */
 export function parseTurn(stdout, names, id, maxTokens = Infinity) {
   /** @type {any} */
@@ -95,16 +105,16 @@ export function parseTurn(stdout, names, id, maxTokens = Infinity) {
   }
   const out = r.structured_output;
   if (!out || typeof out !== 'object') throw new Error('claude gave no structured answer');
-  const u = r.usage ?? {};
-  const usage = { input: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0), output: u.output_tokens ?? 0 };
-  // One API answer's length: when the CLI had to ask again for a valid shape, `usage` holds the sum of the tries.
-  const wrote = Array.isArray(u.iterations) && u.iterations.length ? Number(u.iterations.at(-1).output_tokens ?? usage.output) : usage.output;
-  if (wrote > maxTokens) return { content: '', toolCalls: [], usage: { input: usage.input, output: Math.min(usage.output, maxTokens) }, cut: true };
+  const count = (/** @type {any} */ u) => ({ input: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0), output: u.output_tokens ?? 0 });
+  const all = r.usage ?? {};
+  const wire = { ...count(all), usd: Number(r.total_cost_usd ?? 0) };
+  const usage = count(Array.isArray(all.iterations) && all.iterations.length ? all.iterations.at(-1) : all);
+  if (usage.output > maxTokens) return { content: '', toolCalls: [], usage: { input: usage.input, output: maxTokens }, wire, cut: true };
   return {
     content: typeof out.content === 'string' ? out.content : '',
     toolCalls: (Array.isArray(out.calls) ? out.calls : []).filter((/** @type {any} */ c) => names.includes(c?.name))
       .map((/** @type {any} */ c) => ({ id: id(), name: c.name, args: c.args && typeof c.args === 'object' && !Array.isArray(c.args) ? c.args : {} })),
-    usage,
+    usage, wire,
   };
 }
 
@@ -119,7 +129,7 @@ function cleanEnv() {
  * The Model port over the Claude Code CLI. `stats` counts what the bench must report: calls, retries, and turns cut
  * at the caller's `maxTokens`.
  * @param {{pool?: number, timeoutMs?: number}} [o]
- * @returns {Model & {stats: {turns: number, retries: number, cut: number}, close: () => void}}
+ * @returns {{turn: (r: TurnInput) => Promise<TurnOutput & {wire: Wire}>, stats: {turns: number, retries: number, cut: number}, close: () => void}}
  */
 export function localModel(o = {}) {
   const pool = Math.min(o.pool ?? POOL, POOL);
