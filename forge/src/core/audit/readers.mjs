@@ -3,7 +3,7 @@
 // they may browse its Jira project, and then only the tickets Jira shows them (an issue security level can hide one).
 //
 // Trusted: whoever starts a check chooses the repository, and with it the answers. So a run speaks to other people only when a
-// project administrator started it, or when it read the repository such a run had already set for the project. It is decided
+// administrator of the project or of Jira started it, or when it read the repository such a run had already set for the project. It is decided
 // once, when the run starts, and stored on its row. A run over GitHub issues is never trusted: the browser sends its tickets.
 import { AppError, errTag } from '../util.mjs';
 import { deciderOf } from '../verdicts.mjs';
@@ -35,7 +35,8 @@ export const projectRepo = async (d, project) => (await d.db.query(
 /** Whether a run over Jira tickets that starts now is trusted. @param {Deps} d @param {string} project @param {string} repo @param {Access} acc @returns {Promise<boolean>} */
 export async function trustOf(d, project, repo, acc) {
   if ((await projectRepo(d, project))?.toLowerCase() === repo.toLowerCase()) return true;
-  try { return await acc.may('ADMINISTER_PROJECTS', { projectKey: project }); } catch (e) {
+  // On a new site the person who set it up is often a Jira administrator only: Jira answers no for the project itself.
+  try { return (await acc.may('ADMINISTER_PROJECTS', { projectKey: project })) || (await acc.may('ADMINISTER')); } catch (e) {
     if (consent(e)) throw e;
     logLine(d, { dowser: 'warn', what: 'check-trust-not-read', error: errTag(e) }); // the run then speaks to its starter only
     return false;

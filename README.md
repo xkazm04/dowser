@@ -73,7 +73,7 @@ is turned on: [`tools/audit-eval`](tools/audit-eval/README.md).
   about three full checks an hour: a check of one ticket counts as 1/25 of a full one, a check that never got to the model
   (a mistyped repository, say) as 1/5. One person can start 20 an hour. Atlassian's own hourly limit on model use comes on top
   and can end a check sooner. When a budget is used up, the page says so.
-- **Whose checks others see.** You always see your own. Other people see a check only if a project administrator started it, or if
+- **Whose checks others see.** You always see your own. Other people see a check only if an administrator of the project or of Jira started it, or if
   it read the repository such a check had set for the project. A site keeps its newest 200 checks.
 - Large repositories (over 60 MB to download, or 25 MB of text) are refused with a plain message, not read in part.
 

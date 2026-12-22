@@ -84,7 +84,7 @@ both declared in `forge/manifest.yml`:
   project. Moving a ticket to done is switched off; when it is on, Jira does it as the person.
 - Whoever starts a check chooses the repository, and with it what the answers say. So a check speaks to other people (the
   issue panel, Rovo and Automation, the newest check of a project, its default repository) only when its starter has Administer
-  Projects in the Jira project, or when it read the repository such a check had already set. This is decided at the start and
+  Projects in the Jira project or is a Jira administrator, or when it read the repository such a check had already set. This is decided at the start and
   stored. Any other check is shown to its starter only, and so is every check over GitHub issues.
 - A reader who did not start the check sees only the tickets Jira shows them. The totals cover those tickets, and when one is
   hidden, what the check found beyond the tickets is left out.

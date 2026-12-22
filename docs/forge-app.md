@@ -354,10 +354,10 @@ the reader to close it or to reply with what is missing, and names the measured 
 (`FALSE_BUILT`; a test keeps it equal to `tools/audit-eval/held-out.json`).
 
 **Who sees a check** (`core/audit/readers.mjs`). Its starter sees all of it. Other people see it only when it is trusted: the
-starter has Administer Projects in the Jira project, or the check read the repository a trusted check had set for that project. The
+starter has Administer Projects in the Jira project or is a Jira administrator, or the check read the repository a trusted check had set for that project. The
 issue panel, Rovo, Automation, the dashboard and the project's default repository use trusted checks only, beside a person's own.
 Who may not see every ticket gets totals over the ones they see, and no gaps. Checks stored before v040 are not trusted: a
-project administrator runs the check once to set the project's repository.
+project or Jira administrator runs the check once to set the project's repository.
 
 Because the manifest declares the two GitHub hosts, the app is not eligible for "Runs on Atlassian".
 

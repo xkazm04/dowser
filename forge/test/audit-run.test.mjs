@@ -369,8 +369,17 @@ test('gaps go only to an inbox that exists and that the starter may open', async
 });
 
 /** The person has no say over the project. @param {any} t */
-const plain = (t) => { t.d.perms.deny.add('ADMINISTER_PROJECTS'); };
+const plain = (t) => { t.d.perms.deny.add('ADMINISTER_PROJECTS').add('ADMINISTER'); };
 const admin = (/** @type {any} */ t) => { t.d.perms.deny.delete('ADMINISTER_PROJECTS'); };
+
+test('a Jira administrator’s check is trusted, also where Jira does not call them an administrator of the project', async () => {
+  const t = setup();
+  for (const k of TICKETS) t.d.jira.statuses[k.ref] = { name: 'To Do', category: 'new' };
+  t.d.perms.deny.add('ADMINISTER_PROJECTS');
+  const id = await t.run();
+  assert.equal((await t.call('audit.get', { run_id: id }, 'colleague')).run?.id, id);
+  assert.ok((await issueStatus(t.d, 'SHOP-1')).status);
+});
 
 test('a check with a repository of someone’s own choice speaks to nobody else', async () => {
   /** @type {string[]} */
@@ -531,7 +540,7 @@ test('a project’s check takes the tickets untouched for longest, and one check
   const { run_id: other } = await t.call('audit.start', { source: 'jira', jira_project: 'SHOP', repo_url: 'acme/other', limit: 1 });
   assert.deepEqual((await t.call('audit.get', { run_id: other })).items.map((/** @type {any} */ i) => i.key), ['SHOP-1']);
   const u = setup({ model, tickets });
-  u.d.perms.deny.add('ADMINISTER_PROJECTS');
+  plain(u);
   await u.run(2);
   const { run_id: theirs } = await u.call('audit.start', { source: 'jira', jira_project: 'SHOP', repo_url: 'acme/shop', limit: 1 }, 'colleague');
   assert.deepEqual((await u.call('audit.get', { run_id: theirs }, 'colleague')).items.map((/** @type {any} */ i) => i.key), ['SHOP-1']);
