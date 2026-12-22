@@ -81,7 +81,7 @@ each planned item to what exists.
 | Marketplace listing by week 7 | Not started | Needs a production deploy, app sharing enabled, listing copy, review ticket |
 | Category decision (Software vs Business Teams) | Decided 2026-11-04 | Apps for Software Teams |
 | Judge first run (sample inbox, setup checklist) | Done, fixture-verified | Not part of the original plan; see "Judge first run" below |
-| Demo video (< 5 min) and judges' setup | Not started | Setup steps drafted in `docs/forge-app.md` |
+| Demo video (< 5 min) and judges' setup | Film rendered 2026-12-22 (89 s, `film/check/`); not uploaded | Listen to it once, upload to YouTube as public, put the link in the form |
 
 Week-one spikes from the plan: `rovo:mcp` limits and auth model are answered (see below); TWG
 entity access is answered in part (goals readable once allowlisted); Forge egress / hosted LLM and

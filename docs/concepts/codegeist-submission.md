@@ -16,7 +16,7 @@ page refuses automated fetches, so it was not re-read today).
 | 3 | Category | **Met** | "Apps for Software Teams". The category text names "issue triage that actually understands what matters", which is close to Dowser's own pitch | Pick it on the form |
 | 4 | "Provide access ... an installation link for the judges", via *Start sharing your app* | **Partly met** (2026-12-11) | Production 2.2.0 deployed 2026-12-17 (lint clean, `app.rovo` set, Dependabot fixes in; that version was eligible for Runs on Atlassian, the Backlog check is not). Sharing is on and the link is kept out of the public repo (it goes in the Devpost form). Clean test site: `one-atlas-wsat.atlassian.net` (from `forge site provision`, expires 2027-03-16). Still to do: install from the link there and walk the judge path | Operator: sharing; agent: clean-site test |
 | 5 | The app must work for judges from Jan 5 to Feb 3, 2027 (rules) | Not verified | Production install, and no dependence on a dev site that expires. A `forge site provision` site lasts 90 days, so it is fine as a test site but not as the app's home | Operator |
-| 6 | "Demo Video ... under 5 minutes ... uploaded to YouTube and made public". Judges need not watch past 3 minutes (rules) | **Missing** | See sections 3 to 5 | Both |
+| 6 | "Demo Video ... under 5 minutes ... uploaded to YouTube and made public". Judges need not watch past 3 minutes (rules) | Film ready 2026-12-22 (89 s), **not uploaded** | `film/check/README.md` | Both |
 | 7 | "Identify which category and bonus prizes ... Provide any necessary materials for the bonus prizes" | Not started | One bonus only (rules: at most one grand prize and one bonus). Target **Best app with Atlassian MCP**: "a Forge app that exposes tools via the Rovo MCP server using the `rovo:mcp` module ... combined with open-source skill.md files" | Both |
 | 8 | MCP bonus: the skill.md must be "open-source" | **Met** (2026-12-11) | MIT `LICENSE` added; `"license": "MIT"` in the three package.json files | - |
 | 9 | "Explanation. Describe how your project meets the main technology requirement" | Not started | Draft from `docs/forge-app.md` (modules table) | Agent drafts |
@@ -171,7 +171,7 @@ terminal is condensed from that run's own summary, and the screen says so.
 Retake: `bash tools/demo/restart-stack.sh`, then
 `DEMO_PACE=1.3 DEMO_OUTBOX=<outbox.json> DEMO_AREAS=<areas.json> node tools/demo/record.mjs tools/demo/scenes/blended.mjs --out <dir>`.
 Stop the stack before running e2e: vite 8.4 allows one dev server per app folder (`restart-stack.sh` stops it first, or end `stack.mjs` with Ctrl+C).
-Take 3 (2:27, 1080p) is the cut: `C:\Users\kazda\Videos\dowser-demo\take3-blended.mp4`.
+Replaced on 2026-12-22 by the film of the Backlog check (`film/check/`). Before that, take 3 (2:27, 1080p) was the cut: `C:\Users\kazda\Videos\dowser-demo\take3-blended.mp4`.
 
 ### Voice-over, timed to take 3
 
