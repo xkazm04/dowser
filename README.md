@@ -1,6 +1,75 @@
 # Dowser
 
-**How much of your backlog is still true? Dowser checks your Jira tickets against the code, 12 at a time, and shows the proof.**
+**Your code moves every day. Dowser finds where the docs and the backlog no longer match it, and what your product still needs. With proof.**
+
+Dowser reads a project and finds what is missing, what is wrong and what is already done. Every finding quotes the lines it rests on,
+and a program looks up each quote. Your team decides in Jira. Your coding agent builds what you accept.
+
+It has two parts:
+
+- **The scan** is an open-source skill for Claude Code and Codex. It reads your repository, docs and tickets on your machine, and sends
+  the findings you keep to an inbox in Jira.
+- **The backlog check** runs inside Jira. It reads the code for the tickets you already have and says which are already done.
+
+Built for **Codegeist 2026** (Apps for Software Teams) on Atlassian Forge. Demo video and installation link: see the Devpost submission.
+
+## One evening with Dowser
+
+On 17 November 2026 at 23:04 we pointed Dowser at [Plumbline](https://github.com/xkazm04/plumbline), one of our own projects. Nine
+minutes later it had 18 findings. By 23:53 all 18 were fixed. The pictures below follow that evening.
+
+### 1. It reads the project through four lenses
+
+![The /dowser command reads code, docs and, when Jira is connected, tickets through four lenses. Each lens shows one real finding](docs/images/lenses.jpg)
+
+| Lens | The question it asks |
+| --- | --- |
+| Opportunity | What do users ask for that the code almost supports? |
+| UX friction and wellbeing | Where do users struggle, get stuck or get hurt? |
+| Doc drift | Which docs no longer tell the truth about the code? |
+| Security and CRA | What is unsafe, or would fail the EU Cyber Resilience Act? |
+
+### 2. No proof, no finding
+
+![The 18 findings of that evening, each with a green tick because its quotes were found in the files](docs/images/findings.jpg)
+
+A model can make things up, so a program checks it: every quoted line is looked up in the file. A finding whose quotes are not there is
+dropped.
+
+One of the 18 was the quickstart guide. It failed for every new user, because its last step needs a file that no step creates:
+
+![Plumbline's quickstart: three steps each create a file, and the fourth, verify, needs plumbline.trust.json, which no step makes](docs/images/guide.jpg)
+
+### 3. Wrong pages warn their readers
+
+![A Confluence page with a comment from Dowser that quotes the wrong line and what the code says](docs/images/confluence.jpg)
+
+When a finding names a Confluence page, Dowser puts a warning on it, marks the wrong line, and with one click posts the proof as
+a comment for the page's owner. It does not rewrite the page. When something new is to be built, the finding also lists the docs
+that have to change with it: 14 of the 18 did.
+
+### 4. You decide in Jira, and it learns
+
+![The Dowser inbox in Jira: findings ranked by score on the left, one finding with impact, effort, confidence and evidence on the right](docs/images/inbox.jpg)
+
+Accept a finding and it becomes a Jira issue. Reject one and say why. After the same "no" three times, Dowser suggests a rule, and the
+next scan leaves those out:
+
+![The Learning page: three rejects for the same reason became a rule, which a person accepted](docs/images/learning.jpg)
+
+### 5. Your agent builds it, the docs along with the code
+
+![The command /dowser build DW-141, with the lines added to the code beside the lines added to the README](docs/images/build.jpg)
+
+<sub>What is real here: the findings, their times and the fixes are from that evening's records. That evening all 18 went straight to the
+coding agent. The Jira and Confluence pictures were made later with the same findings, and the Confluence page around Dowser's banner,
+panel and comment is a stand-in. The rule comes from Personas, another of our projects. The pictures are stills from the demo video.</sub>
+
+## Check the backlog you already have
+
+![The backlog check at work: agents move across a map of the repository, and quoted lines appear as they are found](docs/images/check.gif)
+
+<sub>A recorded check of 21 of Dowser's own tickets, played by the app. Waits are skipped.</sub>
 
 Tickets outlive the code they describe. Some were built months ago and nobody closed them. Some describe a bug the code
 no longer has. Pick a Jira project and a public repository, and Claude reads the code for each ticket while a live map
@@ -13,14 +82,17 @@ shows where it looks. Each ticket gets one of four answers:
 | **Still real** | The work is still to do |
 | **Can't tell** | The check found no proof either way |
 
-The finished ones come with the lines that prove it. One confirmed click puts that proof on each Jira ticket as a comment
-(posted by Dowser, only where you may comment yourself). You can read the comment first; it says how often Dowser was wrong in our
-test. A check takes the open tickets nobody has touched for longest, and passes over those checked in the last 30 days while there
-are others.
-When the backlog is GitHub issues, Dowser only reads them.
+![The result: 21 tickets, 8 are already done, 13 are still real, and a button to comment the proof on all 8](docs/images/result.jpg)
 
-Built for **Codegeist 2026** (Apps for Software Teams) on Atlassian Forge. Demo video and installation link:
-see the Devpost submission.
+The finished ones come with the lines that prove it:
+
+![What the ticket asks for, beside the lines of code that do it, with the matching parts marked in the same colour](docs/images/ticket-proof.jpg)
+
+One confirmed click puts that proof on each Jira ticket as a comment
+(posted by Dowser, only where you may comment yourself). You can read the comment first; it says how often Dowser was wrong in our
+test. A check takes the open tickets nobody has touched for longest, 12 at a time, and passes over those checked in the last 30 days
+while there are others.
+When the backlog is GitHub issues, Dowser only reads them.
 
 ## Try it in a few minutes
 
@@ -63,9 +135,10 @@ puts the proof on the ticket, and a person decides. Two of the three turned out 
 only by looking into the misses, so the number stays as it ran. The method, every answer and what has to happen before closing
 is turned on: [`tools/audit-eval`](tools/audit-eval/README.md).
 
-## Limits, and what leaves your site
+## Limits of the backlog check, and what leaves your site
 
-- **Public GitHub repositories only.** There is no access to private code.
+- **The backlog check reads public GitHub repositories only.** It has no access to private code. The scan runs on your machine, so it
+  works on private code too.
 - **What leaves the site is the repository's name**, sent to GitHub to download the code and, when you choose them, its
   public issues. No Jira text and no user data goes there. Ticket text goes to Claude inside Forge, on Atlassian's side
   (Forge LLMs).
@@ -78,19 +151,9 @@ is turned on: [`tools/audit-eval`](tools/audit-eval/README.md).
   it read the repository such a check had set for the project. A site keeps its newest 200 checks.
 - Large repositories (over 60 MB to download, or 25 MB of text) are refused with a plain message, not read in part.
 
-## The other half: what should we build next?
+## How the scan and Jira work together
 
-A check says which tickets are stale. The Dowser skill finds what the backlog is missing. It runs in Claude Code or
-Codex on your machine and reads your repository, Jira tickets and Confluence pages through four questions:
-
-| Lens | The question it asks |
-| --- | --- |
-| Opportunity | What do users ask for that the code almost supports? |
-| UX friction and wellbeing | Where do users struggle, get stuck or get hurt? |
-| Doc drift | Which docs no longer tell the truth about the code? |
-| Security and CRA | What is unsafe, or would fail the EU Cyber Resilience Act? |
-
-Each answer is a proposal card with quoted evidence, impact, effort and confidence. Your team accepts, rejects, snoozes
+Each finding is a proposal card with quoted evidence, impact, effort and confidence. Your team accepts, rejects, snoozes
 or merges it in **Apps > Dowser > Inbox**. An accepted card becomes a Jira issue. A rejected one, with its reason,
 teaches the next scan what not to propose again.
 

@@ -27,3 +27,6 @@ node_modules/
 
 # /temper working state (charter, day, open cycle, directions); the day records are in docs/evals/temper/
 .temper/
+
+# The demo film is on YouTube; its sources and media stay on the machine that made it.
+/film/

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @ts-check
-// check-stack - the local Forge core holding the demo backlog and one recorded backlog check, for filming (film/check).
+// check-stack - the local Forge core holding the demo backlog and one recorded backlog check, for filming.
 //
 //   node tools/demo/check-stack.mjs <recording.json>    serves it until Ctrl+C and prints the address
 //

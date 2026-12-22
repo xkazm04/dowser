@@ -1,7 +1,8 @@
 # Codegeist 2026 submission: compliance check, chances and demo plan
 
-**Changed on 2026-12-22:** the product now leads with the Backlog check, so the demo plan in sections 3 to 6 is history (the film is
-built from `film/check/`). The current Devpost text is at the end of this file.
+**Changed on 2026-12-22:** the demo plan in sections 3 to 6 is history. The film (2:49) is on YouTube. It leads
+with the scan and the docs, and the Backlog check is its last step. Film sources and media are no longer in this repository. Its stills
+are in `docs/images/` and in the README.
 
 Written 2026-12-11 (updated the same day after the production deploy), 11 days before the deadline (**Dec 22, 2026, 12:00 PST**, which is 21:00 CET). Sources: the
 Devpost overview and resources pages (read 2026-12-11), and the official rules as pasted on 2026-11-04 (the `/rules`
@@ -16,7 +17,7 @@ page refuses automated fetches, so it was not re-read today).
 | 3 | Category | **Met** | "Apps for Software Teams". The category text names "issue triage that actually understands what matters", which is close to Dowser's own pitch | Pick it on the form |
 | 4 | "Provide access ... an installation link for the judges", via *Start sharing your app* | **Partly met** (2026-12-11) | Production 2.2.0 deployed 2026-12-17 (lint clean, `app.rovo` set, Dependabot fixes in; that version was eligible for Runs on Atlassian, the Backlog check is not). Sharing is on and the link is kept out of the public repo (it goes in the Devpost form). Clean test site: `one-atlas-wsat.atlassian.net` (from `forge site provision`, expires 2027-03-16). Still to do: install from the link there and walk the judge path | Operator: sharing; agent: clean-site test |
 | 5 | The app must work for judges from Jan 5 to Feb 3, 2027 (rules) | Not verified | Production install, and no dependence on a dev site that expires. A `forge site provision` site lasts 90 days, so it is fine as a test site but not as the app's home | Operator |
-| 6 | "Demo Video ... under 5 minutes ... uploaded to YouTube and made public". Judges need not watch past 3 minutes (rules) | Film ready 2026-12-22 (89 s), **not uploaded** | `film/check/README.md` | Both |
+| 6 | "Demo Video ... under 5 minutes ... uploaded to YouTube and made public". Judges need not watch past 3 minutes (rules) | **Met** (2026-12-22) | On YouTube, 2:49. Check once that it is public | Operator |
 | 7 | "Identify which category and bonus prizes ... Provide any necessary materials for the bonus prizes" | Not started | One bonus only (rules: at most one grand prize and one bonus). Target **Best app with Atlassian MCP**: "a Forge app that exposes tools via the Rovo MCP server using the `rovo:mcp` module ... combined with open-source skill.md files" | Both |
 | 8 | MCP bonus: the skill.md must be "open-source" | **Met** (2026-12-11) | MIT `LICENSE` added; `"license": "MIT"` in the three package.json files | - |
 | 9 | "Explanation. Describe how your project meets the main technology requirement" | Not started | Draft from `docs/forge-app.md` (modules table) | Agent drafts |
@@ -171,7 +172,7 @@ terminal is condensed from that run's own summary, and the screen says so.
 Retake: `bash tools/demo/restart-stack.sh`, then
 `DEMO_PACE=1.3 DEMO_OUTBOX=<outbox.json> DEMO_AREAS=<areas.json> node tools/demo/record.mjs tools/demo/scenes/blended.mjs --out <dir>`.
 Stop the stack before running e2e: vite 8.4 allows one dev server per app folder (`restart-stack.sh` stops it first, or end `stack.mjs` with Ctrl+C).
-Replaced on 2026-12-22 by the film of the Backlog check (`film/check/`). Before that, take 3 (2:27, 1080p) was the cut: `C:\Users\kazda\Videos\dowser-demo\take3-blended.mp4`.
+Replaced on 2026-12-22 by the product film, after a film of the Backlog check alone and a tour. Take 3 (2:27, 1080p), described below, was an earlier cut.
 
 ### Voice-over, timed to take 3
 
@@ -195,51 +196,7 @@ Replaced on 2026-12-22 by the film of the Backlog check (`film/check/`). Before 
 | 2:12 | Learning | "...and Learning shows what your decisions taught Dowser, and where its predictions earned trust." |
 | 2:19 | End title | "Dowser. Know what to build next." |
 
-### Devpost text (rewritten 2026-12-22 for the Backlog check)
+### Devpost text
 
-Paste from here. Figures come from `tools/audit-eval/held-out.json`. Before submitting: the production app must be the version
-described here, and the video link and the installation link go in the form.
-
-**Name:** Dowser for Jira. **Tagline:** How much of your backlog is still true?
-
-**Category:** Apps for Software Teams. **Bonus:** Best app with Atlassian MCP.
-
-**The problem.** Backlogs rot. Some tickets were finished months ago and nobody closed them. Some describe code that is gone.
-Nobody has time to check, so teams plan, estimate and argue over work that no longer exists.
-
-**What it does.** Dowser checks Jira tickets against the code and shows which are already done, with the lines that prove it.
-Pick a Jira project and a public GitHub repository and press one button. Claude reads the code for each ticket while a live map
-shows where it looks. Each ticket gets one of four answers: Already done, Doesn't match the code, Still real, or Can't tell.
-One confirmed click puts the proof on the finished tickets as a comment.
-
-**Why you can believe it.** A model can make things up, so a program looks up every quoted line in the file. No proof, no
-verdict. We also measured it, once, on 84 cases from 17 open-source projects it had not seen: 75 right (89%). It called 3 of 42
-unfinished tickets done. Our own limit, set before the test, was 5%, and 7% misses it. So Dowser never closes a ticket. It shows
-the proof, and a person decides. The method and every answer are in the repository.
-
-**Where it lives.** The Backlog check page, a panel on every issue, an action in the issue menu, a dashboard gadget, an
-Automation action, and the Dowser agent in Rovo ("Is SHOP-12 already done?").
-
-**How it meets the technology requirement.** A Forge app. The check runs on Forge LLMs (Claude) in an async queue consumer, with
-read-only search and read tools over the repository's public archive; runs, verdicts and events live in Forge SQL. Modules: a
-Jira global page, issue panels, an issue action, a dashboard gadget, a command, a Confluence byline and banner, a `rovo:agent`,
-a `rovo:skill`, an Automation action provider and a `rovo:mcp` server of 13 tools.
-
-**MCP bonus.** The second half of Dowser finds what is not in the backlog yet. An open-source skill (MIT, `skill/SKILL.md`) runs
-in Claude Code or Codex, scans a repository through four lenses, re-checks every quote, and pushes proposals to the Dowser inbox
-in Jira over `rovo:mcp`. The team accepts, rejects with a reason or snoozes, and the next scan reads those decisions back.
-Server: `https://mcp.atlassian.com/forge/68371a5c-644f-4311-b1c8-8d9582995796`. Skill: https://github.com/xkazm04/dowser
-(`node skill/install.mjs --harness claude|codex`). Setup: README.
-
-**Testing instructions.** Install from the link and open Apps > Dowser > Backlog check. An empty Jira site is fine: keep the
-suggested example, Dowser's own backlog, and choose Check the backlog. The check is live and takes a few minutes. If the hourly
-model budget is used up, choose the recorded check on the same page: a real run, played back with its waits skipped and labelled
-with its date. To check your own tickets, pick a Jira project and any public GitHub repository.
-
-**About the demo backlog.** The 21 tickets in the video, and the 12 of the example, are real proposals from Dowser's own history. We copied
-them into a Jira project for this demo and knew which were finished. Dowser did not. They show how a check works; the 84 cases
-above are the measurement.
-
-**Honest limits.** Public GitHub repositories only; there is no access to private code. A check reads 12 tickets by default and
-25 at most. The app calls GitHub, so it is not eligible for Runs on Atlassian. The hourly model budget is Atlassian's and is shared by all sites
-that use the app.
+The answers for the form are in `submission.md` at the root of the operator's checkout (not committed, because it also holds the
+operator's own checklist). The text that led with the Backlog check is in this file's history.
