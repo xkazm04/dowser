@@ -13,7 +13,8 @@ shows where it looks. Each ticket gets one of four answers:
 | **Still real** | The work is still to do |
 | **Can't tell** | The check found no proof either way |
 
-The finished ones come with the lines that prove it. One confirmed click puts that proof on each Jira ticket as a comment.
+The finished ones come with the lines that prove it. One confirmed click puts that proof on each Jira ticket as a comment
+(posted by Dowser, only where you may comment yourself).
 When the backlog is GitHub issues, Dowser only reads them.
 
 Built for **Codegeist 2026** (Apps for Software Teams) on Atlassian Forge. Demo video and installation link:
@@ -39,7 +40,7 @@ actions, a dashboard gadget, an Automation action, and the Dowser agent in Rovo 
    struck, and you see it struck.
 3. **No proof, no verdict.** "Already done" and "Doesn't match the code" need at least one quote that was found.
    Without one the ticket becomes "Can't tell".
-4. **A person decides.** Nothing in Jira changes until you confirm the list, and it changes as you. Closing tickets is
+4. **A person decides.** Nothing in Jira changes until you confirm the list. Closing a ticket happens as you, and is
    offered only when the measured rate of wrong "Already done" answers is low enough; otherwise Dowser only comments.
 
 <!-- accuracy -->

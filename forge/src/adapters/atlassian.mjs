@@ -11,7 +11,7 @@
 //  - Permissions (`perms`), the project list, issue statuses, tickets / pages / goals and the Draft-the-fix footer
 //    comment: AS USER, so a person only ever sees (and writes) what they may in Jira and Confluence: an issue in a
 //    project the viewer cannot browse shows no status (the Teamwork Graph API is user-only anyway). A missing user
-//    grant is rethrown as is from `perms` and the project list (a Custom UI surface lets Forge show its consent
+//    grant is rethrown as is from `perms`, `closeIssue` and the project list (a Custom UI surface lets Forge show its consent
 //    screen) and surfaces as `unauthorized` from the scan sources (an MCP caller has no consent screen).
 //  - Display names: AS APP (read-only, for deciders of items the person already opened).
 //
@@ -23,6 +23,7 @@
 //   PUT  /rest/api/3/issue/{key}/properties/{property}  -> the `dowser` issue property (asApp)
 //   GET  /rest/api/3/project/search?expand=issueTypes   (asUser)
 //   POST /rest/api/3/issue/bulkfetch                    -> issue statuses (asUser; a hidden or deleted key is absent)
+//   GET  /rest/api/3/issue/{key}?fields=status, GET and POST /rest/api/3/issue/{key}/transitions -> close (asUser)
 //   POST /rest/api/3/search/jql                         -> scan tickets (asUser; the enhanced JQL search, /search is retired)
 //   GET  /rest/api/3/user/bulk?accountId=&accountId=    -> display names (asApp, read:jira-user)
 //   GET  /rest/api/3/mypermissions?permissions=&projectKey=|issueKey=  -> {permissions: {KEY: {havePermission}}} (asUser)
@@ -247,7 +248,42 @@ export const jira = {
     }
     return out;
   },
+  // AS THE USER: Jira's own workflow and permissions decide. Only a transition that asks for nothing more is taken, and
+  // Done / Closed / Resolved goes before any other done status, a "won't do" one last.
+  async closeIssue(issueKey) {
+    if (!ISSUE_KEY_RE.test(issueKey)) throw new Error(`not an issue key: ${issueKey}`);
+    const now = (await json(await api.asUser().requestJira(api.route`/rest/api/3/issue/${issueKey}?fields=status`), `Jira status of ${issueKey}`)).fields?.status;
+    if (now?.statusCategory?.key === 'done') return { status: String(now.name) };
+    const q = new URLSearchParams({ expand: 'transitions.fields' });
+    const list = await json(await api.asUser().requestJira(api.route`/rest/api/3/issue/${issueKey}/transitions?${q}`), `Jira transitions of ${issueKey}`);
+    const t = pickDone(list.transitions ?? []);
+    if (!t.id) {
+      throw new AppError('forbidden', t.blocked
+        ? `${issueKey} can only be closed on a screen that asks for more (${t.blocked}); close it in Jira`
+        : `The workflow of ${issueKey} has no step from ${String(now?.name ?? 'its status')} to a done status for you; move it in Jira`);
+    }
+    const res = await api.asUser().requestJira(api.route`/rest/api/3/issue/${issueKey}/transitions`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ transition: { id: t.id } }),
+    });
+    if (!res.ok) await json(res, `Jira close ${issueKey}`);
+    return { status: t.name };
+  },
 };
+
+/**
+ * The transition that closes an issue, among Jira's answer: its id and target status, or the field names that block every one.
+ * @param {any[]} transitions
+ * @returns {{id: string, name: string, blocked?: undefined} | {id?: undefined, blocked?: string}}
+ */
+export function pickDone(transitions) {
+  const rank = (/** @type {string} */ name) => (/^(done|closed?|resolved?|completed?|finished|shipped|released)$/i.test(name.trim()) ? 0
+    : /won.?t|cancel|reject|declin|duplicate|invalid|abandon|obsolete/i.test(name) ? 2 : 1);
+  const done = transitions.filter((t) => t?.to?.statusCategory?.key === 'done' && t.isAvailable !== false);
+  const asks = (/** @type {any} */ t) => Object.values(t.fields ?? {}).filter((/** @type {any} */ f) => f?.required && !f.hasDefaultValue).map((/** @type {any} */ f) => String(f.name ?? 'a field'));
+  const free = done.filter((t) => asks(t).length === 0).sort((a, b) => rank(String(a.to.name)) - rank(String(b.to.name)));
+  if (free.length) return { id: String(free[0].id), name: String(free[0].to.name) };
+  return done.length ? { blocked: asks(done[0]).join(', ') } : {};
+}
 
 /** @type {import('../core/ports.mjs').Confluence} */
 export const confluence = {

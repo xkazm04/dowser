@@ -331,7 +331,7 @@ Pick a backlog (a Jira project, or a repository's open GitHub issues) and a publ
    and read the code, and nothing else. Each step is stored as an event, and the page polls the events to draw the map.
 3. A program looks up every quote in the file it names. A quote that is not there is struck. **Already done** and
    **Doesn't match the code** need at least one quote that was found; without one the ticket is **Can't tell**.
-4. A person confirms what to do. The proof goes on each ticket as a comment, as that person. Moving tickets to done is
+4. A person confirms what to do. The proof goes on each ticket as a comment by Dowser, where that person may comment. Moving tickets to done is
    offered only while the measured rate of wrong "Already done" answers is low enough (`can_close`).
 
 | Limit | Value |

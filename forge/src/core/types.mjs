@@ -11,7 +11,9 @@ export const INBOX_STATUSES = /** @type {const} */ (['open', 'accepted', 'reject
 export const VERDICT_STATUSES = /** @type {const} */ (['accepted', 'rejected', 'merged', 'snoozed']);
 export const PUSH_RESULTS = /** @type {const} */ (['created', 'updated', 'merged-existing', 'refused']);
 /** `forbidden` (additive to forge-mcp-2): signed in, but not allowed to see this inbox or do this in Jira. */
-export const ERROR_CODES = /** @type {const} */ (['bad-input', 'bad-cursor', 'unknown-project', 'unauthorized', 'forbidden', 'unavailable']);
+export const ERROR_CODES = /** @type {const} */ (['bad-input', 'bad-cursor', 'unknown-project', 'unauthorized', 'forbidden', 'unavailable',
+  // the backlog check (core/audit)
+  'not-found', 'too-large', 'busy', 'site-limit', 'quota', 'no-tickets', 'no-repo']);
 /** Where a verdict was made; stored on the verdict row, never sent to the skill. `mcp` = a delegate's
  * `dowser_verdicts_record` (core/delegate.mjs). */
 export const VIAS = /** @type {const} */ (['inbox', 'panel', 'rovo', 'mcp']);

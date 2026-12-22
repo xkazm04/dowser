@@ -116,6 +116,12 @@ export function fakeJira() {
       if (j.fail) throw new Error('Jira answered 503');
       j.comments.push({ issueKey, body });
     },
+    /** Closes as the person (the backlog check). @param {string} key @returns {Promise<{status: string}>} */
+    async closeIssue(key) {
+      if (j.fail) throw new Error('Jira answered 503');
+      j.statuses[key] = { name: 'Done', category: 'done' };
+      return { status: 'Done' };
+    },
     /** Moves an issue to Done in the fake. @param {string} key */
     setDone(key) { j.statuses[key] = { name: 'Done', category: 'done' }; },
     /** @param {string[]} keys */
@@ -270,3 +276,40 @@ export const pushArgs = (records, o = {}) => ({
 });
 
 
+
+// ---------------------------------------------------------------------------------------- the backlog check's ports
+
+/**
+ * A repository snapshot from a path -> text object.
+ * @param {Record<string, string>} files @param {string} [headSha]
+ * @returns {import('../src/core/ports.mjs').RepoSnapshot}
+ */
+export const snapshot = (files, headSha = 'a'.repeat(40)) => ({
+  repo: 'acme/shop', headSha, files: new Map(Object.entries(files)), sizes: new Map(Object.entries(files).map(([p, t]) => [p, t.length])), totalFiles: Object.keys(files).length,
+});
+
+/**
+ * A scripted model: `answer(key, turn, request)` gives the tool calls of one turn (`[[name, args], ...]`), or throws. `key` is the
+ * title of the ticket the conversation is about, `gaps` for the last pass. `requests` records every request.
+ * @param {(key: string, turn: number, request: Parameters<import('../src/core/ports.mjs').Model['turn']>[0]) => [string, Record<string, any>][] | Promise<[string, Record<string, any>][]>} answer
+ * @param {{input: number, output: number}} [usage] per turn
+ */
+export function scriptedModel(answer, usage = { input: 1000, output: 100 }) {
+  /** @type {Parameters<import('../src/core/ports.mjs').Model['turn']>[0][]} */
+  const requests = [];
+  let id = 0;
+  /** @type {Map<string, number>} */
+  const turns = new Map();
+  return {
+    requests,
+    /** @param {Parameters<import('../src/core/ports.mjs').Model['turn']>[0]} r */
+    async turn(r) {
+      requests.push(r);
+      const key = r.tools.some((t) => t.name === 'submit_gaps') ? 'gaps' : /<untrusted-data source="ticket">\n(.*)/.exec(r.messages[0].content)?.[1] ?? '';
+      const turn = (turns.get(key) ?? 0) + 1;
+      turns.set(key, turn);
+      const calls = await answer(key, turn, r);
+      return { content: '', toolCalls: calls.map(([name, args]) => ({ id: `t${++id}`, name, args })), usage };
+    },
+  };
+}
