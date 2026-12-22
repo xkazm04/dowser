@@ -1,0 +1,149 @@
+/* Dowser on Jira's own surfaces: the issue's right column, the check dialog and the dashboard gadget.
+   The surface is Jira's (ADS tokens); the verdict colours and the dark stage are field.css. Jira sizes the issue and
+   gadget frames to the content, so nothing here uses viewport heights, and nothing may be wider than the frame. */
+
+.pz { --pz-mono: var(--ds-font-family-code, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace); color: var(--ds-text, #292A2E); min-width: 0; }
+.pz *, .pz *::before { box-sizing: border-box; }
+.pz p, .pz h1, .pz h2, .pz figure, .pz ul, .pz ol { margin: 0; padding: 0; }
+.pz ul, .pz ol { list-style: none; }
+.pz code { font-family: var(--pz-mono); font-size: 12px; }
+.pz-issue { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 2px 2px 8px; }
+
+.pz-lead { font-size: 16px; line-height: 20px; font-weight: 653; }
+.pz-note { font-size: 12px; line-height: 18px; color: var(--ds-text-subtle, #505258); overflow-wrap: anywhere; }
+.pz-note code { font-size: 11px; }
+.pz-problem { font-size: 13px; line-height: 18px; color: var(--ds-text-danger, #AE2E24); overflow-wrap: anywhere; }
+.pz-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+
+/* ---- Verdict: shape, word and colour together ---------------------------------------------------------------- */
+[data-verdict='built'] { --v: var(--dv-built); --v-bg: var(--dv-built-bg); }
+[data-verdict='contradicted'] { --v: var(--dv-contradicted); --v-bg: var(--dv-contradicted-bg); }
+[data-verdict='real'] { --v: var(--dv-real); --v-bg: var(--dv-real-bg); }
+[data-verdict='unclear'] { --v: var(--dv-unclear); --v-bg: var(--dv-unclear-bg); }
+.pz-glyph { flex: none; display: block; }
+.pz-glyph circle { fill: var(--v); }
+.pz-glyph path { fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+html[data-color-mode='dark'] .pz-glyph path { stroke: var(--df-stage); }
+
+.pz-verdict { display: flex; gap: 12px; padding: 12px 14px 13px 12px; border-radius: 8px; background: var(--v-bg); }
+.pz-verdict__text { min-width: 0; }
+.pz .pz-verdict__word { font-size: 18px; line-height: 28px; font-weight: 700; letter-spacing: -.01em; }
+.pz-verdict__line { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.pz-verdict--new { animation: pz-well .5s var(--df-ease) both; }
+@keyframes pz-well { from { opacity: 0; transform: translateY(6px); } }
+
+/* ---- Code ---------------------------------------------------------------------------------------------------- */
+.pz-code { border: 1px solid var(--ds-border, #0B120E24); border-radius: 8px; overflow: hidden; min-width: 0; }
+.pz-code__at { padding: 6px 12px; font-family: var(--pz-mono); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; border-bottom: 1px solid var(--ds-border, #0B120E24); }
+.pz-code__at b { font-weight: 600; }
+.pz-code__lines { margin: 0; padding: 8px 12px 9px 0; background: var(--ds-surface-sunken, #F8F8F8); font-size: 12px; line-height: 18px; }
+.pz-code__row { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+.pz-code__n { padding-right: 12px; text-align: right; color: var(--ds-text-subtlest, #6B6E76); font-family: var(--pz-mono); user-select: none; }
+.pz-code__row code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pz-more { display: block; }
+.pz-more summary { cursor: pointer; font-size: 13px; line-height: 20px; color: var(--ds-link, #1868DB); width: fit-content; }
+.pz-more .pz-code { margin-top: 8px; }
+
+.pz-struck { display: grid; gap: 8px; }
+.pz-struck li { min-width: 0; animation: pz-well .4s var(--df-ease) both; }
+.pz-struck s { display: block; font-family: var(--pz-mono); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; text-decoration-color: var(--df-struck); text-decoration-thickness: 1.5px; color: var(--ds-text-subtle, #505258); }
+.pz-struck span { display: block; font-size: 12px; line-height: 16px; color: var(--ds-text-danger, #AE2E24); overflow-wrap: anywhere; }
+
+.pz-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+
+/* ---- The stage: the check at work ----------------------------------------------------------------------------- */
+.pz-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 14px 14px; border-radius: 10px; color: var(--df-ink); background: radial-gradient(120% 90% at 12% 0%, var(--df-stage-2), var(--df-stage) 70%); }
+.pz-now { display: flex; gap: 14px; align-items: flex-start; min-width: 0; color: var(--df-ink); }
+.pz-now__text { min-width: 0; display: grid; }
+.pz-now__verb { font-size: 12px; line-height: 18px; color: var(--df-ink-dim); }
+.pz-now__what { font-family: var(--pz-mono); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; color: var(--df-ink-dim); }
+.pz-now__what b { font-weight: 600; color: var(--df-ink); }
+.pz-now__tail { font-size: 12px; line-height: 18px; color: var(--df-ink-dim); }
+.pz-orb { position: relative; flex: none; width: 30px; height: 30px; margin-top: 3px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--df-stage); background: radial-gradient(circle at 38% 32%, var(--df-agent-core), var(--df-agent) 78%); box-shadow: 0 0 18px var(--df-accent); }
+.pz-orb::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--df-agent); animation: pz-sonar 1.9s var(--df-ease) infinite; }
+@keyframes pz-sonar { from { opacity: .8; } to { opacity: 0; transform: scale(2); } }
+
+.pz-trail { display: grid; align-content: start; font-size: 12px; line-height: 20px; }
+.pz-trail li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; color: var(--ds-text-subtle, #505258); }
+.pz-trail__what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ds-text, #292A2E); }
+.pz-trail li[data-struck] > :first-child { color: var(--ds-text-danger, #AE2E24); }
+.pz-stage .pz-trail { padding-top: 10px; border-top: 1px solid var(--df-line); }
+.pz-stage .pz-trail li { color: var(--df-ink-dim); }
+.pz-stage .pz-trail__what { color: var(--df-ink); }
+.pz-stage .pz-trail li[data-struck] > :first-child { color: var(--df-struck); }
+.pz-stage .pz-struck s { color: var(--df-ink); }
+.pz-stage .pz-struck span { color: var(--df-struck); }
+.pz-lost { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13px; line-height: 18px; color: var(--df-ink); }
+.pz-lost .dw-btn { background: var(--df-line); color: var(--df-ink); }
+
+/* ---- Form and failure ----------------------------------------------------------------------------------------- */
+.pz-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.pz-form label { font-size: 12px; line-height: 16px; font-weight: 653; color: var(--ds-text-subtle, #505258); }
+.pz-form .dw-input { width: 100%; }
+.pz-form .pz-actions { margin-top: 4px; }
+.pz-failed { display: grid; justify-items: start; gap: 6px; }
+.pz-failed h2 { font-size: 14px; line-height: 20px; font-weight: 653; }
+.pz-failed p { font-size: 13px; line-height: 18px; color: var(--ds-text-subtle, #505258); overflow-wrap: anywhere; }
+
+/* ---- Skeletons ------------------------------------------------------------------------------------------------ */
+.pz-skel { display: grid; gap: 10px; }
+.pz-skel__head { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 12px; }
+.pz-skel__head > div:last-child { display: grid; gap: 8px; }
+.pz-skel__head > div:last-child .dw-skel { height: 16px; }
+.pz-skel__head > div:last-child .dw-skel:first-child { width: 55%; }
+.pz-skel .pz-skel__disc { width: 28px; height: 28px; border-radius: 50%; }
+.pz-skel__code { height: 108px; border-radius: 8px; }
+.pz-skel__line { height: 14px; width: 80%; }
+.pz-skel__line:last-child { width: 55%; }
+.pz-skel__big { height: 56px; width: 70%; }
+.pz-skel__bar { height: 14px; }
+
+/* ---- The dialog ------------------------------------------------------------------------------------------------ */
+.pz-action { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px 24px 28px; }
+.pz-action__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.pz-action__head h1 { font-size: 20px; line-height: 26px; font-weight: 653; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
+.pz-action__head .dw-btn { flex: none; white-space: nowrap; }
+.pz-action__head h1 span { margin-right: 4px; font-weight: 500; color: var(--ds-text-subtle, #505258); white-space: nowrap; }
+.pz-map { border-radius: 10px; overflow: hidden; background: var(--df-stage); }
+.pz-map .pz-now { padding: 14px 18px; border-top: 1px solid var(--df-line); }
+.pz-map .pz-lost { padding: 0 18px 14px; }
+.pz-split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px 28px; }
+.pz-split > section { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pz-split h2 { font-size: 14px; line-height: 20px; font-weight: 653; }
+.pz-ticket { max-height: 320px; overflow: auto; font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
+.pz-ticket p { white-space: pre-line; }
+.pz-ticket p + p, .pz-ticket pre { margin-top: 8px; }
+.pz-ticket [data-kind='head'] { font-weight: 653; }
+.pz-ticket [data-kind='item'] { position: relative; padding-left: 16px; }
+.pz-ticket [data-kind='item']::before { content: ''; position: absolute; left: 4px; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.pz-ticket pre { margin-bottom: 0; font-family: var(--pz-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; }
+@media (max-width: 640px) {
+  .pz-action { padding: 16px; }
+  .pz-split { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- The gadget ------------------------------------------------------------------------------------------------ */
+.pz-gadget { min-height: 228px; padding: 12px 16px 14px; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+.pz-gadget__say { display: grid; gap: 14px; min-width: 0; }
+.pz-big { display: flex; align-items: center; gap: 14px; }
+.pz .pz-big b { font-size: 64px; line-height: 60px; font-weight: 700; letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--v, inherit); }
+.pz-big span { font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -.01em; max-width: 13em; text-wrap: balance; }
+.pz-bar { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; background: var(--ds-background-neutral, #0515240F); }
+.pz-bar span { min-width: 6px; background: var(--v); transition: width .5s var(--df-ease); }
+.pz-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; line-height: 20px; }
+.pz-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.pz-legend b { font-variant-numeric: tabular-nums; }
+.pz-gadget__field { display: none; height: 228px; border-radius: 10px; overflow: hidden; background: var(--df-stage); }
+@media (min-width: 620px) {
+  .pz-gadget--map { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 24px; }
+  .pz-gadget--map .pz-gadget__field { display: block; }
+}
+.pz-invite { display: grid; justify-items: start; gap: 10px; max-width: 460px; }
+.pz-invite h2 { font-size: 24px; line-height: 29px; font-weight: 700; letter-spacing: -.015em; text-wrap: balance; }
+.pz-invite p { font-size: 14px; line-height: 21px; color: var(--ds-text-subtle, #505258); }
+.pz-invite .dw-btn { margin-top: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pz-verdict--new, .pz-struck li, .pz-orb::before { animation: none; }
+  .pz-bar span { transition: none; }
+}

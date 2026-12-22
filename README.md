@@ -1,9 +1,64 @@
 # Dowser
 
-**Dowser tells a software team what to build next, and shows the evidence.**
+**How much of your backlog is still true? Dowser checks every Jira ticket against the code, and shows the proof.**
 
-AI made code cheap to write. Deciding *what* to write is now the bottleneck, and most backlogs are guesses.
-Dowser reads your repository, your Jira tickets and your Confluence pages, and asks four questions:
+Tickets outlive the code they describe. Some were built months ago and nobody closed them. Some describe a bug the code
+no longer has. Pick a Jira project and a public repository, and Claude reads the code for every ticket while a live map
+shows where it looks. Each ticket gets one of four answers:
+
+| Verdict | What it means |
+| --- | --- |
+| **Already done** | What the ticket asks for works in the code now |
+| **Doesn't match the code** | The ticket describes something the code shows is not so |
+| **Still real** | The work is still to do |
+| **Can't tell** | The check found no proof either way |
+
+The finished ones come with the lines that prove it. One confirmed click puts that proof on each Jira ticket as a comment.
+When the backlog is GitHub issues, Dowser only reads them.
+
+Built for **Codegeist 2026** (Apps for Software Teams) on Atlassian Forge. Demo video and installation link:
+see the Devpost submission.
+
+## Try it in 60 seconds
+
+1. Install **Dowser for Jira** from the installation link in the submission, and open **Apps > Dowser > Backlog check**.
+2. Give it any public GitHub repository. For the backlog, pick a Jira project, or use the repository's own open GitHub
+   issues: that works on an empty Jira site.
+3. Choose **Check the backlog**, watch the map, then open a ticket to read its proof.
+
+If the live check is busy or has used its hourly budget, watch the recorded check on the same page: a real run, played
+back and labelled with its date.
+
+After a check, the answer is wherever the ticket is: a panel on the issue, **Check against the code** in the issue's
+actions, a dashboard gadget, an Automation action, and the Dowser agent in Rovo ("Is SHOP-12 already done?").
+
+## Why you can believe a verdict
+
+1. **Claude only reads.** It can search the code, list files and open them. No tool it holds writes anything.
+2. **A program checks every quote.** Each line Claude quotes is looked up in the file. A quote that is not there is
+   struck, and you see it struck.
+3. **No proof, no verdict.** "Already done" and "Doesn't match the code" need at least one quote that was found.
+   Without one the ticket becomes "Can't tell".
+4. **A person decides.** Nothing in Jira changes until you confirm the list, and it changes as you. Closing tickets is
+   offered only when the measured rate of wrong "Already done" answers is low enough; otherwise Dowser only comments.
+
+<!-- accuracy -->
+
+## Limits, and what leaves your site
+
+- **Public GitHub repositories only.** There is no access to private code.
+- **What leaves the site is the repository's name**, sent to GitHub to download the code and, when you choose them, its
+  public issues. No Jira text and no user data goes there. Ticket text goes to Claude inside Forge, on Atlassian's side
+  (Forge LLMs).
+- Because the app calls GitHub, it is not eligible for the "Runs on Atlassian" badge.
+- **Budgets.** One check reads at most 25 tickets and stops at $0.30 of model use. A site runs one check at a time and
+  three an hour, inside Atlassian's own hourly limit. When a budget is used up, the page says so.
+- Large repositories are refused with a plain message, not read in part.
+
+## The other half: what should we build next?
+
+A check says which tickets are stale. The Dowser skill finds what the backlog is missing. It runs in Claude Code or
+Codex on your machine and reads your repository, Jira tickets and Confluence pages through four questions:
 
 | Lens | The question it asks |
 | --- | --- |
@@ -12,45 +67,20 @@ Dowser reads your repository, your Jira tickets and your Confluence pages, and a
 | Doc drift | Which docs no longer tell the truth about the code? |
 | Security and CRA | What is unsafe, or would fail the EU Cyber Resilience Act? |
 
-Each answer is a proposal card: a title, why it matters, **quoted evidence** (code lines, tickets, doc
-passages), impact, effort and confidence. Every quote is checked against the source before the card is shown,
-and a card whose evidence cannot be found is dropped. Your team accepts, rejects, snoozes or merges each card
-in a triage inbox in Jira. An accepted card becomes a Jira issue. A rejected card, with its reason, teaches the
-next scan what not to propose again.
-
-Built for **Codegeist 2026** (Apps for Software Teams) on Atlassian Forge. Demo video and installation link:
-see the Devpost submission.
-
-## How it works
+Each answer is a proposal card with quoted evidence, impact, effort and confidence. Your team accepts, rejects, snoozes
+or merges it in **Apps > Dowser > Inbox**. An accepted card becomes a Jira issue. A rejected one, with its reason,
+teaches the next scan what not to propose again.
 
 ```
  your repo ──► Dowser skill in Claude Code / Codex ──► rovo:mcp tools ──► Dowser for Jira
-   (local)       4 lenses, verified evidence,           (13 tools)          triage inbox, issues,
-                 per-project memory                                         evidence panel, Confluence byline
+   (local)       4 lenses, verified evidence,           (13 tools)          inbox, map, Learning,
+                 per-project memory                                         issue and page panels
         ▲                                                                          │
         └──────────────── verdicts flow back before the next scan ◄────────────────┘
 ```
 
-- **The skill** (`skill/`) runs on your machine inside Claude Code or Codex CLI, with the model you already
-  use. It never edits the project it scans. Its memory lives in `~/.dowser/`.
-- **Dowser for Jira** (`forge/`) is a Forge app with five parts:
-  - a `rovo:mcp` server whose tools a coding agent calls: push proposals, pull verdicts, read tickets and pages
-    as sources;
-  - a Jira triage inbox, an opportunity map and a Learning tab;
-  - an evidence panel on every issue Dowser created;
-  - a doc-drift byline on Confluence pages;
-  - a Rovo agent that lists, explains and decides proposals in chat.
-- **The contract** between the two is `docs/contracts/forge-mcp-2.md`.
-
-## Try it in 60 seconds (no local setup)
-
-1. Install **Dowser for Jira** from the installation link in the submission.
-2. Open **Apps > Dowser > Inbox** in Jira and choose **Load the sample**. The sample is a real Dowser scan of this
-   public repository, not mock data.
-3. Triage a few cards: **Accept** creates a Jira issue (labelled `dowser-sample`), **Reject** asks for a reason,
-   and **Snooze** takes a date. The keyboard works too (`j`/`k`, then the letters shown on the buttons).
-4. Open the created issue and choose **Dowser evidence** from its app actions to see where the card came from.
-5. When you are done, choose **Remove sample data**.
+To look around without an agent, open the inbox and choose **Load the sample**: a real Dowser scan of this repository.
+Accepting a sample card creates a real Jira issue, labelled `dowser-sample`. **Remove sample data** takes the sample away.
 
 ## Connect a coding agent (the MCP path)
 
@@ -100,10 +130,10 @@ connection works. Every tool runs as the signed-in person and reads only what th
 - **Memory that learns.** Rejected, merged and snoozed items stay suppressed across later scans. After repeated
   rejections for the same reason, Dowser offers a rule. Accepted items become examples for the lens.
 - **Earned trust.** Where Dowser's predicted verdicts keep matching yours, it may pre-sort a card into the inbox,
-  marked "machine pre-triaged". Acceptance always stays human.
+  marked "Pre-checked". Acceptance always stays human.
 - **Incremental scans.** The first scan reads the whole project. Later scans read what changed, with a full scan
   every 14 days.
-- **Works offline from Jira.** Without the Forge connection, Dowser runs on code and docs only and says which
+- **Works offline from Jira.** Without the Forge connection, the skill runs on code and docs only and says which
   lenses were partial.
 - **Privacy.** `prefs set quotes=omit` pushes a hash of each quoted line instead of its text. See
   [SECURITY.md](SECURITY.md).
@@ -111,7 +141,7 @@ connection works. Every tool runs as the signed-in person and reads only what th
 Updating: `node skill/install.mjs --check --harness claude` tells you when a newer release tag exists. Then
 `git pull` and run the installer again. A `--dev-link` install follows the checkout.
 
-## Does it work? Dowser on Dowser
+## The skill, measured on itself
 
 Dowser was hardened by scanning itself ten times, with an agent playing the team: deciding every card, building
 what it accepted and rating the outcome ([docs/evals/campaign/REPORT.md](docs/evals/campaign/REPORT.md)).
@@ -127,12 +157,13 @@ Among the finds were a high-severity XSS advisory in a dependency bundled into t
 field silently dropped between the skill and the app while every test on both sides passed. The report also
 lists what Dowser could not see: runtime crashes and code structure.
 
-## Status and limits
+## Status
 
 - Pre-release (0.x). The Forge app runs on Jira and Confluence Cloud.
+- The backlog check runs Claude inside Forge and needs no local setup. The skill runs with the model of your own Claude
+  Code or Codex CLI.
 - Teamwork Graph goals are read only once Atlassian allowlists the app. Until then, the Opportunity lens runs
   without goals and says so.
-- Scanning needs Claude Code or Codex CLI on your machine. Dowser does not run a model on Forge.
 
 ## Develop
 

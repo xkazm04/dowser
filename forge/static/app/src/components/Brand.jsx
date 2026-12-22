@@ -1,22 +1,19 @@
-// The Dowser identity: the mark (a divining rod over rippling water) and the empty-state illustration. Colours come from
-// brand.css (the gradient) and ADS tokens; nothing here is a literal colour.
+// The Dowser identity: the mark (a divining rod with the drop it found: the same violet Y that leads every page heading
+// in polish.css) and the empty-state illustration. Colours come from brand.css and ADS tokens; none is a literal here.
 import React from 'react';
 
 /** @param {{size?: number, title?: string}} props */
 export function Mark({ size = 28, title }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : 'true'} focusable="false">
+    <svg width={size} height={size} viewBox="0 0 24 24" role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : 'true'} focusable="false">
       <defs>
-        <linearGradient id="dw-brand-grad" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id="dw-brand-grad" gradientUnits="userSpaceOnUse" x1="4" y1="3" x2="20" y2="22">
           <stop offset="0" className="dw-stop-a" />
           <stop offset="1" className="dw-stop-b" />
         </linearGradient>
       </defs>
-      <circle cx="16" cy="16" r="15" fill="none" stroke="url(#dw-brand-grad)" strokeWidth="2" />
-      {/* the rod: a forked stick, tips up */}
-      <path d="M16 22 V14 M16 14 L10.5 6.5 M16 14 L21.5 6.5" fill="none" stroke="url(#dw-brand-grad)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      {/* the ripple: water found below */}
-      <path d="M9 25.5 Q16 21.5 23 25.5" fill="none" stroke="url(#dw-brand-grad)" strokeWidth="2" strokeLinecap="round" />
+      <path d="M12 20V12M12 12 5 3M12 12l7-9" fill="none" stroke="url(#dw-brand-grad)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="12" cy="20.4" r="2.6" fill="url(#dw-brand-grad)" />
     </svg>
   );
 }

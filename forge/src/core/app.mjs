@@ -385,7 +385,7 @@ export const MODULE_KEYS = Object.freeze({
   'dowser-doc-banner': ['byline.forPage'],
   'dowser-issue-check': ['audit.issue', 'audit.check', 'audit.events'],
   'dowser-check-action': ['audit.issue', 'audit.check', 'audit.events'],
-  'dowser-gadget': ['audit.latest'],
+  'dowser-gadget': ['audit.latest', 'audit.events'],
   'dowser-inbox': Object.keys(RESOLVERS).filter((k) => k !== 'panel.forIssue' && k !== 'byline.forPage' && k !== 'byline.draftFix'),
 });
 

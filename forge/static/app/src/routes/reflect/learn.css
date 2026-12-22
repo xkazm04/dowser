@@ -64,11 +64,20 @@
 :root .dwr-notes__text { margin: 4px 0 2px; }
 :root .dwr-decided { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px 40px; }
 :root .dw-note { border-left-color: var(--ds-border-bold, #7D818A); margin: 4px 0; }
-:root .dw-hbars__bar { background: var(--ds-icon, #44546F); }
-:root .dw-trend__bar--accepted { fill: var(--ds-icon, #44546F); }
-:root .dw-stack__seg--accepted { background: var(--ds-icon, #44546F); color: var(--ds-text-inverse, #FFFFFF); }
 :root .dwr-sec .dw-table, :root .dwr-more .dw-table { margin-top: 4px; }
 
 :root .dwr-trust th[scope="row"] { font-weight: 400; text-align: left; }
+/* Wide screens: the blocks pair up instead of leaving the right half empty */
+:root .dwr-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 48px; align-items: start; }
+@media (min-width: 1180px) {
+  :root .dwr-digest__list { max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; }
+  :root .dwr-needs__list { max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+  :root .dwr-needs__list > li > .dwr-need { height: 100%; box-sizing: border-box; }
+  :root .dwr-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root .dwr-split > div > .dwr-h4:first-child { margin-top: 0; }
+  :root .dw-trend__tick, :root .dw-trend__val { font-size: 13.5px; } /* the chart is drawn at about 80% here */
+  :root .dwr-yield { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 48px; }
+}
+
 :root .dwr-trust__slice { display: inline-flex; align-items: center; gap: 8px; }
 :root .dwr-trust td { font-variant-numeric: tabular-nums; white-space: nowrap; }

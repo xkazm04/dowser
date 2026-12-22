@@ -39,10 +39,11 @@ export function StackedBar({ values, segments = DECISION_SEGMENTS, label }) {
 
 const W = 360;
 const H = 132;
-const PAD = { l: 34, r: 6, t: 16, b: 24 };
+const PAD = { l: 42, r: 6, t: 16, b: 24 };
 
 /**
- * A small bar chart of percentages (0..1) over time, oldest to newest. A missing value draws a dash, never a bar.
+ * A small bar chart of percentages (0..1) over time, oldest to newest. A missing value reads n/a and a zero prints 0%:
+ * neither draws a bar.
  * @param {{title: string, points: {label: string, value?: number}[], variant: 'dup' | 'accepted', idPrefix: string}} props
  */
 export function BarTrend({ title, points, variant, idPrefix }) {
@@ -70,7 +71,7 @@ export function BarTrend({ title, points, variant, idPrefix }) {
                 ? <text className="dw-trend__tick" x={cx} y={y(0) - 6} textAnchor="middle">n/a</text>
                 : (
                   <>
-                    <rect className={`dw-trend__bar dw-trend__bar--${variant}`} x={cx - bw / 2} y={y(p.value)} width={bw} height={Math.max(1, ih * p.value)} rx="2" />
+                    {p.value > 0 && <rect className={`dw-trend__bar dw-trend__bar--${variant}`} x={cx - bw / 2} y={y(p.value)} width={bw} height={Math.max(1, ih * p.value)} rx="2" />}
                     <text className="dw-trend__val" x={cx} y={y(p.value) - 4} textAnchor="middle">{Math.round(p.value * 100)}%</text>
                   </>
                 )}

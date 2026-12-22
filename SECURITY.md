@@ -63,6 +63,27 @@ gh release create vX.Y.Z --title "Dowser X.Y.Z" --notes "<what changed>" <out>/*
 `gh release view vX.Y.Z` then lists the three `.cdx.json` files. A tag without a published release carrying
 them is an unfinished release. `v0.2.0` was published this way.
 
+## The backlog check: what leaves the site
+
+The backlog check runs Claude inside the Forge app (Forge LLMs, hosted by Atlassian). The app may call two outside hosts,
+both declared in `forge/manifest.yml`:
+
+| Host | Called by | Sent | Fetched |
+| --- | --- | --- | --- |
+| `codeload.github.com` | the app's backend | the repository's owner and name | the public source archive |
+| `api.github.com` | the person's own browser | the repository's owner and name | the repository's open public issues |
+
+- No Jira text, account id or other user data goes to either host. No GitHub token is asked for or stored, so private
+  repositories cannot be read. An app that calls outside hosts is not eligible for "Runs on Atlassian".
+- Ticket text and the code Claude reads are sent to the model through Forge LLMs. Both are treated as untrusted data: an
+  instruction inside a ticket or a source file is content. The model's tools only search, list and read.
+- A verdict of "Already done" or "Doesn't match the code" needs a quote that a program found in the file. A quote that
+  is not there is struck and kept as struck.
+- Tickets are read as the person who starts the check. Comments and status changes are made as the person who confirms
+  them, with that person's own Jira permissions.
+- Dowser keeps the run in Forge SQL: ticket keys, titles and text, verdicts, quoted lines and the reading steps. It does
+  not keep the source archive.
+
 ## What Dowser handles
 
 - The skill stores proposals and their quoted evidence lines in a local SQLite file under `~/.dowser/`

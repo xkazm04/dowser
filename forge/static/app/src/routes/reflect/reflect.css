@@ -28,7 +28,7 @@
 .dw-stack { display: flex; height: 26px; border-radius: 6px; overflow: hidden; gap: 2px; }
 .dw-stack__seg { min-width: 22px; display: flex; align-items: center; justify-content: center; }
 .dw-stack__n { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.dw-stack__seg--accepted { background: var(--dw-indigo); color: var(--ds-text-inverse, #FFFFFF); }
+.dw-stack__seg--accepted { background: var(--dw-fill-flat); color: #FFFFFF; }
 .dw-stack__seg--rejected {
   background: repeating-linear-gradient(135deg, var(--ds-background-accent-orange-bolder, #9E4C00) 0 5px, var(--ds-background-accent-orange-bolder-hovered, #803F00) 5px 10px);
   color: var(--ds-text-inverse, #FFFFFF);
@@ -48,7 +48,7 @@
 .dw-trend__tick { fill: var(--ds-text-subtle, #505258); font-size: 11px; }
 .dw-trend__val { fill: var(--ds-text, #292A2E); font-size: 11px; font-weight: 653; }
 .dw-trend__bar--dup { fill: var(--ds-background-accent-orange-bolder, #9E4C00); }
-.dw-trend__bar--accepted { fill: var(--dw-indigo); }
+.dw-trend__bar--accepted { fill: var(--dw-accent); }
 
 /* Why we say no */
 .dw-nogrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
@@ -56,7 +56,7 @@
 .dw-hbars { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .dw-hbars__row { display: grid; grid-template-columns: minmax(84px, 40%) 1fr 24px; gap: 8px; align-items: center; font-size: 13px; }
 .dw-hbars__track { height: 10px; border-radius: 5px; background: var(--ds-background-neutral, #0515240F); overflow: hidden; }
-.dw-hbars__bar { display: block; height: 100%; border-radius: 5px; background: var(--dw-indigo); }
+.dw-hbars__bar { display: block; height: 100%; border-radius: 5px; background: var(--dw-accent); }
 .dw-hbars__n { text-align: right; font-weight: 653; font-variant-numeric: tabular-nums; }
 .dw-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .dw-notes > li { padding: 0 0 10px; border-bottom: 1px solid var(--ds-border, #0B120E24); }
@@ -66,7 +66,7 @@
 .dw-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .dw-rulecard {
   padding: 12px 14px; border-radius: 8px; background: var(--ds-surface-raised, #FFFFFF);
-  box-shadow: var(--ds-shadow-raised, 0 1px 1px #1E1F2140, 0 0 1px #1E1F214F); border-left: 4px solid var(--dw-teal);
+  box-shadow: var(--ds-shadow-raised, 0 1px 1px #1E1F2140, 0 0 1px #1E1F214F); border-left: 4px solid var(--dw-accent);
 }
 .dw-rulecard--done { border-left-color: var(--ds-border-success, #6A9A23); }
 .dw-triggers { margin: 4px 0 0; padding-left: 20px; }

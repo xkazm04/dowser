@@ -17,6 +17,9 @@ import {
 import { EFFORT_WORDS, LENS_SHORT, LensDot, Meter, Pips, Spark, Tile, effortDays, impactWord } from './parts.jsx';
 import { safeHref } from '../../safeHref.js';
 
+/** A doc a card names: a path as is, a Confluence page id in words. @param {string} d */
+const docName = (d) => (/^[0-9]+$/.test(d) ? 'Confluence page' : d);
+
 function Risk({ risk }) {
   if (!risk) return <span className="dwr-muted">Not measured</span>;
   return (
@@ -114,14 +117,14 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
         <div className={`dwr-predict dwr-predict--${card.predicted_verdict}`}>
           <span className="dwr-predict__label"><Spark />Dowser predicts</span>
           <strong className="dwr-predict__verdict">{VERDICT_LABELS[card.predicted_verdict] ?? card.predicted_verdict}</strong>
-          {card.predicted_why && <span className="dwr-predict__why">{card.predicted_why}</span>}
+          {card.predicted_why && <span className="dwr-predict__why">{card.predicted_why.replace(/\s*\([0-9a-f]{16}\)/g, '')}</span>}
         </div>
       )}
 
       {card.doc_impact && card.doc_impact.length > 0 && (
         <div className="dwr-docs">
           <span className="dwr-docs__label">Docs to update</span>
-          {card.doc_impact.map((d) => <span key={d} className="dwr-docs__chip">{d}</span>)}
+          {card.doc_impact.map((d) => <span key={d} className="dwr-docs__chip">{docName(d)}</span>)}
         </div>
       )}
 
@@ -162,7 +165,7 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
           <dt>Doc impact</dt>
           <dd>
             {card.doc_impact && card.doc_impact.length > 0
-              ? card.doc_impact.map((d, i) => <span key={d}>{i > 0 && ', '}<span className="dwr-ref">{d}</span></span>)
+              ? card.doc_impact.map((d, i) => <span key={d}>{i > 0 && ', '}<span className="dwr-ref">{docName(d)}</span></span>)
               : <span className="dwr-muted">None named</span>}
           </dd>
         </dl>

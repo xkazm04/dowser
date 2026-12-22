@@ -405,6 +405,8 @@ export const view = {
 
 export const router = {
   navigate: async (to) => {
+    // The Jira surfaces navigate with a target object; its path is the route.
+    if (typeof to === 'object') { location.hash = String(/** @type {any} */ (to).path ?? 'inbox').replace(/^\//, ''); return; }
     // In-app navigation: the last path segment is the route, which the fixture carries in the hash.
     const u = new URL(to);
     const route = u.pathname.split('/').filter(Boolean).pop() ?? 'inbox';
@@ -416,3 +418,12 @@ export const router = {
 
 // Reload the surface when the hash changes, so one dev tab can visit all of them.
 window.addEventListener('hashchange', () => location.reload());
+
+export { requestJira } from './presence-fixture.js';
+
+/** Rovo in the fixture: `&rovo` turns it on, so the "Ask Dowser" buttons show. */
+export const rovo = {
+  isEnabled: async () => params().has('rovo'),
+  open: async (/** @type {any} */ p) => { console.info('[fixture] rovo.open', p?.prompt); },
+};
+export const events = { on: async () => ({ unsubscribe() {} }) };

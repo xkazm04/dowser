@@ -63,6 +63,8 @@ export const view = {
 /** In-app navigation: the last path segment of the target is the route; the hash carries it here. */
 export const router = {
   navigate: async (to) => {
+    // The Jira surfaces navigate with a target object; its path is the route.
+    if (typeof to === 'object') { location.hash = String(/** @type {any} */ (to).path ?? 'inbox').replace(/^\//, ''); return; }
     const u = new URL(to);
     const route = u.pathname.split('/').filter(Boolean).pop() ?? 'inbox';
     location.hash = `${route}${linkQuery(u.searchParams).replace(/^\?/, '&')}`;
@@ -72,3 +74,7 @@ export const router = {
 };
 
 window.addEventListener('hashchange', () => location.reload());
+
+/** No Rovo and no Automation host on the local server. */
+export const rovo = { isEnabled: async () => false, open: async () => {} };
+export const events = { on: async () => ({ unsubscribe() {} }) };

@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { LENS_LABELS, LEVEL_LABELS } from '../../components/labels.js';
 import { BLASTS, CONFIDENCES, SIZES, placePoints } from './model.js';
+import './map.css';
 
 const M = { left: 92, right: 12, top: 12, bottom: 52 };
 const CW = 112; // cell width
@@ -39,7 +40,7 @@ export function EffortConfidence({ points, onOpen }) {
   const xOf = (si) => M.left + si * CW;
 
   return (
-    <div>
+    <div className="dw-ec">
       <svg
         className="dw-scatter" viewBox={`0 0 ${W} ${H}`} width={W} height={H}
         role="group" aria-label="Open proposals by effort and confidence. Each dot opens its card."
@@ -107,7 +108,7 @@ export function EffortConfidence({ points, onOpen }) {
         <span className="dw-legend__item"><span className="dw-legend__swatch dw-scatter__band" style={{ background: 'var(--ds-background-neutral-subtle-hovered, #0515240F)' }} />small and sure</span>
       </div>
 
-      <details className="dw-details" style={{ marginTop: 8 }}>
+      <details className="dw-details dw-ec__list" open>
         <summary>As a list ({points.length})</summary>
         <ul className="dw-pointlist">
           {points.map((p) => (
@@ -119,7 +120,7 @@ export function EffortConfidence({ points, onOpen }) {
         </ul>
       </details>
       {unplaced.length > 0 && (
-        <p className="dw-subtlest" style={{ marginTop: 4 }}>
+        <p className="dw-subtlest dw-ec__note">
           Not placed (effort or confidence outside the scale): {unplaced.map((p) => p.ref).join(', ')}.
         </p>
       )}

@@ -189,7 +189,9 @@ modules:
       name: Check a ticket against the code
       function: rovo
       actionVerb: TRIGGER
-      description: Checks one Jira issue against the repository last used for its project and says whether it is already built, still real or does not match the code, with quoted lines. Answers the newest result when one exists.
+      config:
+        resource: main
+      description: Checks one Jira issue against the repository last used for its project and says whether it is already done, still real or does not match the code, with quoted lines. Answers the newest result when one exists.
       inputs:
         issue_key: { title: Issue key, type: string, required: true, description: The Jira issue key, for example SHOP-12. }
     - key: dowser_verdict_record
@@ -207,12 +209,12 @@ modules:
   rovo:agent:
     - key: dowser-agent
       name: Dowser
-      description: Finds what your product should do next from evidence-backed proposals, explains them and records triage decisions.
+      description: Says whether a ticket is already done, still real or does not match the code, with quoted proof, and helps decide what to build next.
       prompt: resource:rovo;agent-prompt.md
       conversationStarters:
+        - Is SHOP-12 already done?
+        - What do the four verdicts mean?
         - What should we build next?
-        - Explain the top open proposal
-        - What is open for the doc drift lens?
       actions:
         - dowser_inbox_list
         - dowser_proposal_explain

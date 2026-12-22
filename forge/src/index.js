@@ -116,7 +116,9 @@ export async function mcp(payload, context) {
  */
 export async function rovo(payload, context) {
   const name = actionName('rovo', [runtimeModuleKey(), context?.moduleKey, /** @type {any} */ (payload)?.context?.moduleKey], payload);
-  return safe(() => runRovo(deps(), name, payload, accountOf(context)));
+  const out = /** @type {Record<string, any>} */ (await safe(() => runRovo(deps(), name, payload, accountOf(context))));
+  // An Automation rule reads failures from `errors`; without it a failed check would pass as a success.
+  return out.error === undefined ? out : { ...out, errors: [{ message: String(out.message ?? out.error) }] };
 }
 
 /**

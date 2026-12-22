@@ -250,7 +250,7 @@ export function deciderName(by, name) {
   if (!by) return 'unknown';
   const [kind, ...rest] = String(by).split(':');
   const who = rest.join(':');
-  return kind === 'forge' ? `Jira user ${who}` : who || kind;
+  return kind === 'forge' ? 'A Jira user' : who || kind;
 }
 
 /** @param {string | undefined} iso */

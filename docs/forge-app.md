@@ -1,6 +1,10 @@
 # Dowser for Jira (the Forge app)
 
-Dowser for Jira is the Forge app in `forge/`. It receives the local skill's verified proposals over a
+Dowser for Jira is the Forge app in `forge/`. It has two halves. The **backlog check** runs Claude inside Forge and
+says, for each Jira ticket, whether the code already does it, with quoted lines as proof (see "Backlog check" below).
+The **inbox** receives what the local skill proposes to build next.
+
+The inbox half receives the local skill's verified proposals over a
 `rovo:mcp` server and files them in a triage inbox inside Jira. The inbox reads like a pull request for the
 backlog. A Jira issue is created only when a person accepts a proposal. Every verdict made in the inbox or
 through the Rovo agent flows back to the skill through the same contract,
@@ -13,10 +17,17 @@ Graph goals to the skill as scan sources.
 |---|---|---|---|
 | `rovo:mcp` | `dowser-mcp` | `mcp` | The thirteen forge-mcp-2 tools, for Claude Code and Codex CLI |
 | `action` (x13) | `dowser_sources_tickets`, `dowser_sources_pages`, `dowser_sources_goals`, `dowser_proposals_push`, `dowser_verdicts_pull`, `dowser_areas_push`, `dowser_reflect_sync`, `dowser_direction_get`, `dowser_memory_pull`, `dowser_work_list`, `dowser_work_get`, `dowser_work_report`, `dowser_verdicts_record` | `mcp` | The tools themselves. `rovo:mcp` lists them |
-| `action` (x3) | `dowser_inbox_list`, `dowser_proposal_explain`, `dowser_verdict_record` | `rovo` | The Rovo agent's actions |
-| `rovo:agent` | `dowser-agent` | - | Lists and explains proposals, and records verdicts for the person chatting with it |
+| `llm` | `dowser-llm` | - | Claude through Forge LLMs, for the backlog check |
+| `consumer` | `dowser-check-consumer` | `check-consumer` | Runs one backlog check from the queue (at most 15 minutes) |
+| `action` (x4) | `dowser_ticket_check`, `dowser_inbox_list`, `dowser_proposal_explain`, `dowser_verdict_record` | `rovo` | The Rovo agent's actions |
+| `automation:actionProvider` | `dowser-automation` | `rovo` | Offers `dowser_ticket_check` as a Jira Automation action |
+| `rovo:agent` | `dowser-agent` | - | Says whether a ticket is already done, lists and explains proposals, and records verdicts for the person chatting with it |
 | `rovo:skill` | `dowser-skill` | - | The read actions as a skill for other agents |
-| `jira:globalPage` | `dowser-inbox` | `resolver` | The inbox, the opportunity map, the Learning tab (route `reflect`) and settings (Custom UI) |
+| `jira:globalPage` | `dowser-inbox` | `resolver` | The backlog check, the inbox, the opportunity map, the Learning tab (route `reflect`) and settings (Custom UI) |
+| `jira:issueContext` | `dowser-issue-check` | `resolver`, `issue-check-status` | The check's answer beside an issue |
+| `jira:issueAction` | `dowser-check-action` | `resolver` | **Check against the code** in an issue's actions |
+| `jira:dashboardGadget` | `dowser-gadget` | `resolver` | How much of the backlog is still true |
+| `jira:command` | `dowser-command` | - | Opens Dowser from Jira's command palette |
 | `jira:issuePanel` | `dowser-evidence` | `resolver` | The evidence trail on an accepted issue |
 | `confluence:contentBylineItem` | `dowser-doc-impact` | `resolver` | The proposals that cite or affect a page, and Draft the fix |
 | `confluence:pageBanner` | `dowser-doc-banner` | `resolver` | One line on a page a Doc drift item names |
@@ -58,6 +69,9 @@ Graph goals to the skill as scan sources.
 | `areas` | Per-directory churn and authors for the opportunity map. Each push replaces the project's set |
 | `rules` | Rules the skill offered, one row per `(project_key, id)`. While `offered` a later sync refreshes the text; once a person accepted or declined it (`decided_by`, `decided_at`) a sync never reverts it |
 | `outcomes` | One row per accepted item (`ref` is the key): the owner's rating (`right`, `partly`, `wrong`), an optional note and the issue |
+| `audit_runs` | One row per backlog check: the project or repository, the commit read, the state, the counts and the model use (v036) |
+| `audit_items` | One row per ticket in a check: its title and text, the verdict, the headline and the quotes with whether each was found (v037, v038) |
+| `audit_events` | The check's steps in order; the page draws the map from them (v039) |
 | `tool_calls` | One row per `<surface>:<tool>` (`mcp:` or `rovo:`): how many calls reached the app and the newest one's time. Written once per call at the dispatch door; a failed write never fails the call. The setup checklist reads the `mcp:` rows |
 
 Forge SQL has no multi-statement transactions. `@forge/sql` sends each statement as its own request, and
@@ -236,7 +250,9 @@ fields). No answer from an allowlisted app has been seen yet: check with `dowser
    "Connect an external MCP client" above) and add the server.
 4. Run the Dowser skill on a repository (`skill/SKILL.md`). Its push fills the inbox, and the inbox groups
    items by scan run. Without a local skill, load the sample inbox instead (see "Sample inbox" below).
-5. Triage in **Apps > Dowser > Inbox**: accept, reject with a reason, snooze or merge. Or ask the Dowser
+5. The backlog check needs none of steps 2 to 4: open **Apps > Dowser > Backlog check**, give it a public GitHub
+   repository and choose the repository's own issues as the backlog.
+6. Triage in **Apps > Dowser > Inbox**: accept, reject with a reason, snooze or merge. Or ask the Dowser
    agent in Rovo ("What should we build next?"). The next scan pulls the verdicts back.
 
 ## Sample inbox
@@ -300,9 +316,46 @@ exists.
 ## Surfaces
 
 One Custom UI bundle (`forge/static/app`, Vite + React 19) serves every Dowser surface. The module picks
-the surface. Inside the **Dowser** global page, the page route (`inbox`, `map`, `reflect`, `settings`) picks the tab.
+the surface. Inside the **Dowser** global page, the page route (`check`, `inbox`, `map`, `reflect`, `settings`) picks the tab.
 The surfaces call the backend only through `call()` in `src/api.js`, which uses the resolver keys in
-`forge/src/core/types.mjs`. The page routes are `inbox`, `map`, `reflect` (Learning) and `settings`.
+`forge/src/core/types.mjs`. The page routes are `check` (Backlog check), `inbox`, `map`, `reflect` (Learning) and `settings`.
+
+### Backlog check (Apps > Dowser > Backlog check)
+
+Pick a backlog (a Jira project, or a repository's open GitHub issues) and a public GitHub repository. The contract is
+`forge/src/core/audit/types.mjs`.
+
+1. The app downloads the repository's archive from `codeload.github.com`. GitHub issues are read by the person's own
+   browser from `api.github.com`. Only the repository's name leaves the site.
+2. A queue consumer gives each ticket to Claude (Haiku 5.5, Forge LLMs), four tickets at a time. Claude can search, list
+   and read the code, and nothing else. Each step is stored as an event, and the page polls the events to draw the map.
+3. A program looks up every quote in the file it names. A quote that is not there is struck. **Already done** and
+   **Doesn't match the code** need at least one quote that was found; without one the ticket is **Can't tell**.
+4. A person confirms what to do. The proof goes on each ticket as a comment, as that person. Moving tickets to done is
+   offered only while the measured rate of wrong "Already done" answers is low enough (`can_close`).
+
+| Limit | Value |
+| --- | --- |
+| Tickets in one check | 25 |
+| Model use in one check | $0.30 |
+| Checks | one at a time, three an hour per site |
+| Repository archive | 60 MB, and 25 MB of text kept |
+
+Because the manifest declares the two GitHub hosts, the app is not eligible for "Runs on Atlassian".
+
+### Rovo agent
+
+"Is SHOP-12 already done?" calls `dowser_ticket_check`. The prompt is `forge/rovo/agent-prompt.md`: the agent states
+one of the four verdicts only when the action returned it, says so when a check has only started, and cannot close or
+change a ticket. `components/AskDowser.jsx` is a button that opens Rovo Chat with a prompt; it draws nothing on a site
+where Rovo is off.
+
+### Automation action
+
+`dowser_ticket_check` is also a Jira Automation action, **Check a ticket against the code**. Its form
+(`components/AutomationConfig.jsx`) has one field, the issue to check, which starts as `{{issue.key}}`. The rule calls the
+app as the person whose connection the action uses, so that person must have allowed the app once. A new action can take
+up to 20 minutes to appear in the rule editor.
 
 ### Inbox (Apps > Dowser > Inbox)
 
@@ -310,7 +363,7 @@ The inbox is a queue you scan on the left and a reading pane you decide in on th
 push, not a sortable table.
 
 - **Toolbar.** One row from 960px (two below): the **Inbox** picker (one repository, or all of them), the status control (default
-  **Open**; every status shows its count, and the counts move as you decide), the lens filter, **Pre-triaged** (only
+  **Open**; every status shows its count, and the counts move as you decide), the lens filter, **Agent pre-checked** (only
   the cards the scan pre-triaged on its own, `inbox.list {pretriaged: true}`), the last push and `?` for the keyboard help.
   When the inbox was opened filtered to an area (a Map cell, or `?area=` in the link), an **Area: <path>** chip
   shows; its clear button drops the filter, and picking another inbox clears it too (`inbox.list {project_key,
@@ -319,14 +372,14 @@ push, not a sortable table.
 - **Queue.** Each sticky heading names one push by date and time and counts its **New**, **Evidence grew**
   and **Reopened** items; the commit and run id are in its tooltip. Each row shows the title, lens, ref,
   change marker, the stored score (or **unscored**, never 0), effort size, confidence and evidence strength.
-  Rows keep the server's order inside a group (scan-finding/1): each lens's top card first, marked **MVP**, then
+  Rows keep the server's order inside a group (scan-finding/1): each lens's top card first, marked **Top pick**, then
   the ranked cards by the score the skill stored (Forge never recomputes it), unscored after every scored card,
   then the push's reserve folded as "**N in reserve**" (verified, scored, over the scan's budget; it opens by
   click, or by itself while `j`/`k` walk into it). A card the skill's trust gate pre-triaged is marked
-  **Pre-triaged**: accepting it stays a person's click (or, where a person switched on delegated triage, the delegate's, marked as such). Cards pushed before scan-finding/1 keep the older order
+  **Pre-checked**: accepting it stays a person's click (or, where a person switched on delegated triage, the delegate's, marked as such). Cards pushed before scan-finding/1 keep the older order
   (confidence, evidence count, first seen) among themselves.
-- **Reading pane.** The selected proposal: title (with the **MVP of <lens>**, **In reserve** and **Machine
-  pre-triaged** markers when they apply). An open card that came back says why under its title, from the card's
+- **Reading pane.** The selected proposal: title (with the **Top pick · <lens>**, **In reserve** and **Agent
+  pre-checked** markers when they apply). An open card that came back says why under its title, from the card's
   `delta` (computed at read time from the rows `inbox.list` already reads, so no extra statement): a reopened card
   says how many evidence items are new since the decision and the decision it had ("1 new evidence item since it
   was rejected as Already known on 27 Oct 2026: same as DW-1"; the row is open again, so the prior status is
@@ -572,7 +625,7 @@ pages, it has no tabs of its own: Jira's sidebar carries the navigation.
 
 - **Proposals by area and lens.** A table: one row per area (a directory the local skill measured with
   `dowser areas` and pushed with `dowser_areas_push`), one column per lens. The number in a cell is the open
-  proposals in that area for that lens; accepted ones show below it. The darker the blue, the more open
+  proposals in that area for that lens; accepted ones show below it. The stronger the violet, the more open
   proposals, and the number is always printed. Rows sort by open proposals, then by commits. A cell with open
   proposals is a link: it opens the inbox filtered to that area and lens (`inbox?project=&lens=&area=`), and the
   inbox lists exactly the cell's count.
@@ -583,7 +636,8 @@ pages, it has no tabs of its own: Jira's sidebar carries the navigation.
   confidence (low to high). The dot's colour and shape give its blast radius (circle low, square medium,
   triangle high, hollow circle not measured). The shaded corner (small effort, high confidence) is the cheap,
   sure work. Point at or tab to a dot to read it; select it to open the card with its evidence and triage
-  history, then **Open in the inbox** to decide it. **As a list** shows the same dots as text.
+  history, then **Open in the inbox** to decide it. **As a list** shows the same dots
+  as text, beside the chart on a wide screen.
 - Empty: "No areas yet - the map fills after the next scan from Claude Code or Codex." The map needs a scan
   that pushed areas (`dowser areas`, then `dowser_areas_push`).
 

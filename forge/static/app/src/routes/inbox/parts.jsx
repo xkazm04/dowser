@@ -79,7 +79,7 @@ export function Tile({ label, value, level, tone = 'info', note }) {
     <div className="dwr-tile">
       <div className="dwr-tile__label">{label}</div>
       <div className="dwr-tile__value">{value}</div>
-      {level !== undefined && <div className={`dwr-tile__bar dwr-tile__bar--${tone}`} aria-hidden="true"><span style={{ width: `${Math.round(Math.max(0.06, Math.min(1, level)) * 100)}%` }} /></div>}
+      {level !== undefined && <div className={`dwr-tile__bar dwr-tile__bar--${tone}`} aria-hidden="true"><span style={{ width: `${Math.round((level > 0 ? Math.max(0.06, Math.min(1, level)) : 0) * 100)}%` }} /></div>}
       {note && <div className="dwr-tile__note">{note}</div>}
     </div>
   );

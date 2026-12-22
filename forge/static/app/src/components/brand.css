@@ -1,41 +1,34 @@
-/* Dowser identity: "native-first with a distinct identity". Everything is an ADS token (`var(--ds-*)`) except
-   the brand colours below, which are the ONLY literal colours in the app. They are defined once, here, with a dark
-   variant: `[data-color-mode="dark"]` is what `view.theme.enable()` sets on <html>; the prefers-color-scheme block
-   is the fallback when the host has not set a mode. Contrast (WCAG, computed): --dw-ink on the surface 6.9:1 light
-   / 8.9:1 dark, on --dw-ink-soft 6.2:1 / 6.8:1; --dw-indigo as text 7.2:1 / 6.2:1. --dw-teal and the gradient are
-   decorative or large-UI only (>= 3:1 against the surface), never body text. Plain CSS: it ships as a bundled
-   stylesheet, so the Forge Custom UI CSP needs no unsafe-inline. */
+/* Dowser identity: one mark (the violet Y) and one accent, the indigo to violet pair of field/field.css
+   (--df-accent, --df-accent-2). Everything else is an ADS token (`var(--ds-*)`). Every brand colour below is derived
+   from that pair, so a change there reaches every screen. The dark values hang on `[data-color-mode="dark"]`, which
+   `view.theme.enable()` sets on <html>; the prefers-color-scheme block is the fallback when the host set no mode.
+   Contrast (WCAG, computed): white on --dw-fill >= 5.4:1 at both ends, in both themes; --dw-ink as text >= 6:1 on the
+   surface. The plain gradient --dw-grad is decorative or large UI only, never behind small text. Plain CSS: it ships
+   as a bundled stylesheet, so the Forge Custom UI CSP needs no unsafe-inline. */
 
 :root {
-  --dw-teal: #0F8B8D;
-  --dw-indigo: #4C3FD0;
-  --dw-ink: #0A6372;
-  --dw-ink-soft: #E3F6F6;
-  --dw-grad: linear-gradient(100deg, var(--dw-teal) 0%, var(--dw-indigo) 100%);
+  --dw-accent: var(--df-accent, #6A5CFF);
+  --dw-accent-2: var(--df-accent-2, #B14BFF);
+  --dw-grad: linear-gradient(120deg, var(--dw-accent) 0%, var(--dw-accent-2) 100%);
+  /* the same pair, deep enough to carry white text */
+  --dw-fill: linear-gradient(120deg, #5A4BF0 0%, #8F3AE0 100%);
+  --dw-fill-flat: #5A4BF0;
+  --dw-ink: #5140D8;
+  --dw-ink-soft: #EFEDFF;
 }
-:root[data-color-mode="dark"] {
-  --dw-teal: #2BB5B5;
-  --dw-indigo: #8A7FF0;
-  --dw-ink: #5AD0D0;
-  --dw-ink-soft: #12393B;
-}
+:root[data-color-mode="dark"] { --dw-ink: #B3A8FF; --dw-ink-soft: #2A2650; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-color-mode="light"]) {
-    --dw-teal: #2BB5B5;
-    --dw-indigo: #8A7FF0;
-    --dw-ink: #5AD0D0;
-    --dw-ink-soft: #12393B;
-  }
+  :root:not([data-color-mode="light"]) { --dw-ink: #B3A8FF; --dw-ink-soft: #2A2650; }
 }
 
 /* Shared SVG gradient stops (classes, because CSP forbids inline style attributes in markup) */
-.dw-stop-a { stop-color: var(--dw-teal); }
-.dw-stop-b { stop-color: var(--dw-indigo); }
+.dw-stop-a { stop-color: var(--dw-accent); }
+.dw-stop-b { stop-color: var(--dw-accent-2); }
 
 /* ---- Buttons: the primary action's focus ring carries the signature ------------------------------------------ */
 .dw-btn--primary:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--ds-surface-overlay, #FFFFFF), 0 0 0 4px var(--dw-indigo), 0 0 0 6px var(--dw-teal);
+  box-shadow: 0 0 0 2px var(--ds-surface-overlay, #FFFFFF), 0 0 0 4px var(--dw-accent), 0 0 0 6px var(--dw-ink-soft);
 }
 .dw-btn { transition: background-color .12s ease; }
 
@@ -100,7 +93,7 @@
 .dw-step label { font-size: 12px; font-weight: 653; color: var(--ds-text-subtle, #505258); }
 
 /* Triage history notes */
-.dw-note { margin: 2px 0 0; padding: 4px 8px; border-left: 2px solid var(--dw-teal); color: var(--ds-text, #292A2E); }
+.dw-note { margin: 2px 0 0; padding: 4px 8px; border-left: 2px solid var(--dw-accent); color: var(--ds-text, #292A2E); }
 .dw-note__k { font-size: 11px; font-weight: 653; text-transform: uppercase; color: var(--ds-text-subtlest, #6B6E76); margin-right: 6px; }
 
 /* Rendered issue preview (Accept dialog) */
@@ -128,7 +121,7 @@
   pointer-events: auto; position: relative; overflow: hidden; display: flex; align-items: center; gap: 8px; padding: 10px 8px 12px 14px;
   border-radius: 6px; background: var(--ds-surface-overlay, #FFFFFF); color: var(--ds-text, #292A2E);
   box-shadow: var(--ds-shadow-overlay, 0 8px 12px #1E1F2126, 0 0 1px #1E1F214F);
-  border-left: 4px solid var(--dw-teal); animation: dw-toast-in .22s ease-out;
+  border-left: 4px solid var(--dw-accent); animation: dw-toast-in .22s ease-out;
 }
 .dw-toast--error { border-left-color: var(--ds-border-danger, #E2483D); }
 .dw-toast__msg { flex: 1; min-width: 0; overflow-wrap: anywhere; }

@@ -7,7 +7,7 @@ import { Button, ErrorState, Lozenge, SectionMessage, useAsync } from '../../com
 import { EmptyArt } from '../../components/Brand.jsx';
 import {
   LENS_LABELS, RATINGS, RATING_APPEARANCE, RATING_LABELS, REASON_LABELS, STATUS_APPEARANCE, STATUS_LABELS,
-  deciderName, formatDate, formatDay, plural,
+  formatDate, formatDay, plural,
 } from '../../components/labels.js';
 import { BarTrend, HBars, StackedBar } from './charts.jsx';
 import { readDupRate, readyToRate, trustChangeReason, withOutcome, withRule } from './readouts.js';
@@ -197,10 +197,10 @@ function Body({ projectKey }) {
 
       <h2 className="dwr-page__sub">Supporting detail</h2>
       <div className="dwr-learn__grid">
-        <Section id="yield" title="Lens yield" hint="Proposed vs accepted, per lens." r={r} empty={!d || (d.lens_yield ?? []).length === 0} emptyText="No proposals yet, so no lens has a yield.">
+        <Section id="yield" wide title="Lens yield" hint="Proposed vs accepted, per lens." r={r} empty={!d || (d.lens_yield ?? []).length === 0} emptyText="No proposals yet, so no lens has a yield.">
           {d && <YieldRows rows={d.lens_yield ?? []} />}
         </Section>
-        <Section id="no" title="Why we say no" hint="Reject reasons by lens, and the latest notes." r={r} empty={!d || ((d.rejects ?? []).length === 0 && (d.notes ?? []).length === 0)} emptyText="Nothing rejected and no decision notes yet. When you reject or snooze with a reason, it shows up here.">
+        <Section id="no" wide title="Why we say no" hint="Reject reasons by lens, and the latest notes." r={r} empty={!d || ((d.rejects ?? []).length === 0 && (d.notes ?? []).length === 0)} emptyText="Nothing rejected and no decision notes yet. When you reject or snooze with a reason, it shows up here.">
           {d && <WhyNo rejects={d.rejects ?? []} notes={d.notes ?? []} />}
         </Section>
         <Section id="retro" wide title="Scan retro" hint="How the latest push landed, and how pushes compare." r={r} empty={!d || (d.pushes ?? []).length === 0} emptyText="No push has reached this inbox yet. The retro appears after the first scan.">
@@ -459,7 +459,8 @@ function Retro({ pushes }) {
   const trendDup = chrono.map((p) => ({ label: formatDay(p.at).replace(/ \d{4}$/, ''), value: p.dup_rate }));
   const trendAcc = chrono.map((p) => ({ label: formatDay(p.at).replace(/ \d{4}$/, ''), value: acceptedShare(p) }));
   return (
-    <>
+    <div className="dwr-split">
+      <div>
       <p className="dwr-retro__head">
         <strong>Latest push, {formatDate(latest.at)}</strong>
         {latest.head_sha && <span className="dwr-muted"> at <code>{latest.head_sha.slice(0, 7)}</code></span>}
@@ -476,6 +477,8 @@ function Retro({ pushes }) {
         ? <p className="dw-subtle">All {latest.updated} were found by earlier pushes; their decisions count there.</p>
         : <StackedBar label="Decisions on the items of the latest push" values={latest} />}
       {firstFound(latest) > 0 && latest.updated > 0 && <p className="dw-subtle">Counts the {firstFound(latest)} items this push found first; the {latest.updated} it re-found count on their first push.</p>}
+      </div>
+      <div>
       <h4 className="dwr-h4">Trend{older.length > 0 ? ` over the last ${plural(pushes.length, 'push', 'pushes')}` : ''}</h4>
       {older.length === 0
         ? <p className="dwr-muted">The trend appears after a second push.</p>
@@ -504,7 +507,8 @@ function Retro({ pushes }) {
             </details>
           </>
         )}
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -519,7 +523,8 @@ function WhyNo({ rejects, notes }) {
   for (const l of lenses) l.rows.sort((a, b) => b.count - a.count);
   const max = Math.max(1, ...rejects.map((x) => x.count));
   return (
-    <>
+    <div className="dwr-split">
+      <div>
       {lenses.length === 0
         ? <p className="dwr-muted">No rejects yet.</p>
         : (
@@ -539,6 +544,8 @@ function WhyNo({ rejects, notes }) {
             </details>
           </>
         )}
+      </div>
+      <div>
       <h4 className="dwr-h4">Latest decision notes</h4>
       {notes.length === 0
         ? <p className="dwr-muted">No decision has a note yet. Notes on accept, snooze and reject show here.</p>
@@ -557,7 +564,8 @@ function WhyNo({ rejects, notes }) {
             ))}
           </ul>
         )}
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -654,7 +662,7 @@ function Decided({ rules, outcomes }) {
                   <span className="dwr-need__when">{o.issue_ref}</span>
                 </div>
                 {o.note && <div className="dw-note">{o.note}</div>}
-                <div className="dwr-need__when">{deciderName(o.decided_by, o.decided_by_name)} · {formatDate(o.recorded_at)}</div>
+                <div className="dwr-need__when">{o.decided_by_name ?? 'A Jira user'} · {formatDate(o.recorded_at)}</div>
               </li>
             ))}
           </ul>

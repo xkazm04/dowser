@@ -75,7 +75,7 @@ export function Portfolio({ inboxes, onOpen }) {
           {yieldAll.map((y) => (
             <li key={y.lens}>
               <span className="dwr-port__lens"><LensDot lens={y.lens} />{LENS_LABELS[y.lens] ?? y.lens}</span>
-              <span className="dwr-port__bar" aria-hidden="true"><span className={`dwr-port__fill dwr-port__fill--${y.lens}`} style={{ width: `${Math.max(3, Math.round((y.accepted / y.proposed) * 100))}%` }} /></span>
+              <span className="dwr-port__bar" aria-hidden="true"><span className={`dwr-port__fill dwr-port__fill--${y.lens}`} style={{ width: y.accepted > 0 ? `${Math.max(3, Math.round((y.accepted / y.proposed) * 100))}%` : 0 }} /></span>
               <span className="dwr-port__n"><strong>{pct(y.accepted, y.proposed)}</strong> <span className="dwr-muted">{y.accepted} of {y.proposed}</span></span>
             </li>
           ))}

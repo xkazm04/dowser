@@ -16,6 +16,7 @@ import Reflect from './routes/reflect/index.jsx';
 import Check from './routes/check/index.jsx';
 import IssueCheck from './routes/presence/IssueCheck.jsx';
 import CheckAction from './routes/presence/CheckAction.jsx';
+import AutomationConfig from './components/AutomationConfig.jsx';
 import Gadget from './routes/presence/Gadget.jsx';
 import { locationKey, pageRoute } from './components/route.js';
 import { pageUrl } from './components/deeplink.js';
@@ -59,6 +60,8 @@ export function Router() {
   }, []);
   if (failed) return <p role="alert">Dowser could not read its Jira context. Reload the page.</p>;
   if (!ctx) return null;
+  // The Automation action's form: its module key is not documented, its `data.inputs` is.
+  if (['dowser_ticket_check', 'dowser-automation'].includes(ctx.moduleKey) || ctx.extension?.data?.inputs) return <AutomationConfig context={ctx} />;
   const ByModule = MODULES[ctx.moduleKey];
   if (ByModule) return <ByModule context={ctx} />;
   const route = loc?.pathname !== undefined ? pageRoute(loc.pathname) : pageRoute(ctx.extension?.location);
