@@ -8,10 +8,16 @@
 // which. `line` is the line the quote was FOUND on (the occurrence nearest the hint); `claimed_line` is the hint
 // when it differs, and `drift` (the distance) flags a hint more than DRIFT_MAX lines off.
 // All found -> `verified`; any missing -> `dropped` with note `verify-failed:<ref>`.
+// A card's done checks (lib/checks.mjs) must all read red at the same commit (lib/proof.mjs checksAtScan): a count
+// whose `before` does not reproduce, or an agree anchor that is missing or not unique, drops it with
+// `probe-mismatch:check<i>`; a check already green drops it with `check-not-red:check<i>`.
 // A `ticket`, `page`, `goal` or `dep` ref must have been fetched THIS run: it is looked up in the run's
 // sources_cache (same type and ref, written by `ingest-sources` / `deps`); one that is not there drops the card
 // with note `ref-not-ingested:<type>:<ref>` - an unconnected run never ingested any, so such a card was never
-// valid. `git` and `sarif` evidence is passed through unchecked and reported as such - the agent judges it - but a
+// valid. A `ticket`, `page` or `goal` row that carries a `quote` must also hold those words: the quote, whitespace-
+// squashed, is a literal substring of the fetched title or body (store.sourceQuote), else the card drops with note
+// `verify-failed:<type>:<ref>`; propose checks it first, so a wrong first quote never takes the evidence key (a bare
+// ref keeps the identity check alone). `git` and `sarif` evidence is passed through unchecked and reported as such - the agent judges it - but a
 // card whose evidence is ONLY git/sarif has nothing verify could check and drops with note `no-checkable-evidence`.
 // When several refs fail, the first in evidence order names the note.
 // A `verified` or `pushed` card the run grew (a re-propose with new evidence) is not moved: only its unchecked rows
@@ -29,11 +35,12 @@ import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { QUOTED_TYPES, isOneOf } from './model.mjs';
 import { parseRef, squash } from './fingerprint.mjs';
-import { assertedEvidence, candidatesOfRun, checkedEvidence, grownOfRun, markRechecked, move, requireRunning } from './store.mjs';
+import { QUOTED_SOURCE_TYPES, assertedEvidence, candidatesOfRun, checkedEvidence, grownOfRun, markRechecked, move, requireRunning, sourceQuote } from './store.mjs';
 import { allocateRun } from './budget.mjs';
 import { loadLensPack } from './memory.mjs';
 import { commitDate, commitsSince, fileAt, hasCommit } from './git.mjs';
 import { CHURN_DAYS } from './sync.mjs';
+import { checksAtScan } from './proof.mjs';
 
 /** A lens pack's `budget`, or undefined when the pack cannot be read (the allocation then uses its default). */
 const packBudget = (/** @type {string} */ lens) => { try { return loadLensPack(lens).budget; } catch { return undefined; } };
@@ -48,10 +55,13 @@ export const INGESTED_TYPES = /** @type {const} */ (['ticket', 'page', 'goal', '
 /**
  * @typedef {{found: 'near-line' | 'in-file' | false, why?: string, line?: number, claimed_line?: number, drift?: number}} Found
  * @typedef {{type: string, ref: string} & Found} Check
- * @typedef {{type: string, ref: string, ingested: boolean}} SourceCheck
+ * @typedef {{type: string, ref: string, ingested: boolean, quote?: 'found' | 'not-found'}} SourceCheck
+ *   `quote`: a ticket/page/goal row's quote checked against the text this run fetched (absent for a bare ref).
  * @typedef {{type: string, ref: string, checked: false}} Unchecked
  * @typedef {{value: number, source: 'git-90d' | 'card', claimed?: number}} BusFactor
- * @typedef {{fp: string, result: 'verified' | 'dropped', note?: string, checks: Check[], sources: SourceCheck[], unchecked: Unchecked[], bus_factor?: BusFactor}} FpResult
+ * @typedef {{fp: string, result: 'verified' | 'dropped', note?: string, checks: Check[], sources: SourceCheck[], unchecked: Unchecked[], bus_factor?: BusFactor,
+ *   done_checks?: Record<string, unknown>[], done_checks_skipped?: string}} FpResult
+ *   `done_checks`: the card's done checks evaluated at the scanned commit (lib/proof.mjs checksAtScan); each must read red
  * @typedef {{fp: string, result: 'checked' | 'held', note?: string, checks: Check[], sources: SourceCheck[], unchecked: Unchecked[]}} RecheckResult
  */
 
@@ -230,8 +240,13 @@ export function verifyRun(db, root, runId, budget = {}) {
         if (f.found === false) { ok = false; note ??= `verify-failed:${ref}`; }
       } else if (isOneOf(INGESTED_TYPES, e.type)) {
         const ingested = cached.get(runId, e.type, ref.trim()) !== undefined;
-        sources.push({ type: e.type, ref, ingested });
-        if (!ingested) { ok = false; note ??= `ref-not-ingested:${e.type}:${ref}`; }
+        // a quoted ticket/page/goal row: the words must be in the text this run fetched (propose already refused a
+        // quote that was not, `quote_failed`); a bare ref keeps the identity check alone
+        const quoted = isOneOf(QUOTED_SOURCE_TYPES, e.type) && (e.quote_failed === true || typeof e.quote === 'string');
+        const q = !quoted || !ingested ? undefined
+          : e.quote_failed === true || sourceQuote(db, runId, e.type, ref, String(e.quote)) !== 'found' ? 'not-found' : 'found';
+        sources.push({ type: e.type, ref, ingested, ...(q ? { quote: q } : {}) });
+        if (!ingested) { ok = false; note ??= `ref-not-ingested:${e.type}:${ref}`; } else if (q === 'not-found') { ok = false; note ??= `verify-failed:${e.type}:${ref}`; }
       } else {
         unchecked.push({ type: e.type, ref, checked: false });
       }
@@ -244,11 +259,15 @@ export function verifyRun(db, root, runId, budget = {}) {
     const { checks, sources, unchecked } = checked;
     let { note } = checked;
     if (!note && checks.length === 0 && sources.length === 0) note = 'no-checkable-evidence';
+    // done checks must be red at the scan: a count that does not reproduce or a check already green drops the card
+    const done = note ? {} : checksAtScan(db, root, rev, fp);
+    if (done.note) note = done.note;
+    const doneOut = { ...(done.done_checks ? { done_checks: done.done_checks } : {}), ...(done.done_checks_skipped ? { done_checks_skipped: done.done_checks_skipped } : {}) };
     const bus = note ? undefined : measureBusFactor(db, fp, count);
     /** @type {FpResult} */
     const res = note
-      ? { fp, result: 'dropped', note, checks, sources, unchecked }
-      : { fp, result: 'verified', checks, sources, unchecked, ...(bus ? { bus_factor: bus } : {}) };
+      ? { fp, result: 'dropped', note, checks, sources, unchecked, ...doneOut }
+      : { fp, result: 'verified', checks, sources, unchecked, ...(bus ? { bus_factor: bus } : {}), ...doneOut };
     move(db, fp, res.result, { from: 'candidate', by: VERIFY_DECIDER, note: res.note, runId });
     results.push(res);
     const lens = String(/** @type {Record<string, any>} */ (lensOf.get(fp)).lens);

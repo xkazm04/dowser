@@ -1,11 +1,13 @@
 // @ts-check
 // The card the Custom UI and the Rovo agent read: the stored proposal record plus inbox state and its evidence
 // with links (F2). Read-side queries: the inbox (F8 run-diff groups), one card, the panel, the byline.
-import { parseRef } from '../shared/fingerprint.mjs';
+import { evidenceKey, parseRef } from '../shared/fingerprint.mjs';
 import { areasOfProposal } from './areas.mjs';
+import { deliveriesOf } from './delivery.mjs';
 import { withNames } from './names.mjs';
-import { evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, isSampleKey, itemScope, listInboxRows, toProposal } from './store.mjs';
-import { AppError, omitAbsent } from './util.mjs';
+import { nextBundledRun } from './sample-bundle.mjs';
+import { askAnswersOf, evidenceOf, evidenceOfMany, evidenceRefsOfMany, findProposal, getInbox, inboxRowsByKey, isSampleKey, itemScope, listInboxRows, roleOf, toProposal } from './store.mjs';
+import { AppError, omitAbsent, sha256 } from './util.mjs';
 import { INBOX_STATUSES, PAGE_SIZE } from './types.mjs';
 import { LENSES, isOneOf } from '../shared/model.mjs';
 
@@ -18,6 +20,7 @@ import { LENSES, isOneOf } from '../shared/model.mjs';
  * @typedef {import('./types.mjs').CardEvidence} CardEvidence
  * @typedef {import('./types.mjs').CardDelta} CardDelta
  * @typedef {import('./types.mjs').CardDecision} CardDecision
+ * @typedef {import('./types.mjs').CardAnswer} CardAnswer
  * @typedef {import('./types.mjs').Verdict} Verdict
  * @typedef {import('./types.mjs').InboxGroup} InboxGroup
  * @typedef {import('./types.mjs').InboxSummary} InboxSummary
@@ -50,11 +53,12 @@ export function codeLink(repoUrl, sha, ref) {
 /**
  * @param {EvidenceRow} e
  * @param {string | undefined} repoUrl
+ * @param {Record<string, string>} [roles]  the record's `evidence_roles`: the item's done role, when it has one
  * @returns {CardEvidence}
  */
-export function cardEvidence(e, repoUrl) {
+export function cardEvidence(e, repoUrl, roles) {
   const link = e.type === 'code' || e.type === 'doc' ? codeLink(repoUrl, e.head_sha, e.ref) : e.url;
-  return /** @type {CardEvidence} */ (omitAbsent({ type: e.type, ref: e.ref, url: e.url, quote: e.quote, link }));
+  return /** @type {CardEvidence} */ (omitAbsent({ type: e.type, ref: e.ref, url: e.url, quote: e.quote, link, role: roleOf(roles, e) }));
 }
 
 /**
@@ -63,11 +67,13 @@ export function cardEvidence(e, repoUrl) {
  * the row says `open` now, so the prior status is derived from the stamp (a reason means rejected, else snoozed: only
  * those two reopen). Grew: the rows of the push that grew it (`added_run_id = last_run_id`, a run after the first).
  * A card first seen in its push, and every decided card, has no delta.
+ * An ask's answer (`answer`, the newest done/blocked work report since the asking decision) rides on a reopened card's delta.
  * @param {ProposalRow} p
  * @param {EvidenceRow[]} evidence
+ * @param {Record<string, any>} [answer]
  * @returns {{delta?: CardDelta, isNew: (e: EvidenceRow) => boolean}}
  */
-export function deltaOf(p, evidence) {
+export function deltaOf(p, evidence, answer) {
   const none = { isNew: () => false };
   if (p.status !== 'open') return none;
   if (p.change_kind === 'reopened' && p.decided_at) {
@@ -75,9 +81,11 @@ export function deltaOf(p, evidence) {
     const isNew = (/** @type {EvidenceRow} */ e) => e.added_at > since;
     const decision = /** @type {CardDecision} */ (omitAbsent({
       status: p.reason ? 'rejected' : 'snoozed', reason: p.reason, note: p.note, decided_by: p.decided_by, decided_at: p.decided_at,
-      snooze_until: p.reason ? undefined : p.snooze_until,
+      snooze_until: p.reason ? undefined : p.snooze_until, ask: p.reason ? undefined : p.ask,
     }));
-    return { delta: { since: 'decision', new_evidence: evidence.filter(isNew).length, decision }, isNew };
+    // an ask's answer (core/work.mjs): the agent's word; new evidence beside it is counted in new_evidence
+    const ans = answer && p.ask ? /** @type {CardAnswer} */ (omitAbsent({ status: answer.status, note: String(answer.note ?? ''), at: String(answer.at), url: answer.url })) : undefined;
+    return { delta: /** @type {CardDelta} */ (omitAbsent({ since: 'decision', new_evidence: evidence.filter(isNew).length, decision, answer: ans })), isNew };
   }
   if (p.change_kind === 'grew' && p.last_run_id !== p.first_run_id) {
     const isNew = (/** @type {EvidenceRow} */ e) => e.added_run_id === p.last_run_id;
@@ -88,25 +96,93 @@ export function deltaOf(p, evidence) {
 }
 
 /**
+ * The card's content revision: what an accepted issue is built from, and nothing else - the title, the rationale and
+ * body, and the set of evidence keys (shared evidenceKey, so a re-push of the same quotes is the same set). Timestamps,
+ * badges, scores and the push that last touched the card do not move it, so an identical re-push keeps the revision.
+ * Four dot-separated parts (title, write-up, evidence keys, evidence count) let `revisionChange` name what moved.
+ * @param {ProposalRow} p
+ * @param {{type: string, ref: string, quote?: string}[]} evidence
+ * @returns {string}
+ */
+export function revisionOf(p, evidence) {
+  const h = (/** @type {string} */ s) => sha256(s).slice(0, 10);
+  const keys = evidence.map((e) => evidenceKey(e).key).sort();
+  return [h(p.title), h(`${p.record.rationale ?? ''}\n${p.record.body ?? ''}`), h(keys.join('\n')), String(keys.length)].join('.');
+}
+
+/** @param {string} r */
+const REVISION_RE = /^[0-9a-f]{10}\.[0-9a-f]{10}\.[0-9a-f]{10}\.\d{1,6}$/;
+export const isRevision = (/** @type {unknown} */ r) => typeof r === 'string' && REVISION_RE.test(r);
+
+/**
+ * What changed between the revision a person previewed (`seen`) and the card now (`now` = revisionOf), in words, or ''
+ * when nothing did.
+ * @param {ProposalRow} p @param {string} seen @param {string} now
+ */
+export function revisionChange(p, seen, now) {
+  if (seen === now) return '';
+  const [t0, b0, e0, n0] = seen.split('.');
+  const [t1, b1, e1, n1] = now.split('.');
+  const parts = [];
+  if (t0 !== t1) parts.push(`the title is now "${p.title}"`);
+  if (b0 !== b1) parts.push('the write-up changed');
+  if (e0 !== e1) parts.push(n0 === n1 ? `the evidence changed (${n1} items)` : `the evidence changed (${n0} -> ${n1} items)`);
+  return parts.join('; ');
+}
+
+/**
+ * The code state of a card from its delivery row (inbox C3): `code_found` of `code_total` quoted lines still in the
+ * code at `code_sha` (when known), checked `code_at`, and the set of evidence keys no longer found; undefined when
+ * the skill has reported no re-check for it.
+ * @param {Row | undefined} dv
+ * @returns {{code_found: number, code_total: number, code_at?: string, code_sha?: string, gone: Set<string>} | undefined}
+ */
+export function codeStateOf(dv) {
+  if (!dv || dv.code_state === null || dv.code_state === undefined || dv.code_total === null || dv.code_total === undefined) return undefined;
+  /** @type {string[]} */
+  let gone = [];
+  try { gone = dv.code_gone ? JSON.parse(String(dv.code_gone)) : []; } catch { /* unreadable: none marked */ }
+  return /** @type {any} */ (omitAbsent({ code_found: Number(dv.code_found), code_total: Number(dv.code_total), code_at: dv.code_at ?? undefined,
+    code_sha: dv.code_sha ?? undefined, gone: new Set(gone) }));
+}
+
+/**
  * @param {ProposalRow} p
  * @param {EvidenceRow[]} evidence
  * @param {string | undefined} repoUrl
+ * @param {Row} [delivery]  the card's delivery row, when read: its code state (inbox C3)
+ * @param {Record<string, any>} [answer]  the answer to the card's ask (store.mjs askAnswersOf), when it has one
  * @returns {Card}
  */
-export function toCard(p, evidence, repoUrl) {
-  const { delta, isNew } = deltaOf(p, evidence);
+export function toCard(p, evidence, repoUrl, delivery, answer) {
+  const { delta, isNew } = deltaOf(p, evidence, answer);
+  // the stored roles go back onto their evidence items; the map itself is not part of the card
+  const { evidence_roles: roles, ...record } = /** @type {Record<string, any>} */ (p.record ?? {});
+  const code = codeStateOf(delivery);
+  /** @param {EvidenceRow} e */
+  const item = (e) => {
+    const base = cardEvidence(e, repoUrl, roles);
+    // a quoted line the re-check no longer found; a must-stay (keep) line is never marked
+    const gone = code && e.ekey !== undefined && (e.type === 'code' || e.type === 'doc') && base.role !== 'keep' && code.gone.has(e.ekey);
+    return /** @type {CardEvidence} */ ({ ...base, ...(isNew(e) ? { new: true } : {}), ...(gone ? { gone: true } : {}) });
+  };
   return /** @type {Card} */ (omitAbsent({
-    ...p.record,
+    ...record,
     fp: p.fp, ref: p.ref, status: p.status, project_key: p.project_key,
-    evidence: evidence.map((e) => (isNew(e) ? { ...cardEvidence(e, repoUrl), new: true } : cardEvidence(e, repoUrl))),
+    evidence: evidence.map(item),
+    code_found: code?.code_found, code_total: code?.code_total, code_at: code?.code_at, code_sha: code?.code_sha,
     delta,
     reopened: p.reopened || undefined,
     issue_ref: p.issue_ref, issue_url: p.issue_url,
     reason: p.reason, note: p.note, merged_into: p.merged_into, decided_by: p.decided_by, decided_at: p.decided_at,
     snooze_until: p.status === 'snoozed' ? p.snooze_until : undefined,
+    // the open question of an ask (L1): on the snoozed card, and on the reopened one until the next decision clears it
+    ask: p.ask,
     first_seen: p.first_seen, last_push_at: p.last_push_at,
     // The source owns the sample predicate: every card of the sample inbox says so, from the server.
     sample: isSampleKey(p.project_key) || undefined,
+    // what Accept files: the dialog sends it back, and an accept of a card a push revised since is refused (verdicts.mjs)
+    revision: revisionOf(p, evidence),
   }));
 }
 
@@ -117,14 +193,16 @@ export function toCard(p, evidence, repoUrl) {
  */
 export async function cardOf(db, p) {
   const inbox = await getInbox(db, p.project_key);
-  return toCard(p, await evidenceOf(db, p.id), inbox?.repo_url);
+  const answer = p.ask ? (await askAnswersOf(db, [p])).get(p.id) : undefined;
+  return toCard(p, await evidenceOf(db, p.id), inbox?.repo_url, (await deliveriesOf(db, [p.id])).get(p.id), answer);
 }
 
 /** @param {Row} r @returns {Verdict} */
 export const toVerdict = (r) => /** @type {Verdict} */ (omitAbsent({
   fp: String(r.fp), status: r.status, reason: r.reason, note: r.note, merged_into: r.merged_into,
   decided_by: String(r.decided_by), decided_at: String(r.decided_at), external_ref: String(r.external_ref),
-  issue_ref: r.issue_ref, issue_url: r.issue_url, snooze_until: r.snooze_until,
+  issue_ref: r.issue_ref, issue_url: r.issue_url, snooze_until: r.snooze_until, ask: r.ask,
+  blind: r.blind === null || r.blind === undefined ? undefined : Number(r.blind) === 1,
 }));
 
 /**
@@ -181,6 +259,10 @@ export async function inboxSummaries(db, visible, inboxRows) {
     `SELECT * FROM pushes p WHERE p.project_key IN (${inList}) AND p.at = (SELECT MAX(q.at) FROM pushes q WHERE q.project_key = p.project_key) ORDER BY p.id`,
     keys,
   )) if (!newest.has(String(r.project_key))) newest.set(String(r.project_key), r);
+  // the sample's runs: a bundled later scan not yet replayed is offered as `source.next` (sample.next)
+  const sampleRuns = inboxes.some((i) => isSampleKey(i.project_key))
+    ? new Set((await db.query('SELECT DISTINCT run_id FROM pushes WHERE project_key = ?', [inboxes.find((i) => isSampleKey(i.project_key))?.project_key])).map((r) => String(r.run_id)))
+    : undefined;
   /** @type {InboxSummary[]} */
   const out = [];
   for (const i of inboxes) {
@@ -192,8 +274,11 @@ export async function inboxSummaries(db, visible, inboxRows) {
       by_status: counts.get(i.project_key) ?? zero(),
       last_push: push ? omitAbsent({ run_id: String(push.run_id), at: String(push.at), head_sha: push.head_sha, created: Number(push.created), updated: Number(push.updated) }) : undefined,
       sample: sample || undefined,
+      // blind verdicts (core/reflect.mjs): the inbox seals the predicted verdict until shown
+      blind_verdicts: i.blind_verdicts,
       // What the sample is a scan of: the repo and commit its evidence links point at, and when that scan ran.
-      source: sample && push ? omitAbsent({ repo_url: push.repo_url ?? i.repo_url, head_sha: push.head_sha, scanned_at: push.scanned_at }) : undefined,
+      source: sample && push ? omitAbsent({ repo_url: push.repo_url ?? i.repo_url, head_sha: push.head_sha, scanned_at: push.scanned_at,
+        next: sampleRuns ? nextBundledRun(sampleRuns) : undefined }) : undefined,
       // the delegation as set (core/delegate.mjs), all three keys or none
       ...(i.delegate_until && i.delegate_accepts_per_day !== undefined && i.delegate_rejects_per_day !== undefined
         ? { delegate_until: i.delegate_until, delegate_accepts_per_day: i.delegate_accepts_per_day, delegate_rejects_per_day: i.delegate_rejects_per_day } : {}),
@@ -220,6 +305,10 @@ const SORT_KEYS = SORT.map(([e], i) => `${e} AS k${i}`).join(', ');
 const AFTER = SORT.slice(0, -1).reduceRight((rest, [e, dir]) => `(${e} ${dir === 'DESC' ? '<' : '>'} ? OR (${e} = ? AND ${rest}))`, 'id > ?');
 /** @param {Record<string, unknown>} anchor @returns {unknown[]} */
 const afterParams = (anchor) => SORT.flatMap((_, i) => (i === SORT.length - 1 ? [anchor[`k${i}`]] : [anchor[`k${i}`], anchor[`k${i}`]]));
+
+/** The proposals with each one's code-state columns (deliveries, renamed dv_*), for the inbox page read. */
+const WITH_CODE = `proposals LEFT JOIN (SELECT proposal_id AS dv_id, code_state AS dv_code_state, code_found AS dv_code_found, code_total AS dv_code_total,
+  code_at AS dv_code_at, code_gone AS dv_code_gone, code_sha AS dv_code_sha FROM deliveries) dv ON dv.dv_id = proposals.id`;
 
 /**
  * `inbox.list` (F8): the items of one status (default `open`), newest push first, grouped by the push that
@@ -265,14 +354,21 @@ export async function listInbox(db, q) {
     where.push(AFTER);
     params.push(...afterParams(anchor));
   }
+  // each card's code state (inbox C3) comes with its row: a derived table with distinct column names, so no
+  // filter or order column is ambiguous and the page costs no extra statement
   const rows = q.area === undefined
-    ? await db.query(`SELECT * FROM proposals WHERE ${where.join(' AND ')} ${ORDER} LIMIT ${PAGE_SIZE + 1}`, params)
-    : (await inArea(db, q.project_key ?? '', q.area, await db.query(`SELECT * FROM proposals WHERE ${where.join(' AND ')} ${ORDER}`, params)))
+    ? await db.query(`SELECT * FROM ${WITH_CODE} WHERE ${where.join(' AND ')} ${ORDER} LIMIT ${PAGE_SIZE + 1}`, params)
+    : (await inArea(db, q.project_key ?? '', q.area, await db.query(`SELECT * FROM ${WITH_CODE} WHERE ${where.join(' AND ')} ${ORDER}`, params)))
       .slice(0, PAGE_SIZE + 1);
   const page = rows.slice(0, PAGE_SIZE).map(toProposal);
+  /** @type {Map<number, Row>} */
+  const code = new Map(rows.slice(0, PAGE_SIZE).filter((r) => r.dv_code_state !== null && r.dv_code_state !== undefined).map((r) => [Number(r.id), {
+    code_state: r.dv_code_state, code_found: r.dv_code_found, code_total: r.dv_code_total, code_at: r.dv_code_at, code_gone: r.dv_code_gone, code_sha: r.dv_code_sha,
+  }]));
   const repos = new Map((await allInboxes()).map((i) => [i.project_key, i.repo_url]));
   // One read each for the page: the evidence of its cards, and the head of the push behind each of its groups.
   const evidence = await evidenceOfMany(db, page);
+  const answers = await askAnswersOf(db, page.filter((p) => p.status === 'open' && p.change_kind === 'reopened'));
   /** @type {ProposalRow[]} */
   const starts = page.filter((p, k) => k === 0 || page[k - 1].last_run_id !== p.last_run_id);
   const heads = await pushHeads(db, starts);
@@ -285,7 +381,7 @@ export async function listInbox(db, q) {
 ${p.last_run_id}`), items: [] }));
       groups.push(g);
     }
-    const card = toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key));
+    const card = toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key), code.get(p.id), answers.get(p.id));
     if (p.status === 'open') card.change = p.change_kind;
     g.items.push(card);
   }
@@ -339,17 +435,38 @@ async function inArea(db, projectKey, area, rows) {
 }
 
 /**
- * `panel.forIssue`: the accepted proposal behind a Jira issue, and its history.
+ * `panel.forIssue`: the accepted proposal behind a Jira issue and its history, plus every finding a person merged into
+ * that issue (`merged`, oldest first): a merge into an existing Jira key stores the key in `merged_into`, and later scans
+ * keep adding evidence to the merged item. Evidence added after the merge is marked `new`. `visible` (core/access.mjs)
+ * filters by inbox access before any title, evidence or count is read into the answer: one read of the rows, then one
+ * permission answer per inbox they sit in. An issue nobody can see answers `{history: []}`.
  * @param {import('./ports.mjs').Deps} deps
  * @param {string} issueKey
- * @returns {Promise<{card?: Card, history: import('./types.mjs').HistoryRow[]}>}
+ * @param {(keys: string[]) => Promise<string[]>} [visible]  the caller's visible inbox keys among those named
+ * @returns {Promise<{card?: Card, history: import('./types.mjs').HistoryRow[], merged?: Card[]}>}
  */
-export async function panelForIssue(deps, issueKey) {
+export async function panelForIssue(deps, issueKey, visible) {
   const { db } = deps;
-  const rows = await db.query('SELECT * FROM proposals WHERE issue_ref = ? ORDER BY id', [issueKey]);
+  const rows = (await db.query("SELECT * FROM proposals WHERE issue_ref = ? OR (merged_into = ? AND status = 'merged') ORDER BY id", [issueKey, issueKey])).map(toProposal);
   if (rows.length === 0) return { history: [] };
-  const p = toProposal(rows[0]);
-  return { card: await cardOf(db, p), history: await withNames(deps, await historyOf(db, p)) };
+  const keys = [...new Set(rows.map((p) => p.project_key))];
+  const seen = new Set(visible ? await visible(keys) : keys);
+  const mine = rows.filter((p) => seen.has(p.project_key));
+  const owner = mine.find((p) => p.issue_ref === issueKey);
+  const merged = mine.filter((p) => p !== owner && p.status === 'merged' && p.merged_into === issueKey);
+  /** @type {{card?: Card, history: import('./types.mjs').HistoryRow[], merged?: Card[]}} */
+  const out = owner ? { card: await cardOf(db, owner), history: await withNames(deps, await historyOf(db, owner)) } : { history: [] };
+  if (merged.length) {
+    const evidence = await evidenceOfMany(db, merged);
+    const repos = await inboxRowsByKey(db, merged.map((p) => p.project_key));
+    out.merged = merged.map((p) => {
+      const card = toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key)?.repo_url);
+      const after = p.decided_at;
+      const ev = evidence.get(p.id) ?? [];
+      return { ...card, evidence: card.evidence.map((e, i) => (after && ev[i] && ev[i].added_at > after ? { ...e, new: /** @type {const} */ (true) } : e)) };
+    });
+  }
+  return out;
 }
 
 /**

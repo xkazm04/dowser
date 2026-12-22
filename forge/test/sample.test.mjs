@@ -60,9 +60,10 @@ function bigSample(n, ev = 3) {
   };
 }
 
-test('the bundled sample is a valid dowser-sample/1 file every record of which a push accepts', () => {
+test('the bundled sample is a valid dowser-sample/2 file (run 1 plus a later run) every record of which a push accepts', () => {
   const s = checkSample(BUNDLED);
-  assert.equal(s.schema, 'dowser-sample/1');
+  assert.equal(s.schema, 'dowser-sample/2');
+  assert.equal(s.runs?.length, 1, 'the second act (C2): one later real scan');
   assert.ok(s.proposals.length > 0 && s.areas.length > 0);
   assert.equal(s.source.repo_url, 'https://github.com/xkazm04/dowser');
 });
@@ -76,7 +77,9 @@ test('sample.load files the sample for the loader: marked summary and cards, map
   const list = await res(d, 'inbox.list', {});
   const summary = list.inboxes.find((/** @type {any} */ i) => i.project_key === SAMPLE_KEY);
   assert.equal(summary.sample, true);
-  assert.deepEqual(summary.source, { repo_url: BUNDLED.source.repo_url, head_sha: BUNDLED.source.head_sha, scanned_at: BUNDLED.source.scanned_at });
+  const later = /** @type {any} */ (BUNDLED).runs[0].source;
+  assert.deepEqual(summary.source, { repo_url: BUNDLED.source.repo_url, head_sha: BUNDLED.source.head_sha, scanned_at: BUNDLED.source.scanned_at,
+    next: { head_sha: later.head_sha, scanned_at: later.scanned_at } }, 'the later scan is offered (sample.next)');
   assert.equal(summary.open, n);
   const cards = list.groups.flatMap((/** @type {any} */ g) => g.items);
   assert.equal(cards.length, n);

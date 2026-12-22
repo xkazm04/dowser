@@ -1,0 +1,40 @@
+{
+  "score": {
+    "lens": "opportunity",
+    "seeded": 7,
+    "found": 6,
+    "found_exact": 6,
+    "kind_matched": 6,
+    "emitted": 6,
+    "matched": 6,
+    "decoy_hits": 0,
+    "direction_violations": 0,
+    "artifacts_total": 1,
+    "artifacts_valid": 1,
+    "recall": 0.857,
+    "budget": 4,
+    "recall_at_budget": 1,
+    "budget_scope": "cut",
+    "ndcg_at_budget": 1,
+    "p1_worst_rank": 2,
+    "impact_err": 0,
+    "priority1_found": 2,
+    "priority1_total": 2,
+    "focus_found": 1,
+    "focus_total": 1,
+    "reserve_hits": [
+      "opp-gift-note",
+      "opp-guest-checkout-default"
+    ],
+    "precision": 1,
+    "verify_dropped": 0,
+    "missed": [
+      "opp-orders-status-filter"
+    ],
+    "wrong_claim_hits": 0
+  },
+  "appended_to": "tiger/hunts/2026-11-25-scan-engine/c2v6-evals.jsonl",
+  "capture": "tiger\\hunts\\2026-11-25-scan-engine\\lens-eval-captures\\2026-11-25T14-02-05-162Z-opportunity.json",
+  "cost_usd": 1.932572,
+  "turns": 38
+}

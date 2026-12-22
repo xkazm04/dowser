@@ -13,6 +13,8 @@ import { evidenceSnapshot } from './proposals.mjs';
 import { clean, newRunId, now, sql, tx } from './store-core.mjs';
 
 /** @typedef {import('./store-core.mjs').Db} Db */
+/** A rule's kinds (memory.mjs RULE_KINDS; not imported: memory.mjs reads the store through store.mjs). */
+const RULE_KINDS = ['exclude', 'later', 'focus'];
 /** @typedef {Record<string, any>} Row */
 
 export const HYDRATE_HARNESS = 'dowser-hydrate';
@@ -125,13 +127,24 @@ export function hydrate(db, doc) {
     let rulesAdded = 0;
     for (const [i, r] of (Array.isArray(d.rules) ? /** @type {unknown[]} */ (d.rules) : []).entries()) {
       const rr = /** @type {Row} */ (obj(r) ? r : {});
-      if (!str(rr.id) || !str(rr.lens) || !str(rr.text) || !['accepted', 'declined'].includes(rr.state) || !str(rr.offered_at)) {
-        invalid.push({ kind: 'rule', index: i, why: 'a rule needs id, lens, text, offered_at and state accepted|declined' });
+      if (!str(rr.id) || !str(rr.lens) || !str(rr.text) || !['accepted', 'declined', 'retired'].includes(rr.state) || !str(rr.offered_at)) {
+        invalid.push({ kind: 'rule', index: i, why: 'a rule needs id, lens, text, offered_at and state accepted|declined|retired' });
+        continue;
+      }
+      if (rr.kind !== undefined && !RULE_KINDS.includes(rr.kind)) {
+        invalid.push({ kind: 'rule', index: i, why: `kind must be one of ${RULE_KINDS.join('|')}` });
+        continue;
+      }
+      if (rr.until !== undefined && !(typeof rr.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rr.until))) {
+        invalid.push({ kind: 'rule', index: i, why: 'until is a date YYYY-MM-DD' });
         continue;
       }
       const cluster = clean({ decided_by: str(rr.decided_by) ? rr.decided_by : undefined, hydrated_from: 'dowser_memory_pull' });
-      const res = db.prepare('INSERT OR IGNORE INTO rules (id, lens, text, cluster_json, state, offered_at, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(rr.id, rr.lens, rr.text, JSON.stringify(cluster), rr.state, rr.offered_at, sql(str(rr.decided_at) ? rr.decided_at : undefined));
+      // the predicate the rule holds cards with (C3): kept when the inbox sent one, so this store binds it too
+      const tokens = obj(rr.match) && Array.isArray(rr.match.tokens) && rr.match.tokens.every(str) ? rr.match.tokens.map(String) : undefined;
+      const res = db.prepare('INSERT OR IGNORE INTO rules (id, lens, text, cluster_json, state, offered_at, decided_at, kind, until, match_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(rr.id, rr.lens, rr.text, JSON.stringify(cluster), rr.state, rr.offered_at, sql(str(rr.decided_at) ? rr.decided_at : undefined),
+          rr.kind ?? 'exclude', sql(rr.until), tokens ? JSON.stringify({ lens: rr.lens, tokens }) : null);
       rulesAdded += Number(res.changes);
     }
     return {

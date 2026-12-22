@@ -1,0 +1,24 @@
+{
+  "id": "2026-11-25-triage-inbox",
+  "area": [
+    "forge/src/core",
+    "forge/static/app/src"
+  ],
+  "head": "9b6061488a1d4cc69bbf1e263df75a3de945bd3e",
+  "created": "2026-11-25T11:26:50.733Z",
+  "rounds": {
+    "1": {
+      "started": "2026-11-25T11:33:38.405Z",
+      "seats": {},
+      "finished": "2026-11-25T11:44:16.388Z",
+      "stray_changes": 0
+    },
+    "2": {
+      "started": "2026-11-25T11:44:28.084Z",
+      "seats": {},
+      "finished": "2026-11-25T11:52:44.933Z",
+      "stray_changes": 0
+    }
+  },
+  "seats": "codex:gpt-6.2-astra@xhigh,claude:claude-opus-5-5@xhigh,claude:claude-fable-5-2@xhigh"
+}

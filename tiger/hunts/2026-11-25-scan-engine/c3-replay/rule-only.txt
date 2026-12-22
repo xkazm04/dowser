@@ -1,0 +1,38 @@
+{
+ "head": "9b6061488a1d4cc69bbf1e263df75a3de945bd3e",
+ "accepted": 29,
+ "labelled_rows": 119,
+ "checked": 29,
+ "states": {
+  "partly": 17,
+  "resolved": 8,
+  "keep-lost": 9,
+  "present": 4
+ },
+ "legacy_states": {
+  "partly": 23,
+  "resolved": 3,
+  "present": 3
+ },
+ "keep_only": 0,
+ "disagree": 6
+}
+b3b6b8b8446b3a41 | - | opportunity | partly | -> | partly | 1/2 |  | no commit | Bring back rule offers the runner left unanswered
+0abc6bdd204b318b | - | opportunity | partly | -> | partly | 1/2 |  | no commit | Knowledge-concentration warning on every proposal, measured 
+3fc3baf82f785c57 | - | opportunity | partly | -> | resolved | 0/1 | keep_lost 1 | no commit | Open the inbox filtered to an area and lens straight from th
+c9bfdc8c93e0a203 | - | ux-friction | resolved | -> | resolved | 0/3 |  | no commit | Stop telling people a Dowser issue "did not come from Dowser
+163f1a7658426de9 | - | doc-drift | partly | -> | partly | 1/5 |  | no commit | Worked example cards in every lens pack lack the worth the s
+65f71fa9e44c9cb5 | - | doc-drift | partly | -> | partly | 2/3 |  | no commit | Guided summary credits a 9-in-10 track record that pre-sorti
+192fdfec1bc61be0 | - | doc-drift | partly | -> | partly | 1/6 | keep_lost 1 | no commit | Data model and triage guide miss the second reason a card is
+1663ff559cd03772 | - | doc-drift | partly | -> | present | 1/1 | keep_lost 2 | no commit | Command help leaves out the interrupted-scan notice a new ru
+41d6f6a05acab3f8 | - | doc-drift | partly | -> | partly | 1/2 |  | no commit | Security policy omits that the team's lens direction stays i
+4f5607508f8de3e1 | - | doc-drift | partly | -> | resolved | 0/3 | keep_lost 1 | no commit | Jira assistant ranks proposals by its own rule and ignores t
+404f2b3aed7b0477 | - | doc-drift | partly | -> | partly | 1/2 | keep_lost 2 | no commit | Exit code reference says only one command can partly succeed
+e84f30ffe051afde | - | doc-drift | partly | -> | partly | 1/3 | keep_lost 2 | no commit | Lens measuring guide misreads budget recall now that reserve
+6c26c8815a121987 | - | doc-drift | present | -> | present | 2/2 |  | no commit | Getting-started guide says you decide all 16 top proposals, 
+c9c6d5acbc76406d | - | doc-drift | partly | -> | partly | 2/3 |  | no commit | Scan procedure promises known items the context pack never r
+cd4a8d8606b854c5 | - | doc-drift | partly | -> | resolved | 0/2 | keep_lost 1 | no commit | Near-duplicate check is documented as matching any shared fi
+def97e5da413d3d0 | - | doc-drift | partly | -> | resolved | 0/1 |  | no commit | Session start page lists two shipped fixes as open follow-up
+68092f37f964ef89 | - | doc-drift | present | -> | present | 1/1 |  | no commit | Triage guide says each rule offer is shown once, but unanswe
+137ec244cc591c32 | - | opportunity | resolved | -> | resolved | 0/2 | keep_lost 2 | no commit | Measure a lens pack on the cards it actually ranks, not on i
+b8f0af8d0926bb5d | - | opportunity | partly | -> | resolved | 0/1 | keep_lost 2 | no commit | Let the Jira inbox refuse a proposal whose kind its lens doe

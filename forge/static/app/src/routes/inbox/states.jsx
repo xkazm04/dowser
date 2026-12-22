@@ -66,7 +66,7 @@ const DECIDED_HERE = {
  * filter an empty list says nothing about the inbox: the view names the filter and offers to clear it, and never
  * says every proposal is decided.
  */
-export function EmptyState({ status, lens, lastPush, tally, area = '', pretriaged = false, onClearArea, onClearPretriaged }) {
+export function EmptyState({ status, lens, lastPush, tally, area = '', pretriaged = false, onClearArea, onClearPretriaged, sampleNext = false }) {
   const what = `${STATUS_LABELS[status].toLowerCase()} proposals${lens ? ` for ${LENS_LABELS[lens]}` : ''}`;
   const filters = narrowingFilters({ area, pretriaged });
   if (filters.length > 0) {
@@ -103,7 +103,9 @@ export function EmptyState({ status, lens, lastPush, tally, area = '', pretriage
           </>
         )}
         {lastLine}
-        <p className="dwr-muted">To file new proposals, run a scan: <code>/dowser</code> in Claude Code or Codex, in the repository.</p>
+        {sampleNext
+          ? <p className="dwr-muted">The sample holds a later real scan of the same repository: press <strong>Run the next scan</strong> in the sample bar above to see how it lands on your decisions.</p>
+          : <p className="dwr-muted">To file new proposals, run a scan: <code>/dowser</code> in Claude Code or Codex, in the repository.</p>}
       </section>
     );
   }

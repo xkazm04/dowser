@@ -21,7 +21,8 @@ did not measure.
 | `title` | 80 characters or fewer, in product language. See the title rules below. |
 | `rationale` | At most 3 sentences: why this, why now, for whom. No file paths in guided-facing text. |
 | `body` | Markdown with exactly the five `## ` sections below, in order. |
-| `evidence` | 1 or more `{type, ref, quote?, url?}`. The rules per type are below. |
+| `evidence` | 1 or more `{type, ref, quote?, url?, role?}`. The rules per type are below; `role` is under "Done roles". |
+| `checks` | Optional, at most 3 literal done checks the store re-runs ("Done checks" below). Omit the key when no literal check fits. |
 | `effort` | `{size, days_low, days_high, basis}`. See the anchors below. |
 | `confidence` | `low`, `medium` or `high`. |
 | `confidence_why` | One sentence: what makes it this strong, and what would raise it. |
@@ -122,9 +123,9 @@ decorate. A view with nothing to compare is noise, and noise counts against the 
 | `code` | `path:line`, repo-relative | **required**, one line copied verbatim | `verify` re-reads it. A wrong quote drops the card. |
 | `doc` | `path:line` of an in-repo doc | **required**, verbatim | Same as code. |
 | `git` | a commit id, or `path` with a short log summary | optional | For "changed in", "removed in" and ownership claims. Never alone: a card whose evidence is only `git`/`sarif` drops (`no-checkable-evidence`). |
-| `ticket` | the `ref` `ingest-sources` returned | optional, a short phrase | Add `url`. Cite only refs this run ingested: `verify` drops any other (`ref-not-ingested:ticket:<ref>`). |
-| `page` | the `ref` `ingest-sources` returned | optional, the contradicted sentence | Add `url`. Same ingested-only rule. |
-| `goal` | the `ref` `ingest-sources` returned | optional | Add `url`. Same ingested-only rule. |
+| `ticket` | the `ref` `ingest-sources` returned | optional, a short phrase copied from its title or body | Add `url`. Cite only refs this run ingested: `verify` drops any other (`ref-not-ingested:ticket:<ref>`). A `quote` must be words the fetched title or body holds (whitespace aside): a paraphrase drops the card (`verify-failed:ticket:<ref>`). |
+| `page` | the `ref` `ingest-sources` returned | optional, the contradicted sentence, copied | Add `url`. Same ingested-only and copied-quote rules. |
+| `goal` | the `ref` `ingest-sources` returned | optional, copied | Add `url`. Same ingested-only and copied-quote rules. |
 | `dep` | the `ref` `deps` returned: `<manifest or lockfile>#<package>@<version>` | optional, the advisory id | Cite only refs `deps` returned this run; `verify` drops any other. Pair it with a `code` quote of the manifest or lockfile line. |
 | `sarif` | `<file>#<ruleId>@<location>` | optional | Only from a SARIF or CycloneDX file the runner supplied. |
 
@@ -148,6 +149,66 @@ decorate. A view with nothing to compare is noise, and noise counts against the 
   query that produced the count in Description.
 - Prefer two evidence types over five refs of one type. A second type is what makes a
   rejected item able to resurface (see `triage.md`).
+
+### Done roles (`role` on code and doc rows)
+
+Each quoted `code`/`doc` row says what happens to its line when the work is done:
+
+- `change`: the line that embodies the gap. Done means it is gone or different (the wrong
+  default, the generic error message, the doc sentence the code contradicts).
+- `keep`: a line the work must not remove. The plug-in place (the existing function an
+  opportunity exposes), or the code truth a doc must be brought in line with.
+
+**Write `role` on every code and doc row.** Decide each quote on its own with one question:
+*does the fix this card describes (its After line; the first one when it offers two) rewrite or
+remove this exact line?*
+
+- Yes: `change`. Usually one to three rows per card: the wrong value, the generic message, the
+  condition that misses the case, the call that skips the guard, the doc sentence that states the
+  wrong thing or the list that leaves the item out, a comment that describes the gap.
+- No: `keep`. Everything else you quoted to make the case: the plug-in place, the code truth a
+  doc must match, the caller or neighbour that shows where the gap sits, the comment or doc line
+  that states the promise or rule the card leans on, a line that stays true after the fix (the
+  message still right for the unfiltered case), a status-page follow-up line. If a builder could
+  close the card the natural way without touching the line, it is `keep`.
+- A card whose gap is an absence (a missing file, step, setting or section) may have no `change`
+  row at all: every row `keep`. Do not promote a context line to `change` to give it one.
+
+Decide from the claim, never from which way the pack leans: in a ux or security card most
+quoted rows are context (`keep`), and in a doc-drift card where the doc is right and the code is
+wrong the roles flip (`code` row `change`, `doc` row `keep`). The pack's frontmatter `roles` is
+only the fallback the store applies to a row you left without one; `propose` counts such rows
+(`roles_defaulted` on the line and in the summary), so a count above 0 means rows to label and
+re-propose. The store keeps the newest line's roles, so a re-propose corrects them. Build mode's
+`done_when` lists `change` rows as "no longer contains" and `keep` rows as "still contains"; the
+next scan's `delivery` re-check reads the same split. A row with no role, under a pack with no
+default, keeps the old rule: its line must be gone.
+
+### Done checks (`checks`)
+
+A check says, in a form the store evaluates with no model, what is true while the gap exists and
+what becomes true once it is closed. Write one only when the claim reduces to a literal:
+
+- `{"kind": "agree", "doc": {"path", "anchor"}, "code": {"path", "anchor"}}`: the value right after
+  `anchor` in each file must be equal. For a doc that names a value the code sets ("user_version = "
+  in the doc, "USER_VERSION = " in the code). Each anchor must occur exactly once in its file.
+- `{"kind": "count", "text", "pathspecs"?, "before", "after": {"op": "==|<=|>=", "n"}}`: the lines
+  holding the fixed string `text` (summed, limited to `pathspecs`). `before` is the count at the
+  scanned commit, from your own count (`Method: count`); `after` holds once done (`{"op": "==", "n": 0}`
+  for every site removed).
+- `{"kind": "exists", "path", "want"?}`: an absence claim ("no SECURITY.md") is `want: present`, the
+  default; a file that must go is `want: absent`.
+
+`verify` evaluates every check at the scanned commit and each must read red: a `before` that does not
+reproduce, or an anchor that is missing or not unique, drops the card (`probe-mismatch:check<i>`), and
+a check already green drops it (`check-not-red:check<i>`). Never write a check you did not reproduce.
+The newest line's set is asserted, so a re-propose corrects a check. At each scan, `delivery` reads an
+accepted card's contract (met, partly-met when a count is between `before` and its target, not-met)
+beside its quote state, and flags a pushed card whose checks all read green as `claim_expired`.
+`done-replay` (run by the maintainer, never during a scan) evaluates each accepted card's checks
+at the parent of the first commit naming it and at the last one, and reports `contract_hit` per check
+kind with n; with `--record`, delivery switches a kind to contract states once it clears 10 cards and
+a rate of 0.8.
 
 ## Effort
 

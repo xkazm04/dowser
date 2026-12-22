@@ -1,0 +1,219 @@
+{
+ "2e6d0b474662f381": [
+  {
+   "kind": "agree",
+   "doc": {
+    "path": "docs/data-model.md",
+    "anchor": "with WAL and `PRAGMA user_version = "
+   },
+   "code": {
+    "path": "skill/scripts/lib/store.mjs",
+    "anchor": "export const USER_VERSION = "
+   }
+  }
+ ],
+ "9e93f9918dbf8cc8": [
+  {
+   "kind": "agree",
+   "doc": {
+    "path": "docs/concepts/project-status-and-next-steps.md",
+    "anchor": "`docs/contracts/forge-mcp-2.md` ("
+   },
+   "code": {
+    "path": "docs/contracts/forge-mcp-2.md",
+    "anchor": "implements these "
+   }
+  }
+ ],
+ "439c1746a6a4d1ca": [
+  {
+   "kind": "exists",
+   "path": "SECURITY.md"
+  }
+ ],
+ "8314e8f3048804f1": [
+  {
+   "kind": "count",
+   "text": "22 or newer",
+   "pathspecs": [
+    "README.md",
+    "skill/SKILL.md",
+    "skill/references/guided-mode.md",
+    "skill/install.mjs"
+   ],
+   "after": {
+    "op": "==",
+    "n": 0
+   },
+   "before": 5
+  }
+ ],
+ "b5a9b426eafe4a25": [
+  {
+   "kind": "count",
+   "text": "node:sqlite",
+   "pathspecs": [
+    "skill/install.mjs"
+   ],
+   "after": {
+    "op": ">=",
+    "n": 2
+   },
+   "before": 1
+  }
+ ],
+ "18f966fdad1f0721": [
+  {
+   "kind": "count",
+   "text": "only manifests at the repo root are looked at",
+   "pathspecs": [
+    "skill/scripts/lib/deps.mjs"
+   ],
+   "after": {
+    "op": "==",
+    "n": 0
+   },
+   "before": 1
+  }
+ ],
+ "98489558497bb814": [
+  {
+   "kind": "count",
+   "text": "export const MAX_DIRS = 10;",
+   "pathspecs": [
+    "skill/scripts/lib/deps.mjs"
+   ],
+   "after": {
+    "op": "==",
+    "n": 0
+   },
+   "before": 1
+  }
+ ],
+ "a2bc4eef249ddd79": [
+  {
+   "kind": "count",
+   "text": "for a root `package-lock.json`",
+   "pathspecs": [
+    "skill/SKILL.md"
+   ],
+   "after": {
+    "op": "==",
+    "n": 0
+   },
+   "before": 1
+  }
+ ],
+ "8050d20f19f93994": [
+  {
+   "kind": "count",
+   "text": "are sent as written and can name code.",
+   "pathspecs": [
+    "SECURITY.md"
+   ],
+   "after": {
+    "op": "==",
+    "n": 0
+   },
+   "before": 1
+  }
+ ],
+ "cf767913de6b5057": [
+  {
+   "kind": "count",
+   "text": "set only by `move --to snoozed --until`",
+   "pathspecs": [
+    "docs/data-model.md"
+   ],
+   "after": {
+    "op": "==",
+    "n": 0
+   },
+   "before": 1
+  }
+ ],
+ "a6e16bafecbb42ca": [
+  {
+   "kind": "count",
+   "text": "attribute shows \"Not measured\" because no",
+   "pathspecs": [
+    "docs/concepts/project-status-and-next-steps.md"
+   ],
+   "after": {
+    "op": "==",
+    "n": 0
+   },
+   "before": 1
+  }
+ ],
+ "345b00c2fa03f8ea": [
+  {
+   "kind": "count",
+   "text": "or a day after an interrupted scan stopped",
+   "pathspecs": [
+    "SECURITY.md"
+   ],
+   "after": {
+    "op": "==",
+    "n": 0
+   },
+   "before": 1
+  }
+ ],
+ "44224592489c0be2": [
+  {
+   "kind": "count",
+   "text": "advisory",
+   "pathspecs": [
+    "SECURITY.md"
+   ],
+   "after": {
+    "op": ">=",
+    "n": 1
+   },
+   "before": 0
+  }
+ ],
+ "0126749d2dec480a": [
+  {
+   "kind": "count",
+   "text": "'artifacts'",
+   "pathspecs": [
+    "skill/scripts/lib/sync.mjs"
+   ],
+   "after": {
+    "op": ">=",
+    "n": 1
+   },
+   "before": 0
+  }
+ ],
+ "fde4128b628c4e5c": [
+  {
+   "kind": "count",
+   "text": "## Gaps found in the live test (not fixed)",
+   "pathspecs": [
+    "docs/concepts/project-status-and-next-steps.md"
+   ],
+   "after": {
+    "op": "==",
+    "n": 0
+   },
+   "before": 1
+  }
+ ],
+ "2fdb6d145842d77f": [
+  {
+   "kind": "count",
+   "text": "quotes",
+   "pathspecs": [
+    "skill/scripts/dowser.mjs"
+   ],
+   "after": {
+    "op": ">=",
+    "n": 4
+   },
+   "before": 3
+  }
+ ]
+}

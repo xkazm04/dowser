@@ -35,6 +35,28 @@ export function effortDays(effort) {
   return '';
 }
 
+/** Where the code was read: the short commit when the re-check reported it, else the day it ran. @param {any} card */
+export function codeWhere(card) {
+  if (typeof card.code_sha === 'string') return `at ${card.code_sha.slice(0, 7)}`;
+  return typeof card.code_at === 'string' ? `at the scan of ${card.code_at.slice(0, 10)}` : 'at the last scan';
+}
+
+/**
+ * The card's code state in one line (inbox C3): how many of its quoted lines the newest re-check still found, or ''
+ * when no re-check arrived. Never says fixed: a missing line is a change, not proof of delivery.
+ * @param {any} card
+ */
+export function codeLine(card) {
+  if (typeof card.code_found !== 'number' || typeof card.code_total !== 'number') return '';
+  return `${card.code_found} of ${card.code_total} quoted ${card.code_total === 1 ? 'line' : 'lines'} still in the code ${codeWhere(card)}`;
+}
+
+/** The row mark when some quoted line is no longer in the code. @param {{card: any}} props */
+export function CodeMark({ card }) {
+  if (typeof card.code_found !== 'number' || typeof card.code_total !== 'number' || card.code_found >= card.code_total) return null;
+  return <span className="dwr-mark dwr-mark--code" title={`${codeLine(card)}.`}>Code changed</span>;
+}
+
 /**
  * The compact row signals, aligned in fixed columns: the stored score (or "unscored", never 0), effort, confidence,
  * evidence. An unmeasured effort leaves its column empty.

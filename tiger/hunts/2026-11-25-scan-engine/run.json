@@ -1,0 +1,31 @@
+{
+  "id": "2026-11-25-scan-engine",
+  "area": [
+    "skill/lenses",
+    "skill/SKILL.md",
+    "skill/scripts/lib/verify.mjs",
+    "skill/scripts/lib/scan-score.mjs",
+    "skill/scripts/lib/score.mjs",
+    "skill/scripts/lib/budget.mjs",
+    "skill/scripts/lib/predict.mjs",
+    "skill/scripts/lib/fingerprint.mjs",
+    "skill/scripts/lib/quality.mjs"
+  ],
+  "head": "9b6061488a1d4cc69bbf1e263df75a3de945bd3e",
+  "created": "2026-11-25T11:27:05.600Z",
+  "rounds": {
+    "1": {
+      "started": "2026-11-25T11:32:20.100Z",
+      "seats": {},
+      "finished": "2026-11-25T11:43:38.834Z",
+      "stray_changes": 0
+    },
+    "2": {
+      "started": "2026-11-25T11:43:55.533Z",
+      "seats": {},
+      "finished": "2026-11-25T11:51:14.482Z",
+      "stray_changes": 0
+    }
+  },
+  "seats": "codex:gpt-6.2-astra@xhigh,claude:claude-opus-5-5@xhigh,claude:claude-fable-5-2@xhigh"
+}

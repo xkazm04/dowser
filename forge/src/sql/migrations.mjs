@@ -363,4 +363,34 @@ export const MIGRATIONS = Object.freeze([
   { name: 'v040_audit_runs_trusted', statement: 'ALTER TABLE audit_runs ADD COLUMN trusted INT' },
   // the inbox the starter could open when the run began, for the gaps it finds; NULL = none
   { name: 'v041_audit_runs_gaps_to', statement: 'ALTER TABLE audit_runs ADD COLUMN gaps_to VARCHAR(255)' },
+  // Code state on every card (core/delivery.mjs storeCodeDeliveries): the evidence keys of the quoted lines the skill's
+  // re-check no longer found (a JSON array), and the commit it read. NULL = not reported.
+  { name: 'v042_deliveries_code_gone', statement: 'ALTER TABLE deliveries ADD COLUMN code_gone TEXT' },
+  { name: 'v043_deliveries_code_sha', statement: 'ALTER TABLE deliveries ADD COLUMN code_sha VARCHAR(64)' },
+  // "Did Dowser call it?" (core/reflect.mjs predictionOf): the card's predicted verdict (accept | reject | defer) and its
+  // why, stamped on the verdict at decision time, so a later re-push that changes the card's prediction cannot change
+  // what was scored. NULL = the card carried no prediction then (or a verdict from before v044 the backfill could not read).
+  { name: 'v044_verdicts_predicted_verdict', statement: 'ALTER TABLE verdicts ADD COLUMN predicted_verdict VARCHAR(8)' },
+  { name: 'v045_verdicts_predicted_why', statement: 'ALTER TABLE verdicts ADD COLUMN predicted_why TEXT' },
+  // The issue panel (core/cards.mjs panelForIssue) reads the findings merged into a Jira key by `merged_into` on every view.
+  { name: 'v046_proposals_merged_ix', statement: 'CREATE INDEX ix_proposals_merged ON proposals (merged_into)' },
+  // "Ask for proof" (core/work.mjs): the question a reviewer asked when snoozing a card as an ask. On the proposal while
+  // the ask stands (cleared by the next decision; kept through a reopen, so the card shows the answer), and on the verdict.
+  { name: 'v047_proposals_ask', statement: 'ALTER TABLE proposals ADD COLUMN ask TEXT' },
+  { name: 'v048_verdicts_ask', statement: 'ALTER TABLE verdicts ADD COLUMN ask TEXT' },
+  // Blind verdicts (core/reflect.mjs predictionOf): a per-inbox setting (1 = the inbox seals Dowser's predicted verdict
+  // until the person shows it or decides; NULL = off), and on each verdict whether it was made with the prediction sealed
+  // (1) or seen (0). NULL on a verdict = not known (Rovo, a delegate, older verdicts): in neither axis.
+  { name: 'v049_inboxes_blind_verdicts', statement: 'ALTER TABLE inboxes ADD COLUMN blind_verdicts TINYINT' },
+  { name: 'v050_verdicts_blind', statement: 'ALTER TABLE verdicts ADD COLUMN blind TINYINT' },
+  // Steering offers from every verdict kind (skill memory.mjs offerRules): a rule's kind (exclude | later | focus;
+  // NULL = exclude, every rule before kinds was one) and the date a `later` rule stops holding on (YYYY-MM-DD).
+  { name: 'v051_rules_kind', statement: 'ALTER TABLE rules ADD COLUMN kind VARCHAR(16)' },
+  { name: 'v052_rules_until', statement: 'ALTER TABLE rules ADD COLUMN until_date VARCHAR(10)' },
+  // The predicate a rule holds cards with ({lens, tokens} JSON, from the skill's offer), so a store hydrated from the
+  // inbox binds the rule too. NULL = none sent (the rule binds through the lens prompt only).
+  { name: 'v053_rules_match', statement: 'ALTER TABLE rules ADD COLUMN match_json TEXT' },
+  // A decision made on a runner's local sheet before the card was ever pushed, filed by dowser_reflect_sync as a
+  // decided item (never open, no Jira issue): 1, else NULL.
+  { name: 'v054_proposals_decided_before_push', statement: 'ALTER TABLE proposals ADD COLUMN decided_before_push TINYINT' },
 ]);

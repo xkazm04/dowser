@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Your account - Pebble Shop</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main>
+    <h1>Your account</h1>
+    <p><a href="/orders">Your orders</a> - <a href="/account/addresses">Saved addresses</a></p>
+    <section>
+      <h2>Delete your account</h2>
+      <button type="button" id="delete-account" class="danger">Delete account</button>
+      <dialog id="confirm-delete" aria-labelledby="confirm-delete-title">
+        <h3 id="confirm-delete-title">Delete your account?</h3>
+        <p>Your orders stay with us for bookkeeping. You can restore the account within 30 days by signing in.</p>
+        <label for="confirm-word">Type DELETE to confirm</label>
+        <input id="confirm-word" autocomplete="off">
+        <p id="delete-status" role="alert"></p>
+        <button type="button" id="confirm-delete-yes">Delete my account</button>
+        <button type="button" id="confirm-delete-no" autofocus>Keep my account</button>
+      </dialog>
+    </section>
+  </main>
+  <script>
+    const dialog = document.getElementById('confirm-delete');
+    document.getElementById('delete-account').addEventListener('click', () => dialog.showModal());
+    document.getElementById('confirm-delete-no').addEventListener('click', () => dialog.close());
+    const status = document.getElementById('delete-status');
+    document.getElementById('confirm-delete-yes').addEventListener('click', async () => {
+      const word = document.getElementById('confirm-word');
+      if (word.value !== 'DELETE') {
+        status.textContent = 'Type DELETE in capital letters to confirm.';
+        word.focus();
+        return;
+      }
+      status.textContent = 'Deleting your account...';
+      const res = await fetch('/account', { method: 'DELETE' }).catch(() => undefined);
+      if (!res || !res.ok) {
+        status.textContent = 'We could not delete your account. Nothing was changed - try again, or write to support.';
+        return;
+      }
+      location.href = '/?account=deleted';
+    });
+  </script>
+</body>
+</html>

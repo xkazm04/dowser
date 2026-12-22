@@ -1,0 +1,38 @@
+{
+  "score": {
+    "lens": "ux-friction",
+    "seeded": 7,
+    "found": 7,
+    "found_exact": 7,
+    "kind_matched": 5,
+    "emitted": 7,
+    "matched": 7,
+    "decoy_hits": 0,
+    "direction_violations": 0,
+    "artifacts_total": 6,
+    "artifacts_valid": 6,
+    "recall": 1,
+    "budget": 4,
+    "recall_at_budget": 1,
+    "budget_scope": "cut",
+    "ndcg_at_budget": 0.835,
+    "p1_worst_rank": 5,
+    "impact_err": 0.286,
+    "priority1_found": 2,
+    "priority1_total": 3,
+    "focus_found": 1,
+    "focus_total": 1,
+    "reserve_hits": [
+      "ux-box-cancel-steps",
+      "ux-address-save-feedback",
+      "ux-coupon-silent-clear"
+    ],
+    "precision": 1,
+    "verify_dropped": 0,
+    "wrong_claim_hits": 0
+  },
+  "appended_to": "tiger/hunts/2026-11-25-scan-engine/c2v6-evals.jsonl",
+  "capture": "tiger\\hunts\\2026-11-25-scan-engine\\lens-eval-captures\\2026-11-25T14-24-00-360Z-ux-friction.json",
+  "cost_usd": 2.0248630000000003,
+  "turns": 30
+}

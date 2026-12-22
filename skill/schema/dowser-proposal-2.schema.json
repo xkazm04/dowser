@@ -504,6 +504,13 @@
           "format": "uri",
           "pattern": "^https://",
           "description": "an absolute https URL; any other scheme is refused"
+        },
+        "role": {
+          "enum": [
+            "change",
+            "keep"
+          ],
+          "description": "code/doc only: the done role. change = the line must be gone when the work is done; keep = the line must still be there. Absent = the line must be gone (the pack's frontmatter roles give the default)"
         }
       },
       "if": {
@@ -532,8 +539,17 @@
       },
       "else": {
         "not": {
-          "required": [
-            "quote_sha"
+          "anyOf": [
+            {
+              "required": [
+                "quote_sha"
+              ]
+            },
+            {
+              "required": [
+                "role"
+              ]
+            }
           ]
         }
       }

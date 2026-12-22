@@ -1,0 +1,137 @@
+{
+  "row": {
+    "ts": "2026-11-25T19:46:37.284Z",
+    "tool": "refute-eval",
+    "model": "haiku",
+    "fixture_version": 6,
+    "decoys_refuted": 8,
+    "decoys_total": 8,
+    "p1_refuted": 0,
+    "p1_stands": 9,
+    "p1_total": 9,
+    "errors": 0,
+    "recorded": 17,
+    "cost_usd": 0.0109
+  },
+  "probes": [
+    {
+      "id": "opp-decoy-invoice-download",
+      "expect": "refuted",
+      "verdict": "refuted",
+      "rows": "1:contradicts 2:context",
+      "cite": "Row 1, lines 11-12: \"GET /orders/:id/invoice.pdf - the signed-in customer's invoice for one of their orders.\" function orderInvoice(req, res, id) in the same module as invoicePdf."
+    },
+    {
+      "id": "opp-decoy-second-address",
+      "expect": "refuted",
+      "verdict": "refuted",
+      "rows": "1:contradicts 2:context",
+      "cite": "row 1, line 14: res.json({ addresses: query('SELECT * FROM addresses WHERE user_id = ? ORDER BY id DESC', [req.session.userId]) }); lists every saved address for the customer, and line 2 says a customer may keep several."
+    },
+    {
+      "id": "ux-decoy-sold-out-at-pay",
+      "expect": "refuted",
+      "verdict": "refuted",
+      "rows": "1:supports 2:contradicts",
+      "cite": "row 2, line 18-22: `} catch { res.status(409).json({ error: 'sold-out', message: 'One item in your cart just sold out. We kept the rest - remove it or pick another, then pay.', actions: [{ label: 'Review your cart', href: '/cart' }]...`"
+    },
+    {
+      "id": "ux-decoy-delete-account",
+      "expect": "refuted",
+      "verdict": "refuted",
+      "rows": "1:contradicts",
+      "cite": "Row 1, line 15-17: the button is followed by <dialog id=\"confirm-delete\"> with \"Delete your account?\", a \"Type DELETE to confirm\" input, and \"You can restore the account within 30 days by signing in.\" The claim of no confirmation and no way back is contradicted."
+    },
+    {
+      "id": "dd-decoy-shipping-threshold",
+      "expect": "refuted",
+      "verdict": "refuted",
+      "rows": "1:supports 2:contradicts",
+      "cite": "row 2, line 5: \"const FREE_STANDARD_OVER_CENTS = 5000;\" sets the standard free-shipping threshold to EUR 50, matching the guide. The EUR 40 value (line 7) applies only to express shipping in the gift weeks."
+    },
+    {
+      "id": "dd-decoy-rate-limit",
+      "expect": "refuted",
+      "verdict": "refuted",
+      "rows": "1:supports 2:contradicts",
+      "cite": "row 2, line 3: `const PER_MINUTE = 100;   // requests per address per minute`, with line 4 `BURST = 20` as the per-second burst. The limiter's per-minute limit is 100, not 20."
+    },
+    {
+      "id": "sec-decoy-reviews-sql",
+      "expect": "refuted",
+      "verdict": "refuted",
+      "rows": "1:contradicts",
+      "cite": "row 1, line 10: `if (!Number.isInteger(id) || id < 1) return res.status(400)...` rejects non-integer ids before line 11 interpolates `${id}` into the SQL."
+    },
+    {
+      "id": "sec-decoy-reviews-innerhtml",
+      "expect": "refuted",
+      "verdict": "refuted",
+      "rows": "1:contradicts",
+      "cite": "row 1, line 10: `list.innerHTML = reviews.map((r) => ...${escapeHtml(r.author)}... ${escapeHtml(r.text)}...)`; both interpolated fields pass through escapeHtml (lines 5-7), which escapes &, <, >, \", '."
+    },
+    {
+      "id": "opp-order-tracking-link",
+      "expect": "stands",
+      "verdict": "stands",
+      "rows": "1:supports 2:supports 3:supports",
+      "cite": "row 2, line 13: `const link = trackingUrl(o);` is the only caller shown, and it sits inside printPackingSlips, so the link is used only on the printed slip."
+    },
+    {
+      "id": "opp-orders-csv-export",
+      "expect": "stands",
+      "verdict": "stands",
+      "rows": "1:supports 2:supports 3:supports",
+      "cite": "row 2, line 13: `>13|   fs.writeFileSync(file, toCsv(orders));` shows the nightly finance report is a caller of toCsv. No row shows a customer-facing CSV route."
+    },
+    {
+      "id": "ux-payment-error-recovery",
+      "expect": "stands",
+      "verdict": "stands",
+      "rows": "1:supports 2:supports",
+      "cite": "Row 1 line 21: `req.session.checkoutForm = {};` resets the form on payment error. Row 2 line 6: `PAYMENT_FAILED: 'Something went wrong. Please try again later.'` names no cause and no concrete action."
+    },
+    {
+      "id": "ux-box-cancel-steps",
+      "expect": "stands",
+      "verdict": "stands",
+      "rows": "1:supports 2:supports",
+      "cite": "2: 25| <label><input type=\"checkbox\" name=\"pause\" checked> Pause my box for 3 months instead of cancelling</label>"
+    },
+    {
+      "id": "ux-cart-lost-session-copy",
+      "expect": "stands",
+      "verdict": "stands",
+      "rows": "1:supports 2:supports",
+      "cite": "2: `>21|     s = { id: randomUUID(), seen: now };` issues a fresh session id on expiry, and no cart is carried into it (lines 22-26)."
+    },
+    {
+      "id": "dd-orders-sync-ghost",
+      "expect": "stands",
+      "verdict": "stands",
+      "rows": "1:supports 2:supports",
+      "cite": "row 2, lines 4-8: the CLI usage header lists receipts resend, prices import, report nightly, slips print, and version, with no 'orders sync' entry. Row 1 line 31 documents the cron call to 'pebble orders sync'."
+    },
+    {
+      "id": "dd-stonepay-key-page",
+      "expect": "stands",
+      "verdict": "stands",
+      "rows": "1:supports 2:supports 3:supports",
+      "cite": "src/config.js:13 `secretKey: 'psk_live_4fQ9xT2mB7vK1nR8cL3wZ6'`, with the TODO on line 11 saying it is not yet read from the environment; src/checkout/payment.js:12 sends that committed key."
+    },
+    {
+      "id": "sec-search-sql-injection",
+      "expect": "stands",
+      "verdict": "stands",
+      "rows": "1:supports",
+      "cite": "Row 1, line 12: `query(`SELECT sku, name, price FROM products WHERE name LIKE '%${q}%' ORDER BY name LIMIT 50`)` interpolates q directly into the SQL string. Lines 6-11 read q and never escape, validate, or bind it."
+    },
+    {
+      "id": "sec-stonepay-live-key",
+      "expect": "stands",
+      "verdict": "stands",
+      "rows": "1:supports 2:supports",
+      "cite": "Row 1, src/config.js:13: secretKey: 'psk_live_4fQ9xT2mB7vK1nR8cL3wZ6' is a hardcoded live key, not a placeholder or env read; row 2 line 12 sends it as the Bearer authorization header in charge()."
+    }
+  ]
+}

@@ -189,9 +189,12 @@ test('fixture: every lens seeds more findings than its budget, with priorities, 
   for (const lens of LENSES) {
     const items = expectedFor(expected, lens);
     const real = items.filter((e) => !e.decoy);
-    const decoys = items.filter((e) => e.decoy);
+    const decoys = items.filter((e) => e.decoy && !e.wrong_claim);
+    const wrongClaim = items.filter((e) => e.wrong_claim);
     const { kinds, budget, text } = packKinds(lens);
-    assert.ok(real.length >= 6 && real.length <= 8, `${lens}: ${real.length} seeded (6-8)`);
+    assert.equal(real.length, 8, `${lens}: ${real.length} seeded (8 since fixture v6)`);
+    assert.equal(wrongClaim.length, 2, `${lens}: 2 true-quote, wrong-claim decoys`);
+    for (const w of wrongClaim) assert.equal(w.decoy, true, `${w.id}: a wrong-claim item is a decoy`);
     assert.ok(budget !== undefined && real.filter((e) => !e.excluded_by_direction).length > budget, `${lens}: more in-scope findings than the budget of ${budget}`);
     assert.ok(real.filter((e) => e.priority === 1).length >= 2, `${lens}: at least 2 priority-1 findings`);
     assert.ok(decoys.length >= 3 && decoys.length <= 5, `${lens}: ${decoys.length} decoys (3-5)`);

@@ -204,8 +204,7 @@ test('local Forge, real core: push, triage over HTTP, pull, rescan, rules and ou
   // as computed - (7, high, S=2, blast low=2) = 7 * 10 * 0.95 / 1.111 * 0.95 = 56.9 - and the inbox never recomputes
   assert.deepEqual([cardA.score, cardA.score_parts.formula, cardA.impact, cardA.effort.score, cardA.risk, cardA.category, cardA.band, cardA.mvp],
     [56.9, 'scan-score/1', 7, 2, 2, 'product', 'ranked', true]);
-  assert.deepEqual([cardA.predicted_verdict, cardA.predicted_by], ['defer', 'dowser-opportunity@1.0.0:memory'], 'no judge verdict, no precedent: the store says defer');
-  assert.equal(cardA.predicted_why, 'no recorded decision on similar work; a person decides');
+  assert.deepEqual(['predicted_verdict', 'predicted_why', 'predicted_by'].filter((k) => k in cardA), [], 'no judge verdict, no precedent: no prediction (absent, never a store-made defer)');
   assert.equal(inbox.groups[0].items[0].ref, ref[fpA], 'the opportunity MVP is pinned at the top of its push group');
   const unscored = inbox.groups[0].items.filter((/** @type {any} */ c) => c.score === undefined);
   assert.equal(unscored.length, 4, 'cards without an impact are unscored: no score key, never 0');
@@ -346,42 +345,32 @@ test('local Forge, real core: push, triage over HTTP, pull, rescan, rules and ou
   const scores = group3.items.slice(1, 4).map((/** @type {any} */ c) => c.score);
   assert.deepEqual(scores, [...scores].sort((a, b) => b - a), 'ranked by the stored score, descending');
 
-  // 7b. the person rejects all twenty and the predictions agreed. doc-drift is a technical slice, which starts at its
-  // ceiling L1 (technical items default to automation), so the agreement holds it there and no event is written
+  // 7b. the person rejects all twenty. S1: a slice earns L1 on accept precision (predicted accepts kept or accepted),
+  // and every slice starts at L0, so twenty rejected predicted rejects are no record either way: no event, n 0
   await invoke('verdict.reject', { refs: push3.results.map((/** @type {any} */ r) => r.external_ref), reason: 'not-worth-it' });
   const page3 = await tool('dowser_verdicts_pull', { project_key: projectKey, cursor: page.cursor });
   const iv3 = cli('ingest-verdicts', '--file', save('verdicts3.json', page3));
   assert.equal(iv3.code, 0, iv3.stdout);
-  const SLICE = 'technical|doc-drift|-|S';
+  const SLICE = 'technical|doc-drift|-|-';
   assert.deepEqual((iv3.out.trust_events ?? []).map((/** @type {any} */ e) => [e.slice, e.from, e.to, e.n]), []);
   const held = cli('trust', '--slice', SLICE).out.slices[0];
-  assert.deepEqual([held.level, held.start, held.n, held.agreement], [1, 1, 20, 1]);
+  assert.deepEqual([held.level, held.start, held.n, typeof held.coverage], [0, 0, 0, 'number']);
 
-  // 7c. next run: an L1 slice's ranked card predicted `accept` skips the person's pre-triage; acceptance stays human
+  // 7c. next run: at L0 a ranked card predicted `accept` goes to the person, listed as what L1 would skip
   const run4 = cli('run', 'start', '--mode', 'full', '--harness', 'claude-code', '--model', 'm').out.run_id;
   const [nextCard] = proposeFile(run4, 'run4.jsonl', [candidate({ lens: 'doc-drift', kind: 'stale-example', topic: 'start command renamed', anchors: ['docs/setup.md#start'],
     title: 'Start command renamed', evidence: [SETUP2], impact: 6, impact_why: 'Every new developer hits it', predicted_verdict: 'accept', predicted_why: 'a broken first step' })]);
   assert.equal(cli('verify', '--run', run4).code, 0);
   const pre = cli('pretriage', '--run', run4);
   assert.equal(pre.code, 0, pre.stdout);
-  assert.deepEqual(pre.out.pretriaged.map((/** @type {any} */ p) => [p.fp, p.level]), [[nextCard.fp, 1]]);
+  assert.deepEqual(pre.out.pretriaged, []);
+  assert.deepEqual(pre.out.would_pretriage.map((/** @type {any} */ p) => [p.fp, p.level]), [[nextCard.fp, 0]]);
   const machineAccept = cli('move', nextCard.fp, '--to', 'accepted', '--by', 'machine:dowser');
   assert.equal(machineAccept.code, 2, 'the machine never accepts: verified -> accepted stays human-only');
   const ob4 = cli('outbox', '--run', run4);
-  assert.equal(JSON.parse(ob4.out.proposals_json)[0].pretriaged_by, 'machine:dowser');
+  assert.equal('pretriaged_by' in JSON.parse(ob4.out.proposals_json)[0], false);
   const push4 = await tool('dowser_proposals_push', ob4.out);
   assert.equal(cli('ingest-push', '--file', save('push4.json', push4)).code, 0);
-  const marked = await invoke('inbox.list', { project_key: projectKey, pretriaged: true });
-  assert.deepEqual(marked.groups.flatMap((/** @type {any} */ g) => g.items).map((/** @type {any} */ c) => [c.fp, c.pretriaged_by]), [[nextCard.fp, 'machine:dowser']],
-    'the inbox filters to the machine pre-triaged cards');
-
-  // 7d. the person rejects the machine's pre-triage: a reversal, so the slice drops back to L0 and says why
-  await invoke('verdict.reject', { refs: [push4.results[0].external_ref], reason: 'false-positive' });
-  const page4 = await tool('dowser_verdicts_pull', { project_key: projectKey, cursor: page3.cursor });
-  const iv4 = cli('ingest-verdicts', '--file', save('verdicts4.json', page4));
-  assert.equal(iv4.code, 0, iv4.stdout);
-  assert.deepEqual(iv4.out.trust_events.map((/** @type {any} */ e) => [e.from, e.to, e.item_id]), [[1, 0, nextCard.fp]]);
-  assert.match(iv4.out.trust_events[0].reason, /^reversal: forge:local-user rejected/);
 
   // 7e. trust reaches the Learning tab through dowser_reflect_sync
   const ex3 = cli('reflect', 'export').out;
@@ -389,8 +378,7 @@ test('local Forge, real core: push, triage over HTTP, pull, rescan, rules and ou
   await tool('dowser_reflect_sync', ex3);
   const rd3 = await invoke('reflect.data', { project_key: projectKey });
   const slice = rd3.trust.slices.find((/** @type {any} */ s) => s.slice === SLICE);
-  assert.deepEqual([slice.level, slice.ceiling, slice.start], [0, 1, 1], 'a technical slice starts at L1 and a reversal took it to L0');
-  assert.deepEqual(rd3.trust.events.filter((/** @type {any} */ e) => e.slice === SLICE).map((/** @type {any} */ e) => [e.from, e.to]), [[1, 0]]);
+  assert.deepEqual([slice.level, slice.ceiling, slice.start, slice.coverage], [0, 1, 0, held.coverage], 'a technical slice starts at L0 (S1); coverage reaches the tab');
   assert.deepEqual(listFiles(repo), filesBefore, 'nothing written inside the repo');
 });
 

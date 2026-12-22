@@ -1,6 +1,7 @@
 // The reading content of one proposal: header (with the MVP, reserve and machine pre-triage markers, and for a
 // reopened or grown card the line saying what is new and what was decided before), rationale, a
-// table of the four signals in words with their reasons, the predicted verdict with the precedent it quotes, the evidence
+// table of the four signals in words with their reasons, what the scan checked and what would
+// change its verdict (the producer's words), the predicted verdict with the precedent it quotes (sealed when the inbox asks for blind verdicts), the evidence
 // EXPANDED (this is where people decide; an item the delta counts is marked New), the supporting views when the card has
 // any, the docs to update, then the full scoring and the write-up behind disclosures and the triage history. Used by the reading pane, the narrow accordion and the 360px issue panel.
 // Every fact is printed, "not measured" included: the pane is the expanded view.
@@ -12,9 +13,9 @@ import { TriageHistory } from '../../components/ProposalCard.jsx';
 import { Artifacts } from '../../components/Artifact.jsx';
 import {
   CHANGE_LABELS, EVIDENCE_LABELS, LENS_LABELS, LEVEL_LABELS, MACHINE_DECIDER, STATUS_APPEARANCE, STATUS_LABELS, VERDICT_LABELS, comesBack,
-  deltaLine, evidenceStrength, plural, scoreBreakdown,
+  deltaLine, evaluationLines, evidenceStrength, plural, scoreBreakdown,
 } from '../../components/labels.js';
-import { EFFORT_WORDS, LENS_SHORT, LensDot, Meter, Pips, Tile, effortDays, impactWord } from './parts.jsx';
+import { EFFORT_WORDS, Kbd, LENS_SHORT, LensDot, Meter, Pips, Tile, codeLine, codeWhere, effortDays, impactWord } from './parts.jsx';
 import { safeHref } from '../../safeHref.js';
 
 /** A doc a card names: a path as is, a Confluence page id in words. @param {string} d */
@@ -33,7 +34,8 @@ function Risk({ risk }) {
   );
 }
 
-export function Evidence({ evidence }) {
+/** @param {{evidence: any[], card?: any}} props  `card` gives where the code was read, for a quote marked gone */
+export function Evidence({ evidence, card }) {
   if (evidence.length === 0) return <p className="dwr-muted">No evidence attached.</p>;
   return (
     <ul className="dwr-ev">
@@ -46,6 +48,7 @@ export function Evidence({ evidence }) {
               <span className={`dwr-ev__type dwr-ev__type--${ev.type}`}>{EVIDENCE_LABELS[ev.type] ?? ev.type}</span>
               <span className="dwr-ev__ref">{href ? <a href={href} target="_blank" rel="noreferrer noopener">{ev.ref}</a> : ev.ref}</span>
               {ev.new && <Lozenge appearance="new">New</Lozenge>}
+              {ev.gone && <Lozenge appearance="moved">Not in the code {codeWhere(card ?? {})}</Lozenge>}
             </div>
             {ev.quote && (isCode
               ? <pre className="dwr-code"><code>{ev.quote}</code></pre>
@@ -60,10 +63,11 @@ export function Evidence({ evidence }) {
 /**
  * @param {{
  *   card: any, change?: 'new'|'grew'|'reopened', history?: any[] | 'loading' | 'error', onHistoryRetry?: () => void, compact?: boolean,
- *   titleId?: string,
+ *   titleId?: string, sealed?: boolean, onReveal?: () => void,
  * }} props
+ *   `sealed` (blind verdicts): the inbox seals Dowser's predicted verdict on this open card until the person shows it.
  */
-export function Detail({ card, change, history, onHistoryRetry, compact = false, titleId }) {
+export function Detail({ card, change, history, onHistoryRetry, compact = false, titleId, sealed = false, onReveal }) {
   const isOpen = card.status === 'open';
   const marker = isOpen ? (card.reopened ? 'reopened' : change) : undefined;
   const strength = evidenceStrength(card);
@@ -72,6 +76,8 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
   const hasHistory = Array.isArray(history) && history.length > 0;
   // Why an open card is back (server `delta`): how much evidence is new, and the decision it had. A decided card has none.
   const delta = isOpen ? deltaLine(card) : undefined;
+  // the producer's own Method and Falsified-if lines, out of the collapsed write-up: what was checked, what would flip it
+  const evaluation = evaluationLines(card.body);
   return (
     <article className={`dwr-detail${compact ? ' dwr-detail--compact' : ''}`} aria-labelledby={titleId}>
       <header className="dwr-detail__head">
@@ -95,6 +101,7 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
           {typeof card.score === 'number' && <span className="dwr-score" title="Score: impact x confidence / effort x risk">Score {card.score}</span>}
         </div>
         {card.status === 'snoozed' && card.snooze_until && <p className="dwr-muted">{comesBack(card.snooze_until)}.</p>}
+        {card.status === 'snoozed' && card.ask && <p className="dwr-muted">Asked for proof: {card.ask} A coding agent connected to Dowser answers it; the answer reopens the card.</p>}
         {delta && <p className="dwr-delta"><strong>{/[.!?]$/.test(delta) ? delta : `${delta}.`}</strong></p>}
       </header>
 
@@ -110,7 +117,20 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
         <Tile label="Evidence" value={strength.label} note={strength.count === 0 ? 'None attached' : `${plural(strength.count, 'item')} of ${plural(strength.kinds, 'kind')}`} />
       </dl>
 
-      {card.predicted_verdict && (
+      {(evaluation.method || evaluation.falsified) && (
+        <dl className="dwr-facts dwr-facts--check">
+          {evaluation.method && <><dt>What the scan checked</dt><dd className="dwr-eval">{evaluation.method}</dd></>}
+          {evaluation.falsified && <><dt>What would change this verdict</dt><dd className="dwr-eval">{evaluation.falsified}</dd></>}
+        </dl>
+      )}
+
+      {card.predicted_verdict && sealed && (
+        <p className="dwr-predict">
+          Dowser has a call on this card. {onReveal && <Button compact onClick={onReveal} aria-keyshortcuts="p">Show <Kbd>p</Kbd></Button>}
+          <span className="dwr-predict__why">Sealed until you show it or decide, so your call is scored apart from Dowser&rsquo;s (Settings, Blind verdicts).</span>
+        </p>
+      )}
+      {card.predicted_verdict && !sealed && (
         <p className={`dwr-predict dwr-predict--${card.predicted_verdict}`}>
           Dowser predicts: <strong className="dwr-predict__verdict">{VERDICT_LABELS[card.predicted_verdict] ?? card.predicted_verdict}</strong>
           {card.predicted_why && <span className="dwr-predict__why">{card.predicted_why.replace(/\s*\([0-9a-f]{16}\)/g, '')}</span>}
@@ -119,7 +139,8 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
 
       <section className="dwr-section dwr-section--evidence" aria-label="Evidence">
         <h3 className="dwr-h3">Evidence <span className="dwr-count">{card.evidence?.length ?? 0}</span></h3>
-        <Evidence evidence={card.evidence ?? []} />
+        {codeLine(card) && <p className="dwr-muted">{codeLine(card)}.</p>}
+        <Evidence evidence={card.evidence ?? []} card={card} />
       </section>
 
       <Artifacts artifacts={card.artifacts} compact={compact} />
@@ -142,7 +163,9 @@ export function Detail({ card, change, history, onHistoryRetry, compact = false,
           </dd>
           <dt>Predicted</dt>
           <dd>
-            {card.predicted_verdict
+            {sealed && card.predicted_verdict
+              ? <span className="dwr-muted">Sealed until you show it or decide</span>
+              : card.predicted_verdict
               ? <><strong>{VERDICT_LABELS[card.predicted_verdict] ?? card.predicted_verdict}</strong>{card.predicted_by && <span className="dwr-muted"> · by {card.predicted_by}</span>}</>
               : <span className="dwr-muted">No prediction recorded</span>}
           </dd>

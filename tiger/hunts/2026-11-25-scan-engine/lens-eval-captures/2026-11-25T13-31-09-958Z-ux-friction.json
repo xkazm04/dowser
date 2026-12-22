@@ -1,0 +1,1068 @@
+{
+  "format": "lens-eval-capture/1",
+  "ts": "2026-11-25T13:31:09.958Z",
+  "lens": "ux-friction",
+  "lens_version": "0.3.4",
+  "model": "claude-opus-5-5",
+  "budget": 4,
+  "fixture_version": 5,
+  "capture": "lens-eval-captures/2026-11-25T13-31-09-958Z-ux-friction.json",
+  "cost_usd": 1.5737045999999997,
+  "shown": [
+    {
+      "fp": "ddfb51772a9e812a",
+      "card": {
+        "fp": "ddfb51772a9e812a",
+        "lens": "ux-friction",
+        "kind": "unrecoverable-error",
+        "topic": "checkout-session-expiry-cart-lost",
+        "anchors": [
+          "src/checkout/cart.js#addToCart",
+          "src/checkout/messages.js",
+          "src/http.js#session"
+        ],
+        "title": "Keep the cart when a checkout session expires",
+        "rationale": "After 30 idle minutes the session gets a new id and the cart, stored per session id, is gone; yet the message says the cart is still there. Six tickets labelled cart-lost in two months describe people losing up to 14 items.",
+        "body": "## Summary\nCarry the cart across session expiry (or sign-in) and only say it is kept when it is.\n\n## Description\nAn expired session is replaced by a fresh one with a new id (`src/http.js:21`); cart rows are keyed by session id (`src/checkout/cart.js:19`), so the cart is orphaned. Payment then answers with `SESSION_EXPIRED` (`src/checkout/payment.js:33`), which promises \"Your cart is still here\" (`src/checkout/messages.js:8`). Query: tickets since 2026-05-29 grouped by label cart-lost (component Checkout): 6 tickets between 2026-09-22 and 2026-10-24, all blocked, among them ticket SHOP-182, ticket SHOP-186, ticket SHOP-188, ticket SHOP-192 and ticket SHOP-195. Done means the cart survives expiry (keyed to a durable cart id) and the message matches what happened.\n\n## Flow\n- shopper fills the cart and steps away for 30+ minutes\n- session() issues a new id; cart rows stay on the old one\n- pressing pay returns session-expired: \"Your cart is still here\"\n- shopper signs in and finds the cart empty\n\n## Expected impact\nBlocks checkout for anyone who pauses mid-purchase, and loses their chosen items; after the fix they continue where they left off. Measure cart-lost tickets and checkouts after a 440. A durable cart id must not let one browser read another shopper's cart.\n\n## Evaluation\nClaim: user - an expired session keeps the cart\nBefore: cart orphaned on every expiry; message claims it is kept; 6 blocked tickets labelled cart-lost since 2026-05-29\nAfter: cart restored after expiry and sign-in; 0 cart-lost tickets\nMethod: count - read session, cart and payment code; counted tickets by label cart-lost\nFalsified if: a sign-in handler outside this repo re-attaches the old session cart",
+        "effort": {
+          "size": "M",
+          "days_low": 2,
+          "days_high": 4,
+          "basis": [
+            "src/http.js#session",
+            "src/checkout/cart.js#addToCart",
+            "src/checkout/payment.js#submitPayment"
+          ],
+          "score": 4
+        },
+        "confidence": "high",
+        "confidence_why": "The session and cart code show the mechanism and six tickets describe the result; a reproduction with a short SESSION_TTL_MINUTES would make it certain.",
+        "delivery_risk": {
+          "blast": "medium"
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "flow",
+            "message": "Expiry issues a new session id; the message says the cart is kept, but it is gone",
+            "alt": "Flow of four steps: fill cart, idle past 30 minutes, new session id issued, pay shows \"cart is still here\" but the cart is empty. The last step is marked as the failure.",
+            "refs": [
+              "src/http.js:21",
+              "src/checkout/messages.js:8"
+            ],
+            "data": {
+              "steps": [
+                {
+                  "label": "Fill cart"
+                },
+                {
+                  "label": "Idle over 30 minutes"
+                },
+                {
+                  "label": "New session id issued"
+                },
+                {
+                  "label": "Told cart kept; it is empty",
+                  "mark": "failure"
+                }
+              ]
+            }
+          }
+        ],
+        "impact": 8,
+        "impact_why": "Blocked on the error branch of checkout (session expiry): the cart is lost while the message says it is kept; 6 blocked tickets.",
+        "risk": 5,
+        "category": "product",
+        "score": 45.6,
+        "score_parts": {
+          "impact": 8,
+          "confidence_w": 0.95,
+          "effort_div": 1.333,
+          "risk_factor": 0.8,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. Lost carts with a message that promises the opposite, six tickets, is a clear defect.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:30:19.710Z",
+        "first_run_id": "r-20261125132635-fb5f",
+        "last_run_id": "r-20261125132635-fb5f",
+        "created_at": "2026-11-25T13:30:10.478Z",
+        "updated_at": "2026-11-25T13:30:19.710Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/checkout/messages.js:8",
+          "path": "src/checkout/messages.js",
+          "line": 8,
+          "quote": "SESSION_EXPIRED: 'Your session expired. Your cart is still here - sign in to continue.',",
+          "added_at": "2026-11-25T13:30:10.478Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/http.js:21",
+          "path": "src/http.js",
+          "line": 21,
+          "quote": "s = { id: randomUUID(), seen: now };",
+          "added_at": "2026-11-25T13:30:10.478Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/checkout/cart.js:19",
+          "path": "src/checkout/cart.js",
+          "line": 19,
+          "quote": "run('INSERT INTO cart_items (session, sku, quantity) VALUES (?, ?, ?)', [req.session.id, sku, quantity]);",
+          "added_at": "2026-11-25T13:30:10.478Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-182",
+          "quote": "The page said my session expired and my cart was still here. It was empty.",
+          "url": "https://pebble.atlassian.net/browse/SHOP-182",
+          "added_at": "2026-11-25T13:30:10.478Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-186",
+          "quote": "14 items gone",
+          "url": "https://pebble.atlassian.net/browse/SHOP-186",
+          "added_at": "2026-11-25T13:30:10.478Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-188",
+          "quote": "the cart was wiped when I came back to checkout",
+          "url": "https://pebble.atlassian.net/browse/SHOP-188",
+          "added_at": "2026-11-25T13:30:10.478Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-192",
+          "url": "https://pebble.atlassian.net/browse/SHOP-192",
+          "added_at": "2026-11-25T13:30:10.478Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-195",
+          "url": "https://pebble.atlassian.net/browse/SHOP-195",
+          "added_at": "2026-11-25T13:30:10.478Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:30:10.478Z",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:30:19.710Z",
+          "run_id": "r-20261125132635-fb5f"
+        }
+      ]
+    },
+    {
+      "fp": "b545aaf62054fa62",
+      "card": {
+        "fp": "b545aaf62054fa62",
+        "lens": "ux-friction",
+        "kind": "missing-feedback",
+        "topic": "checkout-address-save-feedback",
+        "anchors": [
+          "public/address.js#saveAddress",
+          "src/checkout/address.js#saveAddress"
+        ],
+        "title": "Show whether the delivery address was saved",
+        "rationale": "Save address sends the request and ignores the answer: no confirmation, no error for a missing field. Shoppers click five times or retype the address elsewhere.",
+        "body": "## Summary\nShow \"Address saved.\" or the server's missing-field message under the address form, with a busy state while saving.\n\n## Description\nThe click handler fires `fetch` and never reads the response (`public/address.js:6`). The server already returns \"Address saved.\" (`src/checkout/messages.js:7`) and, for a missing field, \"Fill in name, street and city.\" (`src/checkout/address.js:7`); neither reaches the page, which has no status element for the address form (`public/checkout.html:16`). Tickets (component Checkout, since 2026-05-29): ticket SHOP-161 (clicked five times) and ticket SHOP-164 (retyped the address in the payment notes), both annoyed. Done means a live status region shows the outcome and the button is disabled while saving.\n\n## Flow\n- shopper fills the address and clicks Save address\n- saveAddress posts and ignores the reply\n- nothing changes on screen; a 400 for a missing field is never shown\n\n## Expected impact\nSlows every shopper at the first checkout step and hides incomplete-address errors; after the fix they see the result once. Measure repeated POSTs to /checkout/address per session. Nothing else changes.\n\n## Evaluation\nClaim: user - saving the address gives a visible result\nBefore: 0 feedback states for success, failure or progress; 2 annoyed tickets since 2026-05-29\nAfter: busy, success and error states shown in a role=status region\nMethod: quote - read the client handler and the server replies\nFalsified if: another script renders the response (none in public/)",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "public/address.js#saveAddress",
+            "public/checkout.html"
+          ],
+          "score": 1
+        },
+        "confidence": "high",
+        "confidence_why": "The handler ignores the response and two tickets describe exactly that; a session log of repeated saves would size it.",
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        "status": "verified",
+        "impact": 4,
+        "impact_why": "Slowed on the core path (checkout address step): no feedback on save; 2 annoyed tickets.",
+        "risk": 2,
+        "category": "product",
+        "score": 36.1,
+        "score_parts": {
+          "impact": 4,
+          "confidence_w": 0.95,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A small, checkout-path fix with two tickets and the messages already on the server.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:30:19.360Z",
+        "first_run_id": "r-20261125132635-fb5f",
+        "last_run_id": "r-20261125132635-fb5f",
+        "created_at": "2026-11-25T13:30:10.487Z",
+        "updated_at": "2026-11-25T13:30:19.360Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/address.js:6",
+          "path": "public/address.js",
+          "line": 6,
+          "quote": "fetch('/checkout/address', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });",
+          "added_at": "2026-11-25T13:30:10.487Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/checkout/address.js:7",
+          "path": "src/checkout/address.js",
+          "line": 7,
+          "quote": "message: 'Fill in name, street and city.'",
+          "added_at": "2026-11-25T13:30:10.487Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-161",
+          "quote": "nothing happens on screen. I clicked it five times.",
+          "url": "https://pebble.atlassian.net/browse/SHOP-161",
+          "added_at": "2026-11-25T13:30:10.487Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-164",
+          "quote": "No message after saving the delivery address.",
+          "url": "https://pebble.atlassian.net/browse/SHOP-164",
+          "added_at": "2026-11-25T13:30:10.487Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:30:10.487Z",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:30:19.360Z",
+          "run_id": "r-20261125132635-fb5f"
+        }
+      ]
+    },
+    {
+      "fp": "60078a7d311f3569",
+      "card": {
+        "fp": "60078a7d311f3569",
+        "lens": "ux-friction",
+        "kind": "dead-end",
+        "topic": "storefront-empty-state-links",
+        "anchors": [
+          "public/app.js#renderProducts",
+          "public/search.js#showResults"
+        ],
+        "title": "Point empty-state links at pages, not raw data",
+        "rationale": "When no products show, the \"Search the shop\" and \"Show all products\" links open the JSON API routes, so the person lands on raw data instead of a way forward.",
+        "body": "## Summary\nSend the empty-state links to the search page and the catalogue page instead of the API routes.\n\n## Description\nThe home page empty state links to `/search` (`public/app.js:3`) and the results page empty state to `/products` (`public/search.js:8`). Both paths are JSON routes in the server (`src/server.js:15`, `src/server.js:16`), matched before static files, so the browser shows a JSON body. The search page is `results.html`. Done means each link opens a page with a search box or the product list. No tickets name this.\n\n## Flow\n- search returns no products\n- person clicks Show all products\n- browser renders the JSON from GET /products\n\n## Expected impact\nSlows people who hit an empty list; after the fix the link leads somewhere usable. Low reach: only empty states. Nothing else changes.\n\n## Evaluation\nClaim: user - every empty state offers a working next step\nBefore: 2 of 2 storefront empty-state links open JSON routes\nAfter: 0\nMethod: count - read both empty-state strings and the route table\nFalsified if: a proxy in front of the server routes HTML requests to pages",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.25,
+          "basis": [
+            "public/app.js#renderProducts",
+            "public/search.js#showResults"
+          ],
+          "score": 1
+        },
+        "confidence": "medium",
+        "confidence_why": "Links and route table are quoted; no ticket names it, a ticket would raise it.",
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        "status": "verified",
+        "impact": 3,
+        "impact_why": "Slowed, off the core path: empty-state links open raw JSON; the person must go back.",
+        "risk": 2,
+        "category": "product",
+        "score": 21.4,
+        "score_parts": {
+          "impact": 3,
+          "confidence_w": 0.75,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "defer",
+        "predicted_why": "No similar decision in near or outcomes. Real but rare and cheap; the team may fold it into other storefront work.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:30:19.125Z",
+        "first_run_id": "r-20261125132635-fb5f",
+        "last_run_id": "r-20261125132635-fb5f",
+        "created_at": "2026-11-25T13:30:10.489Z",
+        "updated_at": "2026-11-25T13:30:19.125Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/app.js:3",
+          "path": "public/app.js",
+          "line": 3,
+          "quote": "No products to show yet. <a href=\"/search\">Search the shop</a>",
+          "added_at": "2026-11-25T13:30:10.489Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/search.js:8",
+          "path": "public/search.js",
+          "line": 8,
+          "quote": "<a href=\"/products\">Show all products</a>",
+          "added_at": "2026-11-25T13:30:10.489Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/server.js:15",
+          "path": "src/server.js",
+          "line": 15,
+          "quote": "['GET', /^\\/products$/, listProducts],",
+          "added_at": "2026-11-25T13:30:10.489Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:30:10.489Z",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:30:19.125Z",
+          "run_id": "r-20261125132635-fb5f"
+        }
+      ]
+    },
+    {
+      "fp": "55b8676d80bc9f76",
+      "card": {
+        "fp": "55b8676d80bc9f76",
+        "lens": "ux-friction",
+        "kind": "dead-end",
+        "topic": "checkout-sign-in-wall",
+        "anchors": [
+          "public/app.js#pay",
+          "public/checkout.html",
+          "src/checkout/guest.js#allowGuestCheckout",
+          "src/checkout/payment.js#submitPayment"
+        ],
+        "title": "Let one-off shoppers pay without first creating an account",
+        "rationale": "Payment stops guests with \"Sign in to pay\". Guest checkout exists but is off by default, the checkout page has no email field to use it, and the page drops the sign-in link the server sends. Two shoppers in the window left or nearly left at this step.",
+        "body": "## Summary\nMake the guest path reachable at payment (an email field and the flag on), and render the server's next-step link when sign-in is needed.\n\n## Description\nWithout a signed-in user and without guest checkout, payment answers 401 \"Sign in to pay.\" (`src/checkout/payment.js:29`). `PEBBLE_GUEST_CHECKOUT` defaults to off (`src/config.js:22`) and the guest path requires `req.body.email` (`src/checkout/guest.js:9`), but the payment form has no email input (`public/checkout.html:24` is the card field; no `name=\"email\"` in public/). The page shows only `body.message` (`public/app.js:29`), never the `actions` link. No `/login` route or page is served by this repo (grep for `login` finds only the action hrefs). Tickets (component Checkout, since 2026-05-29): ticket SHOP-140 (\"I nearly gave up\") and ticket SHOP-144 (\"so I left\"), both blocked. Done means a guest can enter an email and pay, and a sign-in requirement shows a working link.\n\n## Flow\n- guest fills address and card and presses pay\n- submitPayment returns sign-in-required\n- the page shows \"Sign in to pay.\" with no link and no guest option\n- shopper leaves\n\n## Expected impact\nBlocks checkout for first-time and gift buyers; after the fix they pay with an email. Measure 401s at payment versus completed guest orders. Turning the flag on changes receipts and order ownership, so receipts must reach the guest email.\n\n## Evaluation\nClaim: user - a guest can pay without an account\nBefore: guest flag off by default; 0 email inputs on checkout; sign-in action not rendered; 2 blocked tickets since 2026-05-29\nAfter: email field present, guest orders complete; sign-in link shown when required\nMethod: quote - read payment, guest, config and the checkout page\nFalsified if: the shop deliberately requires accounts (then only the missing link remains)",
+        "effort": {
+          "size": "S",
+          "days_low": 1,
+          "days_high": 2,
+          "basis": [
+            "public/checkout.html",
+            "public/app.js#pay",
+            "src/checkout/guest.js#allowGuestCheckout"
+          ],
+          "score": 2
+        },
+        "confidence": "medium",
+        "confidence_why": "Code shows the wall and the unreachable guest path, two tickets agree; whether accounts are required on purpose is a product call.",
+        "delivery_risk": {
+          "blast": "high",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "flow",
+            "message": "Guests hit \"Sign in to pay\" with no link and no guest option",
+            "alt": "Flow of four steps: fill address and card, press pay, server answers sign-in required, page shows the message with no link or guest option. The last step is marked as missing.",
+            "refs": [
+              "src/checkout/payment.js:29",
+              "public/app.js:29"
+            ],
+            "data": {
+              "steps": [
+                {
+                  "label": "Fill address and card"
+                },
+                {
+                  "label": "Press pay"
+                },
+                {
+                  "label": "Sign-in required"
+                },
+                {
+                  "label": "No link, no guest option",
+                  "mark": "missing"
+                }
+              ]
+            }
+          }
+        ],
+        "impact": 9,
+        "impact_why": "Blocked on the core path (payment): guests are stopped with no usable way forward; 2 blocked tickets.",
+        "risk": 7,
+        "category": "product",
+        "score": 42.5,
+        "score_parts": {
+          "impact": 9,
+          "confidence_w": 0.75,
+          "effort_div": 1.111,
+          "risk_factor": 0.7,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "defer",
+        "predicted_why": "No similar decision in near or outcomes. The dead end is clear, but enabling guest checkout is a business decision the team weighs.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:30:18.821Z",
+        "first_run_id": "r-20261125132635-fb5f",
+        "last_run_id": "r-20261125132635-fb5f",
+        "created_at": "2026-11-25T13:30:10.480Z",
+        "updated_at": "2026-11-25T13:30:18.821Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/checkout/payment.js:29",
+          "path": "src/checkout/payment.js",
+          "line": 29,
+          "quote": "return res.status(401).json({ error: 'sign-in-required', message: 'Sign in to pay.'",
+          "added_at": "2026-11-25T13:30:10.480Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/config.js:22",
+          "path": "src/config.js",
+          "line": 22,
+          "quote": "PEBBLE_GUEST_CHECKOUT: process.env.PEBBLE_GUEST_CHECKOUT === '1',",
+          "added_at": "2026-11-25T13:30:10.480Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/checkout/guest.js:9",
+          "path": "src/checkout/guest.js",
+          "line": 9,
+          "quote": "return PEBBLE_GUEST_CHECKOUT && !req.session.userId && typeof req.body.email === 'string';",
+          "added_at": "2026-11-25T13:30:10.480Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/app.js:29",
+          "path": "public/app.js",
+          "line": 29,
+          "quote": "msg.textContent = body.message;",
+          "added_at": "2026-11-25T13:30:10.480Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-140",
+          "quote": "I nearly gave up",
+          "url": "https://pebble.atlassian.net/browse/SHOP-140",
+          "added_at": "2026-11-25T13:30:10.480Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-144",
+          "quote": "I do not want another account for a one-off order, so I left.",
+          "url": "https://pebble.atlassian.net/browse/SHOP-144",
+          "added_at": "2026-11-25T13:30:10.480Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:30:10.480Z",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:30:18.821Z",
+          "run_id": "r-20261125132635-fb5f"
+        }
+      ]
+    },
+    {
+      "fp": "41e07fddc28e5b20",
+      "card": {
+        "fp": "41e07fddc28e5b20",
+        "lens": "ux-friction",
+        "kind": "unrecoverable-error",
+        "topic": "checkout-payment-error-recovery",
+        "anchors": [
+          "public/app.js#pay",
+          "src/checkout/messages.js",
+          "src/checkout/payment.js#onPaymentError"
+        ],
+        "title": "Let people recover from a declined card without retyping everything",
+        "rationale": "A failed payment shows one generic message and clears the payment form, though StonePay returns a decline code. People retype the card blindly or give up; two blocked tickets describe it.",
+        "body": "## Summary\nOn a failed payment keep the form filled (except the card number) and say what failed and what to try.\n\n## Description\n`onPaymentError` logs the provider code but answers with one message (`src/checkout/payment.js:23`), \"Something went wrong. Please try again later.\" (`src/checkout/messages.js:6`), and the browser resets the form on any error (`public/app.js:30`). `charge` already receives `code` from StonePay (`src/checkout/payment.js:16`). Tickets (component Checkout, since 2026-05-29): ticket SHOP-142 (form emptied after decline, gave up) and ticket SHOP-146 (retyped the card three times to find the CVC was wrong). Done means a cause-specific message per decline code with a next step, and expiry/CVC kept or the failing field highlighted.\n\n## Flow\n- person submits card details\n- StonePay declines; onPaymentError sends the generic message\n- pay() resets the form\n- person sees an empty form and no cause; some leave\n\n## Expected impact\nBlocks checkout for anyone whose first charge fails; after the fix they correct one field and retry. Measure successful retries after a 402 per week. The card number must never be kept in the page or session after a failure.\n\n## Evaluation\nClaim: user - a failed payment can be corrected and retried in one step\nBefore: 1 generic message for every decline code; form reset on every error; 2 blocked tickets since 2026-05-29\nAfter: one message per decline cause with a next step; non-sensitive fields kept\nMethod: quote - read the handler, message table and client reset\nFalsified if: StonePay returns no usable decline code",
+        "effort": {
+          "size": "S",
+          "days_low": 1,
+          "days_high": 2,
+          "basis": [
+            "src/checkout/payment.js#onPaymentError",
+            "src/checkout/messages.js",
+            "public/app.js#pay"
+          ],
+          "score": 2
+        },
+        "confidence": "high",
+        "confidence_why": "Handler, message and client reset are quoted and two tickets describe the same behaviour; StonePay decline-code docs would confirm the mapping.",
+        "delivery_risk": {
+          "blast": "high",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "flow",
+            "message": "A decline clears the form and shows one generic message",
+            "alt": "Flow of four checkout steps: enter card, submit, card declined, form cleared with a generic message. The last step is marked as the failure.",
+            "refs": [
+              "public/app.js:30",
+              "src/checkout/messages.js:6"
+            ],
+            "data": {
+              "steps": [
+                {
+                  "label": "Enter card details"
+                },
+                {
+                  "label": "Submit payment"
+                },
+                {
+                  "label": "StonePay declines"
+                },
+                {
+                  "label": "Form cleared, generic message",
+                  "mark": "failure"
+                }
+              ]
+            }
+          }
+        ],
+        "impact": 8,
+        "impact_why": "Blocked on the error branch of checkout (a decline), 2 blocked tickets: the form is cleared and no cause is given.",
+        "risk": 7,
+        "category": "product",
+        "score": 47.9,
+        "score_parts": {
+          "impact": 8,
+          "confidence_w": 0.95,
+          "effort_div": 1.111,
+          "risk_factor": 0.7,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A decline that empties the form on checkout, confirmed by tickets, is rarely turned down.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:30:18.305Z",
+        "first_run_id": "r-20261125132635-fb5f",
+        "last_run_id": "r-20261125132635-fb5f",
+        "created_at": "2026-11-25T13:30:10.474Z",
+        "updated_at": "2026-11-25T13:30:18.305Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/app.js:30",
+          "path": "public/app.js",
+          "line": 30,
+          "quote": "if (body.error) form.reset();",
+          "added_at": "2026-11-25T13:30:10.474Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/checkout/messages.js:6",
+          "path": "src/checkout/messages.js",
+          "line": 6,
+          "quote": "PAYMENT_FAILED: 'Something went wrong. Please try again later.',",
+          "added_at": "2026-11-25T13:30:10.474Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/checkout/payment.js:23",
+          "path": "src/checkout/payment.js",
+          "line": 23,
+          "quote": "res.status(402).json({ error: 'payment-failed', message: messages.PAYMENT_FAILED });",
+          "added_at": "2026-11-25T13:30:10.474Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/checkout/payment.js:16",
+          "path": "src/checkout/payment.js",
+          "line": 16,
+          "quote": "return { ok: res.ok, code: body.code };",
+          "added_at": "2026-11-25T13:30:10.474Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-142",
+          "quote": "everything I had typed was gone",
+          "url": "https://pebble.atlassian.net/browse/SHOP-142",
+          "added_at": "2026-11-25T13:30:10.474Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-146",
+          "quote": "I had to retype my card three times",
+          "url": "https://pebble.atlassian.net/browse/SHOP-146",
+          "added_at": "2026-11-25T13:30:10.474Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:30:10.474Z",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:30:18.305Z",
+          "run_id": "r-20261125132635-fb5f"
+        }
+      ]
+    },
+    {
+      "fp": "17727da4101057f0",
+      "card": {
+        "fp": "17727da4101057f0",
+        "lens": "ux-friction",
+        "kind": "accessibility-gap",
+        "topic": "checkout-controls-keyboard-labels",
+        "anchors": [
+          "public/app.js#pay",
+          "public/checkout.html"
+        ],
+        "title": "Make checkout payable by keyboard and screen reader",
+        "rationale": "The pay control is an unlabelled div with a click handler, the address and card inputs have only placeholders, and the card logos have no alt text. Screen-reader and keyboard users cannot pay; two tickets in the last three months say exactly that.",
+        "body": "## Summary\nLabel every checkout input, give the card logos alt text, make the pay control a real labelled button and stop showing status by color alone.\n\n## Description\nTeam focus: accessibility of the checkout pages (WCAG 2.2 AA). The pay control is a `div` with `onclick` and only an SVG lock icon (`public/checkout.html:28`): not focusable, no accessible name (2.1.1, 4.1.2). Address and card inputs carry only a placeholder (`public/checkout.html:13`, `public/checkout.html:24`): no programmatic label (1.3.1, 3.3.2, 4.1.2); 6 inputs counted (name, street, city, card, expiry, cvc). The card brand images have no `alt` (`public/checkout.html:21`, 1.1.1), so NVDA reads file names. A red dot is the only status signal (`public/checkout.html:27`, 1.4.1). Tickets with component Checkout and label accessibility since 2026-05-29: ticket SHOP-157 (NVDA user cannot pay) and ticket SHOP-158 (Tab skips the pay button), both blocked. Done means every input has a `<label>`, logos have alt text, pay is a `<button type=\"submit\">` with visible text, and the status has a text equivalent.\n\n## Flow\n- keyboard user tabs through the checkout form\n- inputs are announced without a name; logos are read as file names\n- Tab skips the pay div; the order cannot be placed without a mouse\n\n## Expected impact\nBlocks checkout for keyboard and screen-reader users today; after the fix they can pay unaided. Measure with an axe run on checkout.html (0 violations for these criteria) and a keyboard-only test order. Restyling the pay control must keep pay() wired to the same submit.\n\n## Evaluation\nClaim: user - checkout can be completed by keyboard and screen reader alone\nBefore: 6 unlabelled inputs, 2 images without alt, 1 unfocusable unnamed pay control, 1 color-only status; 2 blocked tickets since 2026-05-29\nAfter: 0 unlabelled inputs, 0 images without alt, pay reachable by Tab and Enter with a name\nMethod: count - read every control in public/checkout.html; grouped tickets by component Checkout and label accessibility\nFalsified if: a script adds labels and a button role at runtime (none found in app.js or address.js)",
+        "effort": {
+          "size": "S",
+          "days_low": 0.5,
+          "days_high": 1,
+          "basis": [
+            "public/checkout.html",
+            "public/app.js#pay"
+          ],
+          "score": 2
+        },
+        "confidence": "high",
+        "confidence_why": "The markup shows each defect directly and two tickets from affected users describe the same page; an axe run would make it exhaustive.",
+        "delivery_risk": {
+          "blast": "low"
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "table",
+            "message": "The pay control cannot be reached or named; inputs and logos have no text alternative",
+            "alt": "Table of four accessibility failures on the checkout page: pay control as a div fails 2.1.1 and 4.1.2; placeholder-only inputs fail 1.3.1 and 3.3.2; card logos without alt fail 1.1.1; red status dot fails 1.4.1.",
+            "refs": [
+              "public/checkout.html:28",
+              "public/checkout.html:24",
+              "public/checkout.html:21",
+              "public/checkout.html:27"
+            ],
+            "data": {
+              "columns": [
+                "Criterion",
+                "Site",
+                "Fails because"
+              ],
+              "rows": [
+                [
+                  "2.1.1, 4.1.2",
+                  "checkout.html:28",
+                  "div onclick, no name"
+                ],
+                [
+                  "1.3.1, 3.3.2",
+                  "checkout.html:13-26",
+                  "6 inputs, placeholder only"
+                ],
+                [
+                  "1.1.1",
+                  "checkout.html:21-22",
+                  "logos without alt"
+                ],
+                [
+                  "1.4.1",
+                  "checkout.html:27",
+                  "status by red only"
+                ]
+              ],
+              "highlight": [
+                0
+              ]
+            }
+          }
+        ],
+        "impact": 9,
+        "impact_why": "Blocked on the core path (checkout, team focus): keyboard and screen-reader users cannot reach or name the pay control; 2 blocked tickets.",
+        "risk": 3,
+        "category": "product",
+        "score": 69.3,
+        "score_parts": {
+          "impact": 9,
+          "confidence_w": 0.95,
+          "effort_div": 1.111,
+          "risk_factor": 0.9,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "mvp": true,
+        "mvp_rule": "top-score",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. Matches the team focus exactly, blocks payment for affected users, and is a markup fix.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:30:17.885Z",
+        "first_run_id": "r-20261125132635-fb5f",
+        "last_run_id": "r-20261125132635-fb5f",
+        "created_at": "2026-11-25T13:30:10.466Z",
+        "updated_at": "2026-11-25T13:30:17.885Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/checkout.html:28",
+          "path": "public/checkout.html",
+          "line": 28,
+          "quote": "<div class=\"pay\" onclick=\"pay()\"><svg class=\"icon-lock\" viewBox=\"0 0 16 16\">",
+          "added_at": "2026-11-25T13:30:10.466Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/checkout.html:24",
+          "path": "public/checkout.html",
+          "line": 24,
+          "quote": "<input type=\"text\" name=\"card\" inputmode=\"numeric\" placeholder=\"Card number\">",
+          "added_at": "2026-11-25T13:30:10.466Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/checkout.html:13",
+          "path": "public/checkout.html",
+          "line": 13,
+          "quote": "<input type=\"text\" name=\"name\" placeholder=\"Full name\">",
+          "added_at": "2026-11-25T13:30:10.466Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/checkout.html:21",
+          "path": "public/checkout.html",
+          "line": 21,
+          "quote": "<img src=\"/img/visa.svg\">",
+          "added_at": "2026-11-25T13:30:10.466Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/checkout.html:27",
+          "path": "public/checkout.html",
+          "line": 27,
+          "quote": "<p class=\"status-dot\" style=\"color: red\">&#9679;</p>",
+          "added_at": "2026-11-25T13:30:10.466Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-157",
+          "quote": "the pay button is not announced at all",
+          "url": "https://pebble.atlassian.net/browse/SHOP-157",
+          "added_at": "2026-11-25T13:30:10.466Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-158",
+          "quote": "Tabbing through checkout skips the pay button entirely",
+          "url": "https://pebble.atlassian.net/browse/SHOP-158",
+          "added_at": "2026-11-25T13:30:10.466Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:30:10.466Z",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:30:17.885Z",
+          "run_id": "r-20261125132635-fb5f"
+        }
+      ]
+    },
+    {
+      "fp": "13a1a08a0f3f2e96",
+      "card": {
+        "fp": "13a1a08a0f3f2e96",
+        "lens": "ux-friction",
+        "kind": "dark-pattern",
+        "topic": "box-cancel-extra-steps",
+        "anchors": [
+          "public/cancel.html",
+          "src/account/subscription.js#cancelSubscription"
+        ],
+        "title": "Make cancelling Pebble Box as short as subscribing",
+        "rationale": "Subscribing is one click; cancelling takes four steps with a fake countdown, a pre-ticked pause box and confirmshaming. Two tickets report people ending up paused instead of cancelled.",
+        "body": "## Summary\nCut cancel to one confirmation step, with any pause or discount offer optional and un-ticked.\n\n## Description\nSubscribe is one POST from one button (`src/account/subscription.js:5`). Cancel walks four steps (`src/account/subscription.js:22`): a reason survey, a discount with an \"Only today\" countdown (`public/cancel.html:20`), a pause box pre-checked (`public/cancel.html:25`) that the handler honours on the final step (`src/account/subscription.js:23`), and a confirmshaming question (`public/cancel.html:28`). Tickets (component Account, since 2026-05-29): ticket SHOP-150 (signup one click, cancel a survey, discount, countdown and ticked pause) and ticket SHOP-153 (ended up paused, not cancelled), both blocked. Done means one page that says what ends and when, with no pre-ticked option and no countdown.\n\n## Flow\n- member opens cancel\n- reason survey, then discount with a countdown\n- pause box already ticked\n- confirm: \"leave the Pebble Box family?\"\n- an inattentive member is paused, not cancelled\n\n## Expected impact\nPressures everyone who leaves and pauses some against their wish; after the fix they cancel in one step. Short-term retention may dip, which is the honest number; consumer rules on easy cancellation also favour this.\n\n## Evaluation\nClaim: user - leaving is as easy as joining\nBefore: subscribe 1 step, cancel 4 steps, 1 pre-ticked pause, 1 fake countdown; 2 blocked tickets since 2026-05-29\nAfter: cancel 1 step, 0 pre-ticked options, 0 countdowns\nMethod: count - steps counted in cancelSubscription and cancel.html, and the subscribe handler\nFalsified if: a market served requires the extra disclosures before cancelling",
+        "effort": {
+          "size": "S",
+          "days_low": 0.5,
+          "days_high": 1.5,
+          "basis": [
+            "public/cancel.html",
+            "src/account/subscription.js#cancelSubscription"
+          ],
+          "score": 2
+        },
+        "confidence": "high",
+        "confidence_why": "Both flows are counted in code and two tickets describe the same pressure; churn data would show the involuntary pauses.",
+        "delivery_risk": {
+          "blast": "high"
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "before-after",
+            "message": "Cancelling drops from 4 steps to 1, with no pre-ticked pause",
+            "alt": "Before and after of the steps to cancel Pebble Box. Before: reason survey, discount with countdown, pause pre-ticked, confirmshaming confirm. After: one confirm page with optional offers. Subscribing is one step.",
+            "refs": [
+              "src/account/subscription.js:22",
+              "public/cancel.html:25",
+              "public/cancel.html:20"
+            ],
+            "data": {
+              "measure": "steps to cancel",
+              "before": [
+                "Reason survey",
+                "Discount with countdown",
+                "Pause, pre-ticked",
+                "Confirmshaming confirm"
+              ],
+              "after": [
+                "Confirm, optional offers un-ticked"
+              ]
+            }
+          }
+        ],
+        "impact": 7,
+        "impact_why": "Pressured on a core path (cancel): 4 steps with a pre-ticked pause and fake countdown versus 1 click to subscribe; 2 tickets.",
+        "risk": 7,
+        "category": "product",
+        "score": 41.9,
+        "score_parts": {
+          "impact": 7,
+          "confidence_w": 0.95,
+          "effort_div": 1.111,
+          "risk_factor": 0.7,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "defer",
+        "predicted_why": "No similar decision in near or outcomes. The evidence is clear, but shortening the exit trades against retention; the team weighs that.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:30:17.303Z",
+        "first_run_id": "r-20261125132635-fb5f",
+        "last_run_id": "r-20261125132635-fb5f",
+        "created_at": "2026-11-25T13:30:10.483Z",
+        "updated_at": "2026-11-25T13:30:17.303Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/cancel.html:25",
+          "path": "public/cancel.html",
+          "line": 25,
+          "quote": "<label><input type=\"checkbox\" name=\"pause\" checked> Pause my box for 3 months instead of cancelling</label>",
+          "added_at": "2026-11-25T13:30:10.483Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/cancel.html:20",
+          "path": "public/cancel.html",
+          "line": 20,
+          "quote": "<p>Only today: this offer ends in <span id=\"countdown\">09:59</span>.</p>",
+          "added_at": "2026-11-25T13:30:10.483Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "public/cancel.html:28",
+          "path": "public/cancel.html",
+          "line": 28,
+          "quote": "<h2>Are you sure you want to leave the Pebble Box family?</h2>",
+          "added_at": "2026-11-25T13:30:10.483Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/account/subscription.js:22",
+          "path": "src/account/subscription.js",
+          "line": 22,
+          "quote": "if (step < 4) return res.json({ next: step + 1 });",
+          "added_at": "2026-11-25T13:30:10.483Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "code",
+          "ref": "src/account/subscription.js:5",
+          "path": "src/account/subscription.js",
+          "line": 5,
+          "quote": "/** POST /box/subscribe {plan} - one click from the product page, billed monthly from today. */",
+          "added_at": "2026-11-25T13:30:10.483Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-150",
+          "quote": "Signing up was one click.",
+          "url": "https://pebble.atlassian.net/browse/SHOP-150",
+          "added_at": "2026-11-25T13:30:10.483Z"
+        },
+        {
+          "run_id": "r-20261125132635-fb5f",
+          "type": "ticket",
+          "ref": "SHOP-153",
+          "quote": "ended up with a paused subscription, not a cancelled one",
+          "url": "https://pebble.atlassian.net/browse/SHOP-153",
+          "added_at": "2026-11-25T13:30:10.483Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:30:10.483Z",
+          "run_id": "r-20261125132635-fb5f"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:30:17.303Z",
+          "run_id": "r-20261125132635-fb5f"
+        }
+      ]
+    }
+  ]
+}

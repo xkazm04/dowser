@@ -9,6 +9,7 @@
 //
 //   node tools/lens-eval.mjs --lens <id> [--model <m>] [--budget-usd <n>] [--evals <file>] [--keep] [--dry-run]
 //                            [--dev-link]
+//   node tools/lens-eval.mjs --rescore <capture> [--per-run <n>] [--evals <file>]
 //     --evals      the evals file to append to (default <DOWSER_HOME or ~/.dowser>/evals.jsonl of the caller,
 //                  never the temp home the scan used)
 //     --keep       keep the temp work folder (repo copy, temp home, claude output) and print its path
@@ -18,6 +19,13 @@
 //                  default: a linked skill folder also exposes scripts/tests/, the fixture's _expected.json
 //                  among it, to the agent under evaluation (the copying installer leaves tests/ out)
 //     --budget-usd passed to claude as --max-budget-usd
+//     --rescore    re-score a saved capture at $0, without a scan: prints the row it gives (never appends) and whether
+//                  it equals the row the capture was saved with (`matches_row`)
+//     --per-run    with --rescore: a run cap below the pack budget for the cut (the row then carries `per_run`)
+//
+// Scoring cuts at the budget in the scorer (score.mjs, `budget_scope: cut`): the one-lens scan gets every free run
+// slot, so the store's own `ranked` band would rank every survivor. Every scored scan saves its `show` outputs as a
+// capture beside the evals file (<evals dir>/lens-eval-captures/<ts>-<lens>.json) and names it in the row's `capture`.
 //
 // For security-cra, `npm audit` is answered from the fixture's captured reports by an `npm` shim put first on the
 // scan's PATH, so `dowser deps` and the pack's own audit step see captured, offline output: in a manifest directory
@@ -28,20 +36,20 @@
 // the scan with the team direction the scorer's `excluded_by_direction` / `focus_by_direction` items assume.
 // Env: CLAUDE_BIN (default `claude`; an npm-installed claude.cmd works on Windows, see tools/claude-bin.mjs). Exit codes: 0 scored (or dry run), 1 the scan failed, 2 bad arguments.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LENSES, isOneOf } from '../skill/scripts/lib/model.mjs';
 import { dowserHome } from '../skill/scripts/lib/paths.mjs';
-import { emittedOf, scoreLens } from '../skill/scripts/lib/score.mjs';
+import { emittedOf, evalRow, scoreLens } from '../skill/scripts/lib/score.mjs';
 import { callTool, seeded } from './mock-forge-mcp.mjs';
 import { resolveClaude, spawnClaude } from './claude-bin.mjs';
+import { FIXTURE, buildRepo } from './lens-fixture-repo.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** The placeholder project key the fixture's direction seed is written under. */
 const FIXTURE_PROJECT = 'pebble-shop';
-const FIXTURE = join(ROOT, 'skill/scripts/tests/fixtures/lens-fixture');
 const CLI = join(ROOT, 'skill/scripts/dowser.mjs');
 const INSTALL = join(ROOT, 'skill/install.mjs');
 const MOCK = join(ROOT, 'tools/mock-forge-mcp.mjs');
@@ -50,11 +58,11 @@ const CLAUDE = process.env.CLAUDE_BIN ?? 'claude';
 const CLAUDE_CMD = resolveClaude(CLAUDE);
 const ALLOWED_TOOLS = ['Bash', 'Read', 'Grep', 'Glob', 'Write', 'Edit', 'Skill', 'mcp__dowser__*'];
 
-/** @typedef {{lens: string, model?: string, budget?: string, evals: string, keep: boolean, dryRun: boolean, devLink: boolean}} Opts */
+/** @typedef {{lens: string, model?: string, budget?: string, evals: string, keep: boolean, dryRun: boolean, devLink: boolean, rescore?: string, perRun?: number}} Opts */
 
 /** @param {string} msg @returns {never} */
 function usage(msg) {
-  console.error(`lens-eval: ${msg}\nusage: node tools/lens-eval.mjs --lens ${LENSES.join('|')} [--model m] [--budget-usd n] [--evals file] [--keep] [--dry-run] [--dev-link]`);
+  console.error(`lens-eval: ${msg}\nusage: node tools/lens-eval.mjs --lens ${LENSES.join('|')} [--model m] [--budget-usd n] [--evals file] [--keep] [--dry-run] [--dev-link]\n       node tools/lens-eval.mjs --rescore <capture> [--per-run n] [--evals file]`);
   process.exit(2);
 }
 
@@ -67,8 +75,14 @@ function parseArgs(argv) {
     if (!a.startsWith('--')) usage(`unexpected argument ${a}`);
     const k = a.slice(2);
     if (['keep', 'dry-run', 'dev-link'].includes(k)) f[k] = true;
-    else if (['lens', 'model', 'budget-usd', 'evals'].includes(k) && argv[i + 1] && !argv[i + 1].startsWith('--')) f[k] = argv[++i];
+    else if (['lens', 'model', 'budget-usd', 'evals', 'rescore', 'per-run'].includes(k) && argv[i + 1] && !argv[i + 1].startsWith('--')) f[k] = argv[++i];
     else usage(`unknown or valueless flag ${a}`);
+  }
+  const perRun = typeof f['per-run'] === 'string' ? Number(f['per-run']) : undefined;
+  if (perRun !== undefined && !(Number.isInteger(perRun) && perRun >= 1)) usage('--per-run is a positive integer');
+  if (perRun !== undefined && typeof f.rescore !== 'string') usage('--per-run goes with --rescore');
+  if (typeof f.rescore === 'string') {
+    return { lens: '', evals: typeof f.evals === 'string' ? f.evals : join(dowserHome(), 'evals.jsonl'), keep: false, dryRun: false, devLink: false, rescore: f.rescore, perRun };
   }
   if (!isOneOf(LENSES, f.lens)) usage('--lens is required');
   return {
@@ -107,67 +121,6 @@ function writeSeed(file, projectKey) {
   if (dir) seed.directions = { [projectKey]: dir };
   writeFileSync(file, JSON.stringify(seed, null, 2));
   return seed;
-}
-
-/** Every file of the final fixture tree, repo-relative with forward slashes; top-level `_` entries left out. */
-function fixtureFiles() {
-  /** @type {string[]} */
-  const out = [];
-  /** @param {string} dir */
-  const walk = (dir) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const abs = join(dir, e.name);
-      const rel = relative(FIXTURE, abs).replace(/\\/g, '/');
-      if (dir === FIXTURE && e.name.startsWith('_')) continue;
-      if (e.isDirectory()) walk(abs); else out.push(rel);
-    }
-  };
-  walk(FIXTURE);
-  return out.sort();
-}
-
-/**
- * Runs git in `repo`; LF content is committed as is on every platform.
- * @param {string} repo @param {string[]} args @param {Record<string, string>} [env]
- */
-const git = (repo, args, env = {}) => execFileSync('git', ['-C', repo, '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', ...args],
-  { encoding: 'utf8', env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-
-/**
- * Builds the repo copy: one commit per _history entry, each the final tree with that entry's overrides.
- * @param {string} repo
- * @returns {{commits: number, files: number}}
- */
-function buildRepo(repo) {
-  const history = JSON.parse(readFileSync(join(FIXTURE, '_history/commits.json'), 'utf8'));
-  const final = fixtureFiles();
-  mkdirSync(repo, { recursive: true });
-  git(repo, ['init', '-q', '-b', 'main']);
-  /** @type {Set<string>} */
-  let present = new Set();
-  for (const c of history.commits) {
-    /** @type {Map<string, string>} */
-    const tree = new Map(final.map((p) => [p, join(FIXTURE, p)]));
-    for (const [p, src] of Object.entries(c.files ?? {})) {
-      if (src === null) tree.delete(p); else tree.set(p, join(FIXTURE, String(src)));
-    }
-    for (const p of present) if (!tree.has(p)) rmSync(join(repo, p), { force: true });
-    for (const [p, src] of tree) { mkdirSync(dirname(join(repo, p)), { recursive: true }); copyFileSync(src, join(repo, p)); }
-    present = new Set(tree.keys());
-    const when = new Date(Date.now() - c.days_ago * 86400000).toISOString();
-    const who = history.author;
-    // Re-hash every file: an override written in the same second as the last commit, with the same size (50 ->
-    // 20), passes git's stat check as unchanged.
-    git(repo, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '.']);
-    git(repo, ['add', '-A']);
-    git(repo, ['commit', '-q', '--no-verify', '-m', c.message], {
-      GIT_AUTHOR_NAME: who.name, GIT_AUTHOR_EMAIL: who.email, GIT_COMMITTER_NAME: who.name, GIT_COMMITTER_EMAIL: who.email,
-      GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when,
-    });
-  }
-  // The project-scope skill install lands in .claude/; keep it out of the scan's git view.
-  appendFileSync(join(repo, '.git/info/exclude'), '\n.claude/\n');
-  return { commits: history.commits.length, files: final.length };
 }
 
 /**
@@ -246,7 +199,28 @@ function removeWork(work, repo) {
 /** @param {string} s */
 const q = (s) => (/[\s"'&|<>^]/.test(s) ? JSON.stringify(s) : s);
 
+/**
+ * --rescore: re-scores a capture at $0 against the fixture's current _expected.json and prints the row; with no
+ * --per-run and the same fixture it equals the row the capture was saved with.
+ * @param {Opts} o
+ */
+function rescore(o) {
+  const file = /** @type {string} */ (o.rescore);
+  /** @type {any} */
+  const cap = JSON.parse(readFileSync(existsSync(file) ? file : join(dirname(o.evals), file), 'utf8'));
+  if (cap.format !== 'lens-eval-capture/1') usage(`${file} is not a lens-eval capture`);
+  const expected = JSON.parse(readFileSync(join(FIXTURE, '_expected.json'), 'utf8'));
+  const { emitted, dropped } = emittedOf(cap.shown);
+  const score = scoreLens({ expected, emitted, lens: cap.lens, verify_dropped: dropped, budget: cap.budget, cut: true, ...(o.perRun !== undefined ? { per_run: o.perRun } : {}) });
+  const row = evalRow(score, { ts: cap.ts, lens: cap.lens, lens_version: cap.lens_version, verify_dropped: dropped, model: cap.model,
+    fixture_version: expected.fixture_version, capture: cap.capture });
+  const saved = existsSync(o.evals) ? readFileSync(o.evals, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.capture === cap.capture) : undefined;
+  console.log(JSON.stringify({ row, ...(saved ? { matches_row: JSON.stringify(saved) === JSON.stringify(row) } : {}),
+    ...(cap.fixture_version !== expected.fixture_version ? { note: `captured on fixture_version ${cap.fixture_version}, scored on ${expected.fixture_version}` } : {}) }, null, 2));
+}
+
 const o = parseArgs(process.argv.slice(2));
+if (o.rescore) { rescore(o); process.exit(0); }
 const version = lensVersion(o.lens);
 const budget = lensBudget(o.lens);
 const work = mkdtempSync(join(tmpdir(), `dowser-lens-eval-${o.lens}-`));
@@ -297,7 +271,7 @@ try {
         `DOWSER_HOME=${q(w.home)}${o.lens === 'security-cra' ? ` PATH=${q(bin)}:$PATH` : ''} ${CLAUDE} ${args.map(q).join(' ')} > ${q(join(work, 'claude.json'))}`,
         `node ${q(CLI)} list --lens ${o.lens} --repo ${q(w.repo)}   (DOWSER_HOME=${q(w.home)}), then show <fp> for each`,
         `score the cards that survived verify against ${q(join(FIXTURE, '_expected.json'))} (skill/scripts/lib/score.mjs)`,
-        `append {ts, lens, lens_version, recall?, precision?, decoy_hits, artifacts_valid, artifacts_total, verify_dropped, n, budget?, recall_at_budget?, budget_scope?, priority1_found?, priority1_total?, focus_found?, focus_total?, reserve_hits?, direction_violations} to ${q(o.evals)}`,
+        `append {ts, lens, lens_version, recall?, precision?, decoy_hits, artifacts_valid, artifacts_total, verify_dropped, n, budget?, recall_at_budget?, budget_scope: cut, ndcg_at_budget?, p1_worst_rank?, impact_err?, priority1_found?, priority1_total?, focus_found?, focus_total?, reserve_hits?, direction_violations, capture} to ${q(o.evals)} and save the show capture beside it`,
       ],
       warnings: existsSync(userSkill) ? [`a user-scope dowser skill exists at ${userSkill}; --setting-sources project,local keeps it out, and a card whose lens_version is not ${version} fails the run`] : [],
       kept: o.keep,
@@ -321,27 +295,19 @@ try {
       if (versions.some((v) => v !== version)) {
         throw new Error(`the scan wrote cards with lens_version ${versions.join(', ')}, not ${version}: it loaded another copy of the skill; no row appended (see ${work})`);
       }
-      // survivors carry the store's band, so recall_at_budget measures the ranked cards (budget_scope: ranked)
+      // the cut is applied in the scorer (budget_scope: cut): the store ranked every survivor of this one-lens scan
       const { emitted, dropped } = emittedOf(shown);
       const expected = JSON.parse(readFileSync(join(FIXTURE, '_expected.json'), 'utf8'));
-      const score = scoreLens({ expected, emitted, lens: o.lens, verify_dropped: dropped, budget });
-      /** @type {Record<string, unknown>} */
-      const row = { ts: new Date().toISOString(), lens: o.lens, lens_version: version };
-      if (score.recall !== undefined) row.recall = score.recall;
-      if (score.precision !== undefined) row.precision = score.precision;
-      Object.assign(row, { decoy_hits: score.decoy_hits, artifacts_valid: score.artifacts_valid, artifacts_total: score.artifacts_total,
-        verify_dropped: dropped, n: score.emitted });
-      if (o.model) row.model = o.model;
-      // added with fixture_version 2 (budget_scope and reserve_hits later: a row without budget_scope scored every survivor); older rows simply lack them
-      for (const k of /** @type {const} */ (['budget', 'recall_at_budget', 'budget_scope', 'priority1_found', 'priority1_total', 'focus_found', 'focus_total', 'reserve_hits'])) {
-        if (score[k] !== undefined) row[k] = score[k];
-      }
-      row.direction_violations = score.direction_violations;
-      const fv = expected.fixture_version;
-      if (Number.isInteger(fv)) row.fixture_version = fv;
-      mkdirSync(dirname(o.evals), { recursive: true });
+      const score = scoreLens({ expected, emitted, lens: o.lens, verify_dropped: dropped, budget, cut: true });
+      const ts = new Date().toISOString();
+      const capture = `lens-eval-captures/${ts.replace(/[:.]/g, '-')}-${o.lens}.json`;
+      const row = evalRow(score, { ts, lens: o.lens, lens_version: version, verify_dropped: dropped, model: o.model, fixture_version: expected.fixture_version, capture });
+      mkdirSync(join(dirname(o.evals), 'lens-eval-captures'), { recursive: true });
+      writeFileSync(join(dirname(o.evals), capture), JSON.stringify({ format: 'lens-eval-capture/1', ts, lens: o.lens, lens_version: version,
+        ...(o.model ? { model: o.model } : {}), ...(budget !== undefined ? { budget } : {}), fixture_version: expected.fixture_version, capture,
+        ...(typeof result.total_cost_usd === 'number' ? { cost_usd: result.total_cost_usd } : {}), shown }, null, 2));
       appendFileSync(o.evals, JSON.stringify(row) + '\n');
-      console.log(JSON.stringify({ score, appended_to: o.evals, cost_usd: result.total_cost_usd, turns: result.num_turns, ...(o.keep ? { work } : {}) }, null, 2));
+      console.log(JSON.stringify({ score, appended_to: o.evals, capture: join(dirname(o.evals), capture), cost_usd: result.total_cost_usd, turns: result.num_turns, ...(o.keep ? { work } : {}) }, null, 2));
     }
   }
 } catch (e) {

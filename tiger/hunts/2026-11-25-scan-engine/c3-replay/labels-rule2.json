@@ -1,0 +1,135 @@
+[
+ ["163f1a7658426de9", "skill/lenses/doc-drift.md:135", "", "keep"],
+ ["163f1a7658426de9", "skill/lenses/doc-drift.md:194", "", "change"],
+ ["163f1a7658426de9", "skill/lenses/opportunity.md:206", "", "change"],
+ ["163f1a7658426de9", "skill/lenses/security-cra.md:201", "", "change"],
+ ["163f1a7658426de9", "skill/lenses/ux-friction.md:197", "", "change"],
+ ["163f1a7658426de9", "skill/scripts/lib/scan-score.mjs:57", "", "keep"],
+ ["163f1a7658426de9", "skill/scripts/lib/budget.mjs:24", "", "keep"],
+
+ ["1663ff559cd03772", "skill/scripts/dowser.mjs:11", "", "change"],
+ ["1663ff559cd03772", "skill/scripts/lib/runs.mjs:41", "", "keep"],
+ ["1663ff559cd03772", "skill/SKILL.md:157", "", "keep"],
+
+ ["192fdfec1bc61be0", "docs/data-model.md:241", "", "change"],
+ ["192fdfec1bc61be0", "docs/data-model.md:240", "", "keep"],
+ ["192fdfec1bc61be0", "skill/references/triage.md:13", "| `candidate`", "change"],
+ ["192fdfec1bc61be0", "skill/scripts/lib/verify.mjs:28", "", "keep"],
+ ["192fdfec1bc61be0", "skill/scripts/lib/verify.mjs:104", "", "keep"],
+ ["192fdfec1bc61be0", "docs/data-model.md:274", "", "keep"],
+ ["192fdfec1bc61be0", "docs/data-model.md:290", "", "keep"],
+ ["192fdfec1bc61be0", "skill/references/triage.md:13", "`verify`: a quote was missing (note", "keep"],
+ ["192fdfec1bc61be0", "skill/scripts/lib/verify.mjs:4", "", "keep"],
+ ["192fdfec1bc61be0", "skill/scripts/lib/verify.mjs:224", "", "keep"],
+
+ ["404f2b3aed7b0477", "docs/data-model.md:270", "", "change"],
+ ["404f2b3aed7b0477", "skill/scripts/dowser.mjs:69", "", "change"],
+ ["404f2b3aed7b0477", "skill/scripts/lib/sync.mjs:306", "", "keep"],
+ ["404f2b3aed7b0477", "skill/scripts/lib/reflect.mjs:150", "", "keep"],
+ ["404f2b3aed7b0477", "skill/scripts/lib/direction.mjs:110", "", "keep"],
+ ["404f2b3aed7b0477", "skill/SKILL.md:36", "", "keep"],
+
+ ["41d6f6a05acab3f8", "skill/scripts/lib/direction.mjs:108", "", "keep"],
+ ["41d6f6a05acab3f8", "skill/scripts/lib/runs.mjs:68", "", "keep"],
+ ["41d6f6a05acab3f8", "SECURITY.md:27", "", "change"],
+ ["41d6f6a05acab3f8", "docs/data-model.md:48", "", "change"],
+
+ ["4f5607508f8de3e1", "forge/rovo/agent-prompt.md:12", "", "change"],
+ ["4f5607508f8de3e1", "forge/rovo/agent-prompt.md:13", "", "change"],
+ ["4f5607508f8de3e1", "forge/rovo/dowser-proposals/SKILL.md:10", "", "change"],
+ ["4f5607508f8de3e1", "forge/src/core/app.mjs:288", "", "keep"],
+ ["4f5607508f8de3e1", "forge/src/core/cards.mjs:156", "", "keep"],
+
+ ["5186fb02969ff7b2", "docs/concepts/project-status-and-next-steps.md:35", "", "change"],
+ ["5186fb02969ff7b2", "docs/evals/campaign/REPORT.md:1", "", "keep"],
+ ["5186fb02969ff7b2", "AGENTS.md:26", "", "keep"],
+
+ ["65f71fa9e44c9cb5", "skill/references/guided-mode.md:76", "", "change"],
+ ["65f71fa9e44c9cb5", "skill/references/guided-mode.md:77", "", "change"],
+ ["65f71fa9e44c9cb5", "skill/scripts/lib/trust.mjs:28", "", "keep"],
+ ["65f71fa9e44c9cb5", "skill/scripts/lib/trust.mjs:35", "", "keep"],
+ ["65f71fa9e44c9cb5", "skill/scripts/lib/trust.mjs:187", "", "keep"],
+ ["65f71fa9e44c9cb5", "skill/references/triage.md:146", "", "keep"],
+
+ ["68092f37f964ef89", "skill/references/triage.md:113", "", "keep"],
+ ["68092f37f964ef89", "skill/scripts/lib/memory.mjs:353", "", "keep"],
+
+ ["6c26c8815a121987", "README.md:58", "", "change"],
+ ["6c26c8815a121987", "README.md:59", "", "change"],
+ ["6c26c8815a121987", "skill/scripts/lib/trust.mjs:199", "", "keep"],
+ ["6c26c8815a121987", "skill/scripts/lib/trust.mjs:28", "", "keep"],
+
+ ["c9c6d5acbc76406d", "skill/SKILL.md:190", "", "keep"],
+ ["c9c6d5acbc76406d", "skill/SKILL.md:230", "", "keep"],
+ ["c9c6d5acbc76406d", "skill/references/cards.md:36", "", "keep"],
+ ["c9c6d5acbc76406d", "skill/scripts/lib/memory.mjs:30", "", "change"],
+ ["c9c6d5acbc76406d", "skill/scripts/lib/memory.mjs:155", "", "keep"],
+
+ ["cd4a8d8606b854c5", "skill/SKILL.md:291", "", "change"],
+ ["cd4a8d8606b854c5", "docs/data-model.md:205", "", "change"],
+ ["cd4a8d8606b854c5", "skill/scripts/dowser.mjs:44", "", "change"],
+ ["cd4a8d8606b854c5", "skill/scripts/lib/memory.mjs:199", "", "keep"],
+
+ ["def97e5da413d3d0", "docs/concepts/project-status-and-next-steps.md:205", "", "change"],
+ ["def97e5da413d3d0", "skill/scripts/lib/memory.mjs:353", "", "keep"],
+ ["def97e5da413d3d0", "skill/scripts/lib/memory.mjs:215", "", "keep"],
+
+ ["e84f30ffe051afde", "skill/references/lens-authoring.md:134", "", "keep"],
+ ["e84f30ffe051afde", "skill/references/lens-authoring.md:135", "", "change"],
+ ["e84f30ffe051afde", "tools/lens-eval.mjs:304", "", "keep"],
+ ["e84f30ffe051afde", "skill/scripts/lib/score.mjs:190", "", "keep"],
+ ["e84f30ffe051afde", "docs/concepts/project-status-and-next-steps.md:26", "", "keep"],
+
+ ["0abc6bdd204b318b", "*", "", "keep"],
+
+ ["137ec244cc591c32", "tools/lens-eval.mjs:304", "", "change"],
+ ["137ec244cc591c32", "skill/scripts/lib/score.mjs:190", "", "keep"],
+ ["137ec244cc591c32", "skill/references/lens-authoring.md:149", "", "keep"],
+ ["137ec244cc591c32", "docs/concepts/project-status-and-next-steps.md:28", "", "keep"],
+
+ ["3fc3baf82f785c57", "*", "", "keep"],
+
+ ["b3b6b8b8446b3a41", "skill/scripts/lib/memory.mjs:277", "", "change"],
+ ["b3b6b8b8446b3a41", "skill/SKILL.md:311", "", "keep"],
+ ["b3b6b8b8446b3a41", "docs/concepts/project-status-and-next-steps.md:202", "", "keep"],
+
+ ["b8f0af8d0926bb5d", "forge/src/core/push.mjs:77", "", "change"],
+ ["b8f0af8d0926bb5d", "forge/src/core/push.mjs:81", "", "change"],
+ ["b8f0af8d0926bb5d", "forge/scripts/sync-shared.mjs:18", "", "keep"],
+ ["b8f0af8d0926bb5d", "skill/scripts/lib/fingerprint.mjs:57", "", "keep"],
+ ["b8f0af8d0926bb5d", "docs/concepts/project-status-and-next-steps.md:204", "", "keep"],
+
+ ["20aa2a696a805192", "*", "", "keep"],
+ ["7f1f964ec079d419", "*", "", "keep"],
+ ["d18d1a8c83f6c0a0", "*", "", "keep"],
+ ["fd6f00f20e453e87", "*", "", "keep"],
+
+ ["04fbbc5881e41adb", "forge/static/app/src/routes/inbox/states.jsx:44", "", "change"],
+ ["04fbbc5881e41adb", "forge/static/app/src/routes/inbox/states.jsx:57", "", "keep"],
+ ["04fbbc5881e41adb", "forge/static/app/src/routes/inbox/index.jsx:147", "", "change"],
+ ["04fbbc5881e41adb", "forge/static/app/src/routes/inbox/Toolbar.jsx:15", "", "keep"],
+ ["04fbbc5881e41adb", "forge/src/core/cards.mjs:119", "", "keep"],
+
+ ["59591402efad13b5", "forge/static/app/src/routes/inbox/useInboxFocus.js:35", "", "change"],
+ ["59591402efad13b5", "forge/static/app/src/routes/inbox/InboxDialogs.jsx:18", "", "keep"],
+ ["59591402efad13b5", "forge/static/app/src/components/CardDialog.jsx:21", "", "keep"],
+ ["59591402efad13b5", "forge/src/core/types.mjs:41", "", "keep"],
+ ["59591402efad13b5", "forge/src/adapters/atlassian.mjs:111", "", "keep"],
+
+ ["6a711c4ce984ed88", "forge/static/app/src/routes/settings/index.jsx:16", "", "change"],
+ ["6a711c4ce984ed88", "forge/static/app/src/routes/settings/index.jsx:30", "", "keep"],
+ ["6a711c4ce984ed88", "forge/static/app/src/routes/inbox/dialogs.jsx:72", "", "keep"],
+ ["6a711c4ce984ed88", "forge/static/app/src/routes/inbox/dialogs.jsx:42", "", "keep"],
+ ["6a711c4ce984ed88", "forge/src/core/app.mjs:205", "", "keep"],
+
+ ["beafed52707405bc", "forge/static/app/src/routes/inbox/index.jsx:44", "", "keep"],
+ ["beafed52707405bc", "forge/static/app/src/routes/inbox/index.jsx:49", "", "change"],
+ ["beafed52707405bc", "forge/static/app/src/routes/inbox/Detail.jsx:157", "", "change"],
+
+ ["c9bfdc8c93e0a203", "forge/src/core/app.mjs:213", "", "keep"],
+ ["c9bfdc8c93e0a203", "forge/static/app/src/routes/panel/index.jsx:19", "", "change"],
+ ["c9bfdc8c93e0a203", "forge/src/core/access.mjs:32", "", "keep"],
+
+ ["f98309818f156248", "forge/static/app/src/routes/inbox/dialogs.jsx:153", "", "change"],
+ ["f98309818f156248", "forge/static/app/src/routes/inbox/dialogs.jsx:197", "", "keep"]
+]

@@ -41,7 +41,7 @@
       "coverage": [
         "^route:(check|inbox|dowser-evidence|dowser-issue-check|dowser-check-action|dowser-gadget|dowser-doc-impact|dowser-doc-banner)$",
         "^(resolver|fail):(inbox|proposal|verdict|panel|byline|sample|setup)\\.",
-        "^fixture:(area|calls|delay|empty|fail|failonce|issue|lens|mode|nocomment|nomcp|page|project|ref|rovo|sample|slow)$"
+        "^fixture:(answered|area|blind|calls|delay|empty|fail|failonce|issue|lens|merged|mode|nocomment|nomcp|page|project|ref|revised|rovo|sample|slow)$"
       ]
     },
     "insights-ui": {
@@ -58,7 +58,7 @@
       "coverage": [
         "^route:(map|reflect|settings)$",
         "^(resolver|fail):(map|reflect|rule|outcome|settings|jira|direction)\\.",
-        "^fixture:(delegation|latest|noevents)$"
+        "^fixture:(delegation|latest|noevents|staleretire)$"
       ]
     },
     "connections": {

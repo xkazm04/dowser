@@ -81,3 +81,26 @@ history and refuses a machine decision above it; a scanner's claim of a level is
   for the same context and lens - verdict, reason, note - and quotes the closest one in `predicted_why`.
   Titles alone are not memory.
 <!-- contract: scan-finding/1 - copied byte-for-byte into dowser/docs/contracts/scan-finding-1.md -->
+
+## Dowser overlay (not part of the copied contract above)
+
+Dowser applies the autonomy ladder with this project overlay (`skill/scripts/lib/trust.mjs`; operator decision,
+tiger triage-memory S1, 2026-11-25). Everything above stands unless named here.
+
+- **Start (lowered, as the contract allows):** every slice starts at **L0**, `technical` included. A standing is
+  earned on a record; with no record a slice resolves to the bottom of the ladder (registry
+  `earned-autonomy-tiers`). Before this overlay a `technical` slice started at L1 (the L2 start capped by Dowser's
+  ceiling) with no record behind it.
+- **Slice:** `<category>|<lens>|-|-`. Dowser does not use a risk class and pools sizes, so a lens collects its record
+  within a few real sheets instead of scattering it over five sizes.
+- **Earn (replaces the agreement rule for Dowser):** Dowser's L1 skips the person's pre-triage for ranked findings
+  the lens judge predicted `accept`; it never records a verdict as the decision. So L1 is graded on what it
+  automates: a slice moves L0 -> L1 when, of its last 20 eligible items with a person's signal, at least 18 were
+  kept or accepted (accept precision), with at least 5 explicit signals. Eligible: ranked findings the judge itself
+  predicted `accept`. A signal is a person's verdict (`human:` or `forge:`; a delegate's never counts) or a person's
+  answer on the pre-triage sheet (keep, reject, snooze, merge; an implicit `rest keep` is a signal but not an
+  explicit one). Per item a verdict outranks a sheet answer. Predicting snoozes or rejects earns nothing.
+- **Lose:** unchanged: a person's reject or snooze of a machine pre-triaged finding drops the slice one level and
+  resets its window.
+- **Events:** `{slice, from, to, reason, agreement, n, at}` as above; for an earn event `agreement` carries the
+  window's accept precision and the reason says so.

@@ -15,11 +15,13 @@ import { REF_RE, SAMPLE_KEY, SAMPLE_RESERVED } from './types.mjs';
  *   refs_at_status?: number, types_at_status?: string[], first_run_id: string, last_run_id: string,
  *   first_seen: string, last_push_at: string, reopened: boolean, issue_ref?: string, issue_url?: string,
  *   reason?: string, note?: string, merged_into?: string, decided_by?: string, decided_at?: string, via?: string,
- *   accept_claim?: string, change_kind: 'new' | 'grew' | 'reopened', snooze_until?: string, merge_comment_on?: string
+ *   accept_claim?: string, change_kind: 'new' | 'grew' | 'reopened', snooze_until?: string, merge_comment_on?: string,
+ *   ask?: string
  * }} ProposalRow
- * @typedef {{type: string, ref: string, quote?: string, url?: string, head_sha?: string, added_run_id: string, added_at: string}} EvidenceRow
+ * @typedef {{type: string, ref: string, quote?: string, url?: string, head_sha?: string, added_run_id: string, added_at: string, ekey?: string}} EvidenceRow
+ *   `ekey` = the evidence key (shared `evidenceKey`), which keys the record's `evidence_roles`.
  * @typedef {{project_key: string, repo_url?: string, jira_project_key?: string, issue_type_id?: string, created_at: string, created_by?: string,
- *   delegate_until?: string, delegate_accepts_per_day?: number, delegate_rejects_per_day?: number}} InboxRow
+ *   delegate_until?: string, delegate_accepts_per_day?: number, delegate_rejects_per_day?: number, blind_verdicts?: true}} InboxRow
  *   `created_by` = the decider (forge:<accountId>) whose first push created it; absent before migration v018.
  *   `delegate_*` = the delegation set in Settings (core/delegate.mjs); absent when off, and before v032-v034.
  */
@@ -238,6 +240,7 @@ const toInbox = (r) => /** @type {InboxRow} */ (omitAbsent({
   project_key: String(r.project_key), repo_url: r.repo_url, jira_project_key: r.jira_project_key,
   issue_type_id: r.issue_type_id, created_at: String(r.created_at), created_by: r.created_by,
   delegate_until: r.delegate_until ?? undefined,
+  blind_verdicts: Number(r.blind_verdicts) === 1 ? true : undefined,
   delegate_accepts_per_day: r.delegate_accepts_per_day === null || r.delegate_accepts_per_day === undefined ? undefined : Number(r.delegate_accepts_per_day),
   delegate_rejects_per_day: r.delegate_rejects_per_day === null || r.delegate_rejects_per_day === undefined ? undefined : Number(r.delegate_rejects_per_day),
 }));
@@ -332,8 +335,27 @@ export function toProposal(r) {
     last_push_at: String(r.last_push_at), reopened: Number(r.reopened) === 1, issue_ref: r.issue_ref,
     issue_url: r.issue_url, reason: r.reason, note: r.note, merged_into: r.merged_into, decided_by: r.decided_by,
     decided_at: r.decided_at, via: r.via, accept_claim: r.accept_claim, change_kind: r.change_kind,
-    snooze_until: r.snooze_until, merge_comment_on: r.merge_comment_on,
+    snooze_until: r.snooze_until, merge_comment_on: r.merge_comment_on, ask: r.ask,
   }));
+}
+
+/**
+ * The newest answer (a `done` or `blocked` work report) to each item's current ask: one made at or after the decision
+ * that asked (`decided_at`). One read; items without an ask are not looked up.
+ * @param {Db} db
+ * @param {ProposalRow[]} ps
+ * @returns {Promise<Map<number, Row>>}
+ */
+export async function askAnswersOf(db, ps) {
+  const asked = ps.filter((p) => p.ask && p.decided_at);
+  if (!asked.length) return new Map();
+  const rows = await db.query(
+    `SELECT * FROM work_reports WHERE proposal_id IN (${asked.map(() => '?').join(', ')}) AND status IN ('done', 'blocked') ORDER BY id`, asked.map((p) => p.id));
+  const since = new Map(asked.map((p) => [p.id, String(p.decided_at)]));
+  /** @type {Map<number, Row>} */
+  const out = new Map();
+  for (const r of rows) if (String(r.at) >= String(since.get(Number(r.proposal_id)))) out.set(Number(r.proposal_id), r);
+  return out;
 }
 
 /**
@@ -403,8 +425,37 @@ export async function findProposal(db, ref) {
 /** @param {Row} r @returns {EvidenceRow} */
 const toEvidence = (r) => /** @type {EvidenceRow} */ (omitAbsent({
   type: String(r.type), ref: String(r.ref), quote: r.quote, url: r.url, head_sha: r.head_sha,
-  added_run_id: String(r.added_run_id), added_at: String(r.added_at),
+  added_run_id: String(r.added_run_id), added_at: String(r.added_at), ekey: r.ekey ?? undefined,
 }));
+
+/** The key of one evidence item in a record's `evidence_roles`. @param {string} type @param {string} ekey */
+export const roleKey = (type, ekey) => `${type}\n${ekey}`;
+
+/**
+ * The done role of each pushed code/doc item that carries one (evidence roles, forge-mcp-2 additive `role`), keyed
+ * roleKey(type, evidence key), or undefined when none does. Kept in `record_json` as `evidence_roles`, which every
+ * push rewrites, so a corrected role replaces the old one; the append-only evidence rows never hold it. Pure.
+ * @param {unknown} items
+ * @returns {Record<string, string> | undefined}
+ */
+export function evidenceRoles(items) {
+  if (!Array.isArray(items)) return undefined;
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const e of items) if (e && typeof e.role === 'string') out[roleKey(e.type, evidenceKey(e).key)] ??= e.role;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * The role `roles` (a record's `evidence_roles`) gives one stored evidence row, or undefined.
+ * @param {Record<string, string> | undefined} roles
+ * @param {EvidenceRow} e
+ * @returns {'change' | 'keep' | undefined}
+ */
+export const roleOf = (roles, e) => {
+  const r = roles && e.ekey !== undefined ? roles[roleKey(e.type, e.ekey)] : undefined;
+  return r === 'change' || r === 'keep' ? r : undefined;
+};
 
 /**
  * Every evidence row of a proposal, oldest first.

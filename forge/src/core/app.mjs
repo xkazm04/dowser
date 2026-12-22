@@ -2,19 +2,19 @@
 // The one dispatch door (mcp-tools: "Schemas are contracts; enforcement is the server's"): every MCP tool,
 // resolver and Rovo action passes through here, which checks the caller, validates, runs the core and turns a
 // failure into `{error, message}`. Forge-free: index.js supplies the Deps and the caller's accountId.
-import { getProposal, bylineForPage, inboxSummaries, listInbox, panelForIssue } from './cards.mjs';
+import { cardOf, getProposal, bylineForPage, inboxSummaries, listInbox, panelForIssue } from './cards.mjs';
 import { mapData, pushAreas } from './areas.mjs';
 import { pushProposals } from './push.mjs';
 import { observed, recordCall } from './observe.mjs';
-import { loadSample, removeSample, setupStatus } from './sample.mjs';
+import { loadSample, nextSample, removeSample, setupStatus } from './sample.mjs';
 import { outcomeRecord, reflectData, reflectSync, ruleDecide } from './reflect.mjs';
 import { memoryPull } from './memory.mjs';
 import { workGet, workList, workReport } from './work.mjs';
 import { draftFix } from './doc-drift.mjs';
-import { sourcesGoals, sourcesPages, sourcesTickets } from './sources.mjs';
+import { relatedIssues, sourcesGoals, sourcesPages, sourcesTickets } from './sources.mjs';
 import { directionGet, directionSet, directionTool } from './direction.mjs';
 import { getInbox, isSampleKey } from './store.mjs';
-import { accept, deciderOf, merge, pullVerdicts, record, reject, snooze } from './verdicts.mjs';
+import { accept, deciderOf, merge, mergeTarget, pullVerdicts, record, reject, snooze } from './verdicts.mjs';
 import { DELEGATE, VERBS, delegationInput, recordVerdicts } from './delegate.mjs';
 import { accessFor } from './access.mjs';
 import { AUDIT, ticketCheck } from './audit/index.mjs';
@@ -107,16 +107,18 @@ async function openAccept(d, acc, ref, jiraProjectKey) {
 
 /**
  * Merge: the item must be openable; the target is either another item (which must be openable too; `merge`
- * keeps it in the same inbox) or a Jira issue the caller may comment on.
- * @param {Access} acc @param {unknown} ref @param {unknown} into
+ * keeps it in the same inbox) or a Jira issue the caller may comment on. `target` (`jira` | `item`, optional) says
+ * which, as `merge` reads it (verdicts.mjs mergeTarget).
+ * @param {Access} acc @param {unknown} ref @param {unknown} into @param {unknown} [target]
  */
-async function openMerge(acc, ref, into) {
-  if (typeof ref !== 'string') return { ref, into };
+async function openMerge(acc, ref, into, target = undefined) {
+  if (typeof ref !== 'string') return { ref, into, target };
   const p = await acc.proposal(ref);
-  if (typeof into !== 'string') return { ref: p.ref, into };
-  if (!REF_RE.test(into) && !FP_RE.test(into) && ISSUE_KEY_RE.test(into)) await needJira(acc, 'ADD_COMMENTS', { issueKey: into });
-  else if (REF_RE.test(into) || FP_RE.test(into)) return { ref: p.ref, into: (await acc.proposal(into)).ref };
-  return { ref: p.ref, into };
+  if (typeof into !== 'string') return { ref: p.ref, into, target };
+  const kind = mergeTarget(into.trim(), target);
+  if (kind === 'jira') await needJira(acc, 'ADD_COMMENTS', { issueKey: into.trim() });
+  else if (REF_RE.test(into) || FP_RE.test(into)) return { ref: p.ref, into: (await acc.proposal(into)).ref, target };
+  return { ref: p.ref, into, target };
 }
 
 /**
@@ -176,8 +178,15 @@ const TOOLS = {
   dowser_verdicts_record: verdictsRecord,
 };
 
-/** @param {string} accountId @param {Via} via */
-const who = (accountId, via) => ({ by: deciderOf(accountId), via });
+/**
+ * The decider of an inbox resolver call. `blind` (optional, a boolean the inbox sends): whether the person decided with
+ * Dowser's prediction sealed; anything else is `bad-input`.
+ * @param {string} accountId @param {Via} via @param {unknown} [blind]
+ */
+const who = (accountId, via, blind = undefined) => {
+  if (blind !== undefined && typeof blind !== 'boolean') throw new AppError('bad-input', 'blind must be true or false');
+  return blind === undefined ? { by: deciderOf(accountId), via } : { by: deciderOf(accountId), via, blind };
+};
 
 /**
  * A missing user grant for an as-user call: @forge/api `NeedsAuthenticationError`, whose `name` is
@@ -276,11 +285,17 @@ export const RESOLVERS = {
   'proposal.get': async (d, p, _, __, acc) => getProposal(d, (await acc.proposal(needStr(p, 'ref'))).ref),
   'verdict.accept': async (d, p, id, via, acc) => {
     const ref = await openAccept(d, acc, needStr(p, 'ref'), optStr(p, 'jira_project_key'));
-    return accept(d, { ref, jira_project_key: optStr(p, 'jira_project_key'), issue_type_id: optStr(p, 'issue_type_id'), note: p.note }, who(id, via));
+    return accept(d, { ref, jira_project_key: optStr(p, 'jira_project_key'), issue_type_id: optStr(p, 'issue_type_id'), note: p.note, revision: p.revision }, who(id, via, p.blind));
   },
-  'verdict.reject': async (d, p, id, via, acc) => reject(d, { refs: await openRefs(acc, p.refs), reason: p.reason, note: p.note }, who(id, via)),
-  'verdict.snooze': async (d, p, id, via, acc) => snooze(d, { refs: await openRefs(acc, p.refs), note: p.note, until: p.until }, who(id, via)),
-  'verdict.merge': async (d, p, id, via, acc) => merge(d, await openMerge(acc, p.ref, p.into), who(id, via)),
+  'verdict.reject': async (d, p, id, via, acc) => reject(d, { refs: await openRefs(acc, p.refs), reason: p.reason, note: p.note }, who(id, via, p.blind)),
+  'verdict.snooze': async (d, p, id, via, acc) => snooze(d, { refs: await openRefs(acc, p.refs), note: p.note, until: p.until, ask: p.ask }, who(id, via, p.blind)),
+  'verdict.merge': async (d, p, id, via, acc) => merge(d, await openMerge(acc, p.ref, p.into, p.target), who(id, via, p.blind)),
+  // "Possibly already in Jira" (core/sources.mjs): read-only; the search runs as the caller, in the inbox's Jira project
+  'jira.related': async (d, p, _, __, acc) => {
+    const item = await acc.proposal(needStr(p, 'ref'));
+    const card = await cardOf(d.db, item);
+    return relatedIssues(d, { title: item.title, topic: item.record.topic, evidence: card.evidence }, (await getInbox(d.db, item.project_key))?.jira_project_key);
+  },
   'settings.get': async (d, _, __, ___, acc) => ({ inboxes: await inboxSummaries(d.db, await acc.visibleKeys()) }),
   'settings.set': (d, p, _, __, acc) => setSettings(d, p, acc),
   'jira.projects': async (d) => {
@@ -290,13 +305,12 @@ export const RESOLVERS = {
       throw new AppError('unavailable', `Jira did not list projects (${errTag(e)})`);
     }
   },
-  // The panel shows an item only to someone who may open its inbox; anyone else sees the empty panel.
+  // The panel shows an item, and each finding merged into the issue, only to someone who may open its inbox (filtered
+  // before anything is read into the answer); anyone who may open none of them sees the empty panel.
   'panel.forIssue': async (d, p, _, __, acc) => {
     const key = needStr(p, 'issue_key');
     if (!ISSUE_KEY_RE.test(key)) throw new AppError('bad-input', `${key} is not a Jira issue key`);
-    const out = await panelForIssue(d, key);
-    if (out.card && !(await acc.visibleAmong([out.card.project_key])).length) return { history: [] };
-    return out;
+    return panelForIssue(d, key, (keys) => acc.visibleAmong(keys));
   },
   'map.data': async (d, p, _, __, acc) => { await openProject(acc, p); return mapData(d.db, needStr(p, 'project_key')); },
   // Permissions are asked only for the inboxes the page's items sit in. The sample stays out of a byline unless it is
@@ -316,6 +330,8 @@ export const RESOLVERS = {
   // like any inbox; remove is for the person who loaded it or a Jira admin.
   'sample.load': (d, _, id) => loadSample(d, id),
   'sample.remove': (d, _, id) => removeSample(d, id),
+  // the sample's second act: replay the next bundled later scan onto the judge's decisions (core/sample.mjs)
+  'sample.next': (d, _, id) => nextSample(d, id),
   'setup.status': (d) => setupStatus(d),
   // The backlog check (core/audit): each entry checks its own access through `acc`.
   'audit.options': (d, p, id, _, acc) => AUDIT['audit.options'](d, p, id, acc),
@@ -348,7 +364,9 @@ async function setSettings(d, p, acc) {
   const projectKey = needStr(p, 'project_key');
   const withTarget = p.jira_project_key !== undefined || p.issue_type_id !== undefined;
   const withDelegate = DELEGATE_KEYS.some((k) => p[k] !== undefined);
-  if (!withTarget && !withDelegate) throw new AppError('bad-input', 'settings.set takes jira_project_key and issue_type_id, the delegate_* fields, or both');
+  const withBlind = p.blind_verdicts !== undefined;
+  if (withBlind && typeof p.blind_verdicts !== 'boolean') throw new AppError('bad-input', 'blind_verdicts must be true or false');
+  if (!withTarget && !withDelegate && !withBlind) throw new AppError('bad-input', 'settings.set takes jira_project_key and issue_type_id, the delegate_* fields, or both; blind_verdicts may go alone or with either');
   const delegation = withDelegate ? delegationInput(p, d.now()) : undefined;
   if (delegation && isSampleKey(projectKey)) throw new AppError('bad-input', `${SAMPLE_KEY} takes no delegated triage`);
   /** @type {[string, string] | undefined} */
@@ -370,6 +388,8 @@ async function setSettings(d, p, acc) {
   if (delegation) {
     await d.db.exec('UPDATE inboxes SET delegate_until = ?, delegate_accepts_per_day = ?, delegate_rejects_per_day = ? WHERE project_key = ?', [...delegation, projectKey]);
   }
+  // blind verdicts (L2): the inbox seals Dowser's predicted verdict until the person shows it; off = NULL
+  if (withBlind) await d.db.exec('UPDATE inboxes SET blind_verdicts = ? WHERE project_key = ?', [p.blind_verdicts ? 1 : null, projectKey]);
   const inbox = (await inboxSummaries(d.db, [projectKey]))[0];
   return { inbox: /** @type {import('./types.mjs').InboxSummary} */ (inbox) };
 }

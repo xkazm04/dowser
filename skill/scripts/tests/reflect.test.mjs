@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { KINDS, candidate, gitRepo, removeDir, tempDir } from './_fixture.mjs';
-import { openStore, propose, runStart } from '../lib/store.mjs';
+import { USER_VERSION, openStore, propose, runStart } from '../lib/store.mjs';
 import { exportOffers, ingestReflect, outcomeCounts, outcomeNotes, outcomesOf } from '../lib/reflect.mjs';
 import { callTool, emptyBackend, TOOLS } from '../../../tools/mock-forge-mcp.mjs';
 
@@ -88,14 +88,16 @@ function rows(sql) {
 test('setup: three same-reason rejections offer a rule; `reflect export` is read-only and shapes the tool arguments', () => {
   const init = cli('init');
   assert.equal(init.code, 0, init.stderr);
-  assert.equal(init.out.user_version, 8);
+  assert.equal(init.out.user_version, USER_VERSION);
   projectKey = init.out.project_key;
   runId = cli('run', 'start', '--mode', 'full').out.run_id;
   const lines = [
     ...['onboarding tour', 'onboarding checklist', 'skip onboarding'].map((topic, i) => candidate({
       lens: 'opportunity', kind: 'missing-capability', topic, anchors: [`src/onb-${i}.js`], title: `Onboarding idea ${i}`, evidence: [CODE],
+      predicted_verdict: 'reject', predicted_why: 'onboarding is not where the product is going',
     })),
-    candidate({ lens: 'security-cra', kind: 'secret-exposure', topic: 'plaintext password', title: 'Password compared in plaintext', evidence: [CODE] }),
+    candidate({ lens: 'security-cra', kind: 'secret-exposure', topic: 'plaintext password', title: 'Password compared in plaintext', evidence: [CODE],
+      predicted_verdict: 'accept', predicted_why: 'a direct quote of a plaintext compare' }),
   ];
   writeFileSync(join(work, 'c.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
   const p = cli('propose', '--run', runId, '--file', join(work, 'c.jsonl'));
@@ -110,9 +112,10 @@ test('setup: three same-reason rejections offer a rule; `reflect export` is read
   const bare = cli('reflect', 'export').out;
   assert.deepEqual(Object.keys(bare).sort(), ['project_key', 'rules_json', 'trust_json'], 'rules_json sent when nothing is offered');
   assert.equal(bare.rules_json, '[]', 'an empty list, so a call with no tool name still routes to reflect');
-  // three human rejects of predicted cards: the slice has history, so its trust goes to the Learning tab
+  // three human rejects: the slice has history, so its trust goes to the Learning tab (n 0: predicted rejects are
+  // not in the accept-precision window; coverage says all three carried a prediction)
   const trust = JSON.parse(bare.trust_json);
-  assert.deepEqual(trust.slices.map((/** @type {any} */ s) => [s.slice, s.level, s.ceiling, s.n]), [['product|opportunity|-|S', 0, 1, 3]]);
+  assert.deepEqual(trust.slices.map((/** @type {any} */ s) => [s.slice, s.level, s.ceiling, s.n, s.coverage]), [['product|opportunity|-|-', 0, 1, 0, 1]]);
   assert.deepEqual(trust.events, [], 'no level change yet');
 
   const offers = cli('rules', 'offer').out.offers;
@@ -125,7 +128,9 @@ test('setup: three same-reason rejections offer a rule; `reflect export` is read
   assert.equal(ex.out.project_key, projectKey);
   const sent = JSON.parse(ex.out.rules_json);
   assert.equal(sent.length, 1);
-  assert.deepEqual(Object.keys(sent[0]).sort(), ['id', 'lens', 'offered_at', 'text', 'titles']);
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['id', 'kind', 'lens', 'match', 'offered_at', 'text', 'titles']);
+  assert.deepEqual(sent[0].match, { lens: 'opportunity', tokens: ['onboarding'] });
+  assert.equal(sent[0].kind, 'exclude');
   assert.equal(sent[0].id, offer.id);
   assert.equal(sent[0].lens, 'opportunity');
   assert.equal(sent[0].text, offer.text);

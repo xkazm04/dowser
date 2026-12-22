@@ -3,12 +3,14 @@
 // candidate line into a running run, with the resurfacing rule), move (the compare-and-set status move), and the
 // snooze date helpers (untilProblem, wakeSnoozed, withSnoozeUntil). Imports store-core.mjs, never runs.mjs.
 import {
-  DECIDER_RE, DowserError, MoveRefused, STATUSES,
-  canMove, deciderAllowed, decisionProblem, isOneOf, resurfaces, validateCandidate,
+  DECIDER_RE, DowserError, MoveRefused, QUOTED_TYPES, STATUSES,
+  canMove, deciderAllowed, decisionProblem, heldBy, isOneOf, resurfaces, validateCandidate,
 } from './model.mjs';
-import { evidenceKey, fingerprint, normalizeAnchor, normalizeTopic } from './fingerprint.mjs';
+import { nearHeld, predicatesFor, tallyKnown } from './rulebook.mjs';
+import { evidenceKey, fingerprint, normalizeAnchor, normalizeTopic, squash } from './fingerprint.mjs';
 import { SYSTEM_DECIDER, clean, localDate, now, requireRunning, sql, tx } from './store-core.mjs';
-import { closestPrecedent, predictionOf, scoreOf } from './predict.mjs';
+import { closestPrecedent, predictionOf, ruleTokens, scoreOf } from './predict.mjs';
+import { validateChecks } from './checks.mjs';
 
 /** @import { Db, Row, EvidenceSnapshot, ProposeResult } from './store-core.mjs' */
 
@@ -123,9 +125,62 @@ export function assertedEvidence(db, fp) {
   /** @type {Row[]} */
   const out = [];
   for (const a of /** @type {Row[]} */ (JSON.parse(p.asserted_json))) {
+    // a source quote propose refused (not in the fetched text) has no row: it comes back marked, so verify drops the card
+    if (a.quote_failed === true) { out.push({ type: a.type, ref: a.ref, key: a.key, quote_failed: true }); continue; }
     const row = /** @type {Row | undefined} */ (get.get(fp, a.type, a.key));
     if (row) out.push(/** @type {Row} */ (clean({ ...row, ref: a.ref, line: a.line ?? null })));
   }
+  return out;
+}
+
+/** The source types whose `quote` is checked against the text the run fetched (sourceQuote). */
+export const QUOTED_SOURCE_TYPES = /** @type {const} */ (['ticket', 'page', 'goal']);
+
+/**
+ * Whether a ticket, page or goal quote is in the text this run fetched for that ref (`sources_cache` title or body,
+ * both whitespace-squashed, the quote a literal substring of one): `found`, `not-found`, or `not-cached` when the
+ * run holds no row for the ref (verify reports that as ref-not-ingested).
+ * @param {Db} db
+ * @param {string} runId
+ * @param {string} type
+ * @param {string} ref
+ * @param {string} quote
+ * @returns {'found' | 'not-found' | 'not-cached'}
+ */
+export function sourceQuote(db, runId, type, ref, quote) {
+  const row = /** @type {Row | undefined} */ (db.prepare('SELECT title, body FROM sources_cache WHERE run_id = ? AND type = ? AND ref = ?').get(runId, type, ref.trim()));
+  if (!row) return 'not-cached';
+  const q = squash(quote);
+  return [row.title, row.body].some((t) => typeof t === 'string' && squash(t).includes(q)) ? 'found' : 'not-found';
+}
+
+/**
+ * The done checks the fingerprint's newest check set asserted (lib/checks.mjs), in their order; empty when no line
+ * carried any. A propose line with `checks` writes a new set; a line without the key keeps the last one.
+ * @param {Db} db
+ * @param {string} fp
+ * @returns {import('./checks.mjs').DoneCheck[]}
+ */
+export function assertedChecks(db, fp) {
+  const rows = /** @type {Row[]} */ (db.prepare(
+    'SELECT spec_json FROM checks WHERE fp = ? AND line_no = (SELECT MAX(line_no) FROM checks WHERE fp = ?) ORDER BY idx',
+  ).all(fp, fp));
+  return rows.map((r) => JSON.parse(String(r.spec_json)));
+}
+
+/**
+ * The done role of each code/doc evidence row the newest propose line asserted, keyed `<type>0000<key>` (rows with
+ * no role, and rows an earlier line carried, are absent: today's rule applies to them).
+ * @param {Db} db
+ * @param {string} fp
+ * @returns {Map<string, string>}
+ */
+export function rolesOfCard(db, fp) {
+  const p = /** @type {Row | undefined} */ (db.prepare('SELECT asserted_json FROM proposals WHERE fp = ?').get(fp));
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  if (!p) return out;
+  for (const a of /** @type {Row[]} */ (JSON.parse(p.asserted_json))) if (typeof a.role === 'string') out.set(`${a.type}\u0000${a.key}`, a.role);
   return out;
 }
 
@@ -159,18 +214,39 @@ export { resurfaces } from './model.mjs';
  *  - an invalid candidate: `invalid:<why>`; nothing is written.
  *  - a line without `predicted_verdict` (the lens worker's verdict is mandatory, SKILL.md section 5 step 6) is
  *    still taken, with `warning: 'no-predicted-verdict'` on its result; a re-propose without one keeps the judge's
- *    verdict an earlier line of the same fp recorded (only a store-derived `:memory` prediction is recomputed).
+ *    verdict an earlier line of the same fp recorded (only a store-derived `:memory` prediction is recomputed); with
+ *    no judge verdict and no precedent the card carries no prediction (absent, never a store-made `defer`).
+ *  - each code/doc row should carry the judge's own `role` (references/cards.md "Done roles"); a row without one takes
+ *    the pack default and is counted as `roles_defaulted: n` on the result. A count, never a refusal, so an older line
+ *    re-proposed without roles still lands.
  *  - a `category` the lens may not set (product -> technical, predict.mjs categoryOf) is stored as the lens default
  *    and reported as `clamped: {category: {asked, stored}}` on the result.
  * Card text is refreshed only while the item is a `candidate` (a verified/pushed card is what a person saw).
+ *  - a NEW card an accepted rule or the run's direction exclude matches (rulebook.mjs, model.mjs heldBy) is stored
+ *    with `held_by` and answers `held` with `held_by`: outbox never sends it, the sheet lists it in one line, and a
+ *    person's keep there is an overrule. A security-cra card is never held: it answers `created` with `flagged_by`.
  * @param {Db} db
  * @param {string} runId
  * @param {unknown} input
- * @param {{kinds: Record<string, readonly string[]>, versions?: Record<string, string>}} opts
+ * Evidence roles: each code/doc row of the line is asserted with its done role (`asserted_json` `role`): the line's own
+ * `role` (`role_by: judge`), else the lens pack's default for its type (`opts.roles`, `role_by: pack`), else none
+ * (today's rule). The role lives in `asserted_json`, which the newest line rewrites, never on the append-only evidence
+ * row, so a re-propose with a corrected role corrects it.
+ * @param {{kinds: Record<string, readonly string[]>, versions?: Record<string, string>, roles?: Record<string, Partial<Record<string, string>>>}} opts
  * @returns {ProposeResult}
  */
-export function propose(db, runId, input, { kinds, versions }) {
+export function propose(db, runId, input, { kinds, versions, roles }) {
   const run = requireRunning(db, runId);
+  // done checks are a store-side field (dowser-proposal/2 on the wire is unchanged): split off and validated apart
+  /** @type {import('./checks.mjs').DoneCheck[] | undefined} */
+  let checks;
+  if (input && typeof input === 'object' && !Array.isArray(input) && 'checks' in input) {
+    const { checks: raw, ...rest } = /** @type {Record<string, unknown>} */ (input);
+    const vc = validateChecks(raw);
+    if (!vc.ok) return { result: `invalid:${vc.why}` };
+    checks = vc.value;
+    input = rest;
+  }
   const v = validateCandidate(input);
   if (!v.ok) return { result: `invalid:${v.why}` };
   const c = v.value;
@@ -196,9 +272,12 @@ export function propose(db, runId, input, { kinds, versions }) {
   const judged = c.predicted_verdict === undefined
     ? /** @type {Row | undefined} */ (db.prepare("SELECT predicted_verdict, predicted_why, predicted_by FROM proposals WHERE fp = ? AND predicted_verdict IS NOT NULL AND predicted_by NOT LIKE '%:memory'").get(fp))
     : undefined;
+  /** code/doc rows of this line that carried no role of their own (the pack default, or none, applies to them) */
+  let defaulted = 0;
   /** @param {ProposeResult} r @returns {ProposeResult} */
   const flag = (r) => {
-    const w = c.predicted_verdict === undefined ? { ...r, warning: /** @type {const} */ ('no-predicted-verdict') } : r;
+    const w0 = c.predicted_verdict === undefined ? { ...r, warning: /** @type {const} */ ('no-predicted-verdict') } : r;
+    const w = defaulted > 0 && !String(w0.result).startsWith('invalid:') ? { ...w0, roles_defaulted: defaulted } : w0;
     // an asked category the lens may not have is reported on every line that carried it, invalid ones excepted
     return s.clamped && !String(w.result).startsWith('invalid:') ? { ...w, clamped: { category: s.clamped } } : w;
   };
@@ -216,7 +295,7 @@ export function propose(db, runId, input, { kinds, versions }) {
   };
   const SCORED = ['impact', 'impact_why', 'risk', 'category', 'score', 'score_parts_json', 'predicted_verdict', 'predicted_why', 'predicted_by'];
   /** @type {(import('node:sqlite').SQLInputValue)[]} */
-  const scored = SCORED.map((k) => /** @type {any} */ (card)[k]);
+  const scored = SCORED.map((k) => sql(/** @type {any} */ (card)[k]));
 
   return flag(tx(db, () => {
     const at = now();
@@ -230,13 +309,28 @@ export function propose(db, runId, input, { kinds, versions }) {
       for (const e of c.evidence) {
         const k = evidenceKey(e);
         const id = `${e.type}\u0000${k.key}`;
-        asserted.set(id, clean({ type: e.type, key: k.key, ref: e.ref.trim(), line: k.line }) ?? {});
+        // a ticket/page/goal quote not in the text this run fetched is not appended, so it cannot hold the evidence key
+        // against a corrected re-propose; it is asserted as failed and verify drops the card (verify-failed:<type>:<ref>)
+        if (e.quote !== undefined && isOneOf(QUOTED_SOURCE_TYPES, e.type) && sourceQuote(db, runId, e.type, e.ref, e.quote) === 'not-found') {
+          asserted.set(id, { type: e.type, key: k.key, ref: e.ref.trim(), quote_failed: true });
+          continue;
+        }
+        if (e.role === undefined && isOneOf(QUOTED_TYPES, e.type)) defaulted++;
+        const role = e.role ?? roles?.[c.lens]?.[e.type];
+        asserted.set(id, clean({ type: e.type, key: k.key, ref: e.ref.trim(), line: k.line, role, role_by: role === undefined ? undefined : e.role !== undefined ? 'judge' : 'pack' }) ?? {});
         if (known.has(id)) continue;
         ins.run(fp, runId, e.type, e.ref.trim(), k.key, sql(k.path), sql(k.line), sql(e.quote), sql(e.url), at);
         known.add(id);
         added++;
       }
       db.prepare('UPDATE proposals SET asserted_json = ? WHERE fp = ?').run(JSON.stringify([...asserted.values()]), fp);
+      // a line repeating the asserted set adds no rows
+      if (checks && JSON.stringify(assertedChecks(db, fp)) !== JSON.stringify(checks)) {
+        const prev = /** @type {Row} */ (db.prepare('SELECT COALESCE(MAX(line_no), 0) AS n FROM checks WHERE fp = ?').get(fp));
+        const line = Number(prev.n) + 1;
+        const insCheck = db.prepare('INSERT INTO checks (fp, run_id, line_no, idx, kind, spec_json, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        checks.forEach((ck, i) => insCheck.run(fp, runId, line, i, ck.kind, JSON.stringify(ck), at));
+      }
       return added;
     };
     const refreshCard = () => db.prepare(`UPDATE proposals SET title = ?, rationale = ?, body = ?, effort_json = ?, confidence = ?,
@@ -246,19 +340,28 @@ export function propose(db, runId, input, { kinds, versions }) {
         card.doc_impact_json, card.delivery_risk_json, card.provenance_json, card.artifacts_json, ...scored, at, fp);
 
     if (!existing) {
+      // a team's no binds here: an accepted rule or a direction exclude holds the new card back (security is only flagged)
+      const rule = heldBy({ lens: c.lens, tokens: ruleTokens(normalizeTopic(c.topic)), anchors }, predicatesFor(db, { lens: c.lens, runId, today: localDate() }));
+      const held = rule !== undefined && c.lens !== 'security-cra' ? rule : undefined;
       db.prepare(`INSERT INTO proposals (fp, lens, kind, topic, anchors_json, title, rationale, body, effort_json, confidence,
-          confidence_why, doc_impact_json, delivery_risk_json, provenance_json, artifacts_json, ${SCORED.join(', ')}, status, first_run_id, last_run_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SCORED.map(() => '?').join(', ')}, 'candidate', ?, ?, ?, ?)`)
+          confidence_why, doc_impact_json, delivery_risk_json, provenance_json, artifacts_json, ${SCORED.join(', ')}, status, first_run_id, last_run_id, created_at, updated_at, held_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SCORED.map(() => '?').join(', ')}, 'candidate', ?, ?, ?, ?, ?)`)
         .run(fp, c.lens, c.kind, normalizeTopic(c.topic), JSON.stringify(anchors), card.title, card.rationale, card.body,
           card.effort_json, card.confidence, card.confidence_why, card.doc_impact_json, card.delivery_risk_json,
-          card.provenance_json, card.artifacts_json, ...scored, runId, runId, at, at);
+          card.provenance_json, card.artifacts_json, ...scored, runId, runId, at, at, sql(held));
       const added = addEvidence();
       appendTransition(db, { fp, from: undefined, to: 'candidate', by: SYSTEM_DECIDER, at, runId });
-      return /** @type {ProposeResult} */ (clean({ result: 'created', fp, added, status: 'candidate', note }));
+      // re-worded known work (S2): the held-back cards this new one strictly looks like, named at propose
+      const near = held ? [] : nearHeld(db, { fp, lens: c.lens, topic: normalizeTopic(c.topic), anchors });
+      tallyKnown(db, runId, c.lens, { near: { fp, held: near } });
+      if (held) return /** @type {ProposeResult} */ (clean({ result: 'held', fp, added, status: 'candidate', held_by: held, note }));
+      return /** @type {ProposeResult} */ (clean({ result: 'created', fp, added, status: 'candidate', flagged_by: rule, near_held: near.length ? near : undefined, note }));
     }
 
     const status = String(existing.status);
     const added = addEvidence();
+    /** @param {ProposeResult} r @returns {ProposeResult} */
+    const tallied = (r) => { tallyKnown(db, runId, c.lens, { suppressed: r.result === 'suppressed' }); return r; };
     db.prepare('UPDATE proposals SET last_run_id = ?, updated_at = ? WHERE fp = ?').run(runId, at, fp);
 
     if (status === 'snoozed' || status === 'rejected' || status === 'dropped') {
@@ -267,14 +370,14 @@ export function propose(db, runId, input, { kinds, versions }) {
       const r = resurfaces(status, then, nowSnap);
       if (!r.resurface) {
         const stays = status === 'dropped' ? (added > 0 ? 'evidence-grew' : 'duplicate') : 'suppressed';
-        return /** @type {ProposeResult} */ (clean({ result: stays, fp, added, status, note }));
+        return tallied(/** @type {ProposeResult} */ (clean({ result: stays, fp, added, status, note })));
       }
       move(db, fp, 'candidate', { from: status, by: SYSTEM_DECIDER, note: `resurfaced:${r.rule}`, runId });
       refreshCard();
-      return /** @type {ProposeResult} */ (clean({ result: 'evidence-grew', fp, added, status: 'candidate', resurfaced: { from: status, rule: r.rule }, note }));
+      return tallied(/** @type {ProposeResult} */ (clean({ result: 'evidence-grew', fp, added, status: 'candidate', resurfaced: { from: status, rule: r.rule }, note })));
     }
     if (status === 'candidate') refreshCard();
-    return /** @type {ProposeResult} */ (clean({ result: added > 0 ? 'evidence-grew' : 'duplicate', fp, added, status, note }));
+    return tallied(/** @type {ProposeResult} */ (clean({ result: added > 0 ? 'evidence-grew' : 'duplicate', fp, added, status, note })));
   }));
 }
 

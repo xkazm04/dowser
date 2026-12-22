@@ -1,17 +1,18 @@
 // Learning: a digest first. Top: a few plain sentences written from the data. Then "Needs you": the rule
 // offers and the accepted items waiting for a rating, as an action queue with inline controls. Then the charts and
-// tables as supporting detail. Data: `reflect.data`; writes: `rule.decide`, `outcome.record`.
+// tables as supporting detail. Then "Rules in force": the accepted rules, the ones people keep overruling first, each
+// with a Retire button a person confirms. Data: `reflect.data`; writes: `rule.decide`, `outcome.record`.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '../../api.js';
 import { Button, ErrorState, Lozenge, SectionMessage, useAsync } from '../../components/ui.jsx';
 import { PageBar } from '../../components/PageBar.jsx';
 import { EmptyArt } from '../../components/Brand.jsx';
 import {
-  LENS_LABELS, RATINGS, RATING_APPEARANCE, RATING_LABELS, REASON_LABELS, STATUS_APPEARANCE, STATUS_LABELS,
-  formatDate, formatDay, plural,
+  LENS_LABELS, RATINGS, RATING_APPEARANCE, RATING_LABELS, REASON_LABELS, STATUS_APPEARANCE, STATUS_LABELS, VERDICT_LABELS,
+  deciderName, formatDate, formatDay, plural,
 } from '../../components/labels.js';
 import { BarTrend, HBars, StackedBar } from './charts.jsx';
-import { readDupRate, readyToRate, trustChangeReason, withOutcome, withRule } from './readouts.js';
+import { predictionLine, readDupRate, readyToRate, trustChangeReason, withOutcome, withRule } from './readouts.js';
 import './reflect.css';
 import './learn.css';
 import { LensDot } from '../inbox/parts.jsx';
@@ -54,6 +55,11 @@ export default function Reflect({ context }) {
   }, [inboxes.status, inboxes.data, projectKey]);
   const cw = useCommitWindow();
   const sample = inboxes.status === 'ready' && projectKey !== ALL ? sampleShown(inboxes.data, projectKey) : undefined;
+  // the selected inbox's "Did Dowser call it?" figure, as Body read it: the sample strip says it in one line
+  const [prediction, setPrediction] = useState(/** @type {any} */ (undefined));
+  // bumped after the sample's next scan replays, so the whole tab reads again
+  const [nonce, setNonce] = useState(0);
+  useEffect(() => { setPrediction(undefined); }, [projectKey]);
 
   return (
     <main className="dwr-page">
@@ -69,7 +75,7 @@ export default function Reflect({ context }) {
           </label>
         )}
       </PageBar>
-      {sample && <SampleStrip inbox={sample} context={context} notify={cw.notify} onRemoved={() => { setProjectKey(''); inboxes.reload(); }} />}
+      {sample && <SampleStrip inbox={sample} context={context} notify={cw.notify} prediction={prediction} onRemoved={() => { setProjectKey(''); inboxes.reload(); }} onNext={() => { inboxes.reload(); setNonce((n) => n + 1); }} />}
       <h1 className="dwr-page__h1">What Dowser learned</h1>
       {inboxes.status === 'loading' && <div className="dw-skel dw-skel-card" role="status" aria-label="Loading the inboxes" />}
       {inboxes.status === 'error' && <ErrorState what="The inbox list" error={inboxes.error} onRetry={inboxes.reload} />}
@@ -81,7 +87,7 @@ export default function Reflect({ context }) {
         </section>
       )}
       {projectKey === ALL && inboxes.status === 'ready' && <Portfolio inboxes={inboxes.data} onOpen={setProjectKey} />}
-      {projectKey && projectKey !== ALL && <Body key={projectKey} projectKey={projectKey} />}
+      {projectKey && projectKey !== ALL && <Body key={`${projectKey}:${nonce}`} projectKey={projectKey} onPrediction={setPrediction} />}
       <ToastRegion cw={cw} />
     </main>
   );
@@ -175,9 +181,10 @@ function Kpis({ d }) {
   );
 }
 
-function Body({ projectKey }) {
+function Body({ projectKey, onPrediction }) {
   const r = useReflect(projectKey);
   const d = r.data;
+  useEffect(() => { if (r.status === 'ready') onPrediction?.(d?.prediction); }, [r.status, d, onPrediction]);
   // one call feeds the whole page, so one failure reads as one failure, in place of everything it feeds
   if (r.status === 'error') return <ErrorState what="The Learning data" error={r.error} onRetry={r.reload} />;
   return (
@@ -195,6 +202,7 @@ function Body({ projectKey }) {
       </section>
 
       {r.status === 'ready' && <NeedsYou d={d} projectKey={projectKey} onPatch={r.patch} />}
+      {r.status === 'ready' && <RulesInForce rules={d.rules ?? []} projectKey={projectKey} onPatch={r.patch} onReload={r.refresh} />}
 
       <h2 className="dwr-page__sub">Supporting detail</h2>
       <div className="dwr-learn__grid">
@@ -207,8 +215,11 @@ function Body({ projectKey }) {
         <Section id="retro" wide title="Scan retro" hint="How the latest push landed, and how pushes compare." r={r} empty={!d || (d.pushes ?? []).length === 0} emptyText="No push has reached this inbox yet. The retro appears after the first scan.">
           {d && <Retro pushes={d.pushes ?? []} />}
         </Section>
-        <Section id="decided" wide title="Decided rules and recorded outcomes" hint="What you already answered." r={r} empty={!d || ((d.rules ?? []).filter((x) => x.state !== 'offered').length === 0 && (d.outcomes ?? []).length === 0)} emptyText="No rule has been decided and no outcome recorded yet.">
-          {d && <Decided rules={(d.rules ?? []).filter((x) => x.state !== 'offered')} outcomes={d.outcomes ?? []} />}
+        <Section id="decided" wide title="Decided rules and recorded outcomes" hint="What you already answered." r={r} empty={!d || ((d.rules ?? []).filter(endedRule).length === 0 && (d.outcomes ?? []).length === 0)} emptyText="No rule has been declined or retired and no outcome recorded yet.">
+          {d && <Decided rules={(d.rules ?? []).filter(endedRule)} outcomes={d.outcomes ?? []} />}
+        </Section>
+        <Section id="calls" wide title="Did Dowser call it?" hint="Each accept, reject and snooze a person made, scored against the verdict the scan predicted for that card at that moment. Merges and a delegate's verdicts are left out, and the prediction is never part of the decision bar." r={r} empty={!d || !d.prediction} emptyText="Nothing scored yet. A figure appears after you decide a card that carries the scan's predicted verdict.">
+          {d?.prediction && <Calls prediction={d.prediction} />}
         </Section>
         <Section id="trust" wide title="Trust" hint="How often the scan's predicted verdict matched yours, per kind of proposal. A technical slice starts at level 1 and a product slice at level 0. At level 1 a slice's top proposals skip the pre-triage in the scan and arrive marked machine pre-triaged; accepting one stays your click. A reject or snooze of a pre-triaged proposal drops the slice a level." r={r} empty={!d || !d.trust || (d.trust.slices.length === 0 && d.trust.events.length === 0)} emptyText="No trust yet. It grows from your accept, reject and snooze decisions once the scan sends it.">
           {d?.trust && <Trust trust={d.trust} />}
@@ -408,6 +419,105 @@ function Candidate({ cand, onRecorded }) {
   );
 }
 
+// ---- rules in force ------------------------------------------------------------------------------------------
+
+/** A rule that no longer binds: declined or retired (the accepted ones are listed under Rules in force). */
+const endedRule = (x) => x.state === 'declined' || x.state === 'retired';
+
+/**
+ * The accepted rules: the ones flagged for retirement (overruled on RETIRE_OVERRULES or more cards, reflect.data
+ * `retire`) first, most overruled first; then the rest, newest decision first (reflect.data's order).
+ * @template {{id: string, lens: string, text: string, state: string, retire?: boolean, overrules?: number, decided_by_name?: string, decided_at?: string}} R
+ * @param {R[]} rules
+ * @returns {R[]}
+ */
+export function rulesInForce(rules) {
+  const accepted = rules.filter((x) => x.state === 'accepted');
+  return [...accepted.filter((x) => x.retire).sort((a, b) => (b.overrules ?? 0) - (a.overrules ?? 0)), ...accepted.filter((x) => !x.retire)];
+}
+
+function RulesInForce({ rules, projectKey, onPatch, onReload }) {
+  const list = rulesInForce(rules);
+  const headRef = useRef(/** @type {HTMLHeadingElement | null} */ (null));
+  const [said, setSaid] = useState('');
+  if (list.length === 0 && !said) return null;
+  const flagged = list.filter((x) => x.retire).length;
+  return (
+    <section className="dwr-needs" aria-labelledby="dwr-force-h">
+      <h2 className="dwr-page__sub" id="dwr-force-h" ref={headRef} tabIndex={-1}>Rules in force <span className="dwr-count">{list.length}</span></h2>
+      <p className="dwr-muted">
+        Accepted rules hold back matching proposals at the next scan.
+        {flagged > 0 && <> {plural(flagged, 'rule')} people keep overruling {flagged === 1 ? 'is' : 'are'} listed first: retire one to stop it holding anything.</>}
+      </p>
+      <p className="dwr-visually-hidden" role="status">{said}</p>
+      {list.length === 0
+        ? <p className="dwr-muted">No rule is in force.</p>
+        : (
+          <ul className="dwr-needs__list">
+            {list.map((x) => (
+              <li key={x.id}>
+                <ForceRule rule={x} projectKey={projectKey} onReload={onReload}
+                  onRetired={(res) => { setSaid('Rule retired. It is listed under Decided rules, further down.'); headRef.current?.focus(); onPatch((data) => withRule(data, res.rule)); }} />
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
+  );
+}
+
+function ForceRule({ rule, projectKey, onRetired, onReload }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const actRef = useRef(/** @type {HTMLDivElement | null} */ (null));
+  // the confirm step takes the focus, so a keyboard user lands on the decision it asks for
+  useEffect(() => { if (confirming) actRef.current?.querySelector('button')?.focus(); }, [confirming]);
+  async function retire() {
+    setBusy(true); setError('');
+    try {
+      // the answer is the retired rule (recorded with the acting user): patched in place, no reflect.data refetch
+      const res = await call('rule.decide', { project_key: projectKey, id: rule.id, state: 'retired' });
+      setBusy(false);
+      onRetired(res);
+    } catch (e) {
+      // a stale page (someone retired it first, here or from a scan's sync) is refused by the server's compare-and-set
+      setError(String(e?.message ?? 'The rule could not be retired.'));
+      setBusy(false); setConfirming(false);
+    }
+  }
+  return (
+    <article className="dwr-need" aria-label={`Accepted rule for ${LENS_LABELS[rule.lens] ?? rule.lens}`}>
+      <div className="dwr-need__meta">
+        <Lozenge appearance="success">Accepted</Lozenge>
+        {rule.retire && <Lozenge appearance="moved">Overruled {rule.overrules}x</Lozenge>}
+        {!rule.retire && rule.overrules > 0 && <span className="dwr-need__when">overruled {rule.overrules}x</span>}
+        <LensDot lens={rule.lens} /><span>{LENS_LABELS[rule.lens] ?? rule.lens}</span>
+        <span className="dwr-need__when">{rule.decided_by_name ?? 'A Jira user'}{rule.decided_at && <> · {formatDay(rule.decided_at)}</>}</span>
+      </div>
+      <p className="dwr-need__title">{rule.text}</p>
+      {rule.retire && <p className="dwr-need__code">People kept {rule.overrules} proposals this rule held back. It may no longer say what the team wants.</p>}
+      <div className="dwr-need__act" ref={actRef}>
+        {!confirming
+          ? <Button onClick={() => { setError(''); setConfirming(true); }} disabled={busy}>Retire rule</Button>
+          : (
+            <>
+              <span>Retire this rule? It stops holding proposals once the scan syncs, and cannot be accepted again.</span>
+              <Button appearance="danger" onClick={retire} busy={busy}>Retire</Button>
+              <Button onClick={() => setConfirming(false)} disabled={busy}>Cancel</Button>
+            </>
+          )}
+      </div>
+      {error && (
+        <SectionMessage appearance="error">
+          <p>{error}</p>
+          <Button compact onClick={onReload}>Reload</Button>
+        </SectionMessage>
+      )}
+    </article>
+  );
+}
+
 // ---- supporting detail ---------------------------------------------------------------------------------------
 
 function YieldRows({ rows }) {
@@ -570,6 +680,65 @@ function WhyNo({ rejects, notes }) {
   );
 }
 
+/** How the person decided, in the misses list: "Rejected as False positive". */
+const decidedAs = (m) => `${STATUS_LABELS[m.status] ?? m.status}${m.status === 'rejected' && m.reason ? ` as ${REASON_LABELS[m.reason] ?? m.reason}` : ''}`;
+
+/** One axis of the score: "2 of 3 called", with the rate from 5 decisions; "none yet" when absent. */
+const axisText = (a) => (a ? `${a.agreed} of ${a.n} called${a.rate !== undefined ? ` (${Math.round(a.rate * 100)}%)` : ''}` : 'none yet');
+
+/** "Did Dowser call it?": the headline, the per-lens table (a rate only from 5 decisions) and the newest misses. */
+function Calls({ prediction: p }) {
+  return (
+    <div className="dwr-decided">
+      <div>
+        <p className="dwr-reading">{predictionLine(p)}</p>
+        <table className="dw-table dwr-trust">
+          <thead><tr><th scope="col">Lens</th><th scope="col">Decisions</th><th scope="col">Called</th><th scope="col">Rated higher</th><th scope="col">Rated lower</th><th scope="col">Rate</th></tr></thead>
+          <tbody>
+            {p.lenses.map((l) => (
+              <tr key={l.lens}>
+                <th scope="row"><span className="dwr-trust__slice"><LensDot lens={l.lens} />{LENS_LABELS[l.lens] ?? l.lens}</span></th>
+                <td>{l.n}</td><td>{l.agreed}</td><td>{l.overrated}</td><td>{l.underrated}</td>
+                <td>{l.rate !== undefined ? `${Math.round(l.rate * 100)}%` : <span className="dwr-muted">from 5 decisions</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {(p.blind || p.seen) && (
+          <p className="dwr-reading">
+            Decided with the prediction sealed: {axisText(p.blind)}. Decided with it shown: {axisText(p.seen)}.
+            <span className="dwr-muted"> Blind verdicts (Settings) separate calibration from following Dowser&rsquo;s call.</span>
+          </p>
+        )}
+        {(p.methods ?? []).length > 0 && (
+          <p className="dwr-muted">By how the scan checked: {p.methods.map((m) => `${m.method} ${axisText(m)}`).join('; ')}.</p>
+        )}
+      </div>
+      <div>
+        <h4 className="dwr-h4 dwr-h4--first">Newest misses</h4>
+        {p.misses.length === 0
+          ? <p className="dwr-muted">No miss yet: every scored decision matched the prediction.</p>
+          : (
+            <ul className="dwr-notes">
+              {p.misses.map((m) => (
+                <li key={`${m.ref}:${m.decided_at}`}>
+                  <div className="dwr-notes__head">
+                    <span className="dwr-ref">{m.ref}</span>
+                    <Lozenge appearance={STATUS_APPEARANCE[m.status] ?? 'default'}>{decidedAs(m)}</Lozenge>
+                    <strong>{m.title}</strong>
+                  </div>
+                  <p className="dwr-notes__text"><strong>Dowser said {VERDICT_LABELS[m.predicted] ?? m.predicted}</strong>{m.predicted_why ? `: ${m.predicted_why}` : ''}</p>
+                  {m.note && <div className="dw-note">{m.note}</div>}
+                  <div className="dwr-need__when"><LensDot lens={m.lens} /> {LENS_LABELS[m.lens] ?? m.lens} · {formatDate(m.decided_at)}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+      </div>
+    </div>
+  );
+}
+
 /** `technical|doc-drift|-|S` -> its parts, named. */
 export function sliceParts(slice) {
   const [category, lens, risk, size] = String(slice).split('|');
@@ -640,7 +809,7 @@ function Decided({ rules, outcomes }) {
             {rules.map((x) => (
               <li key={x.id}>
                 <div className="dwr-notes__head">
-                  <Lozenge appearance={x.state === 'accepted' ? 'success' : 'default'}>{x.state === 'accepted' ? 'Accepted' : 'Declined'}</Lozenge>
+                  <Lozenge appearance={x.state === 'accepted' ? 'success' : 'default'}>{x.state === 'accepted' ? 'Accepted' : x.state === 'retired' ? 'Retired' : 'Declined'}</Lozenge>
                   <LensDot lens={x.lens} /><span>{LENS_LABELS[x.lens] ?? x.lens}</span>
                 </div>
                 <p className="dwr-notes__text">{x.text}</p>

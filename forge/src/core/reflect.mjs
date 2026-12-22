@@ -5,14 +5,19 @@
 //
 // Everything the Learning tab shows is derived from proposals, pushes, the verdict log and the two new tables
 // (`rules`, `outcomes`); nothing is stored twice.
-import { LENSES, isOneOf } from '../shared/model.mjs';
+import { LENSES, RETIRE_OVERRULES, VERDICTS, isOneOf } from '../shared/model.mjs';
 import { namesOf } from './names.mjs';
 import { logLine } from './observe.mjs';
-import { findProposal, needInbox, refuseSampleKey, toProposal } from './store.mjs';
-import { DELEGATE_KIND, INBOX_STATUSES, NOTE_MAX, OUTCOMES_MAX, OUTCOME_RATINGS, RULES_MAX, RULE_TEXT_MAX, RULE_TITLES_MAX, TRUST_EVENTS_MAX, TRUST_SLICES_MAX, VERDICT_STATUSES } from './types.mjs';
+import { counterValue, findProposal, needInbox, refuseSampleKey, toProposal } from './store.mjs';
+import { DELEGATE_KIND, INBOX_STATUSES, NOTE_MAX, OUTCOMES_MAX, OUTCOME_RATINGS, RULES_MAX, RULE_KINDS, RULE_TEXT_MAX, RULE_TITLES_MAX, TRUST_EVENTS_MAX, TRUST_SLICES_MAX, VERDICT_STATUSES } from './types.mjs';
 import { AppError, DuplicateKey, errTag, isIso, isObj, needStr, omitAbsent, optStr, sqlv, str } from './util.mjs';
 import { deciderOf } from './verdicts.mjs';
-import { parseJsonArray } from './push.mjs';
+/** At most this many locally decided records per call (`decided_json`, C2). */
+export const DECIDED_MAX = 50;
+import { checkRecord, parseJsonArray } from './push.mjs';
+import { EVIDENCE_COLS, evidenceRows, getByFp, insertMany, nextCounter } from './store.mjs';
+import { appendVerdict } from './verdicts.mjs';
+import { REASONS } from '../shared/model.mjs';
 import { deliveriesOf, storeCodeDeliveries } from './delivery.mjs';
 
 /**
@@ -63,8 +68,38 @@ function checkOffer(raw, i) {
     }
     titles = raw.titles.length ? raw.titles : undefined;
   }
-  return /** @type {RuleOffer} */ (omitAbsent({ id: raw.id, lens: raw.lens, text: raw.text.trim(), titles, offered_at: raw.offered_at }));
+  if (raw.kind !== undefined && !isOneOf(RULE_KINDS, raw.kind)) throw new AppError('bad-input', `${at}.kind must be one of ${RULE_KINDS.join(', ')} (omit it for exclude)`);
+  if (raw.until !== undefined && !(typeof raw.until === 'string' && DATE_RE.test(raw.until))) throw new AppError('bad-input', `${at}.until must be a date YYYY-MM-DD`);
+  if (raw.until !== undefined && raw.kind !== 'later') throw new AppError('bad-input', `${at}.until goes only with kind later`);
+  /** @type {import('./types.mjs').RuleMatch | undefined} */
+  let match;
+  if (raw.match !== undefined) {
+    const m = raw.match;
+    if (!isObj(m) || m.lens !== raw.lens || !Array.isArray(m.tokens) || m.tokens.length < 1 || m.tokens.length > RULE_MATCH_TOKENS_MAX
+      || !m.tokens.every((t) => str(t) && t.length <= 64)) {
+      throw new AppError('bad-input', `${at}.match must be {lens (the rule's), tokens: 1-${RULE_MATCH_TOKENS_MAX} strings}`);
+    }
+    match = { lens: m.lens, tokens: m.tokens };
+  }
+  return /** @type {RuleOffer} */ (omitAbsent({ id: raw.id, lens: raw.lens, kind: raw.kind, text: raw.text.trim(), titles, until: raw.until, match, offered_at: raw.offered_at }));
 }
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** At most this many tokens in a rule's match predicate. */
+const RULE_MATCH_TOKENS_MAX = 10;
+
+/** A rule row's stored match predicate, or undefined. @param {Row} r @returns {import('./types.mjs').RuleMatch | undefined} */
+function matchOf(r) {
+  if (typeof r.match_json !== 'string' || !r.match_json) return undefined;
+  try { const m = JSON.parse(r.match_json); return isObj(m) && Array.isArray(m.tokens) ? { lens: String(m.lens), tokens: m.tokens.map(String) } : undefined; } catch { return undefined; }
+}
+
+/**
+ * A rule row's kind and until as the wire carries them (an absent kind is an exclude, and is sent so).
+ * @param {Row} r
+ * @returns {{kind: import('./types.mjs').RuleKind, until?: string}}
+ */
+const kindOf = (r) => /** @type {any} */ (omitAbsent({ kind: isOneOf(RULE_KINDS, r.kind) ? r.kind : 'exclude', until: r.until_date ?? undefined }));
 
 /**
  * `dowser_reflect_sync`. Upserts the offered rules (a rule decided in Forge is never reverted, an offered one
@@ -91,21 +126,175 @@ export async function reflectSync(deps, args, o = {}) {
   await storeCodeDeliveries(deps, projectKey, args.deliveries_json);
   for (const o of offers) await upsertOffer(db, projectKey, o);
   if (trust) await putTrust(db, projectKey, trust, deps.now().toISOString());
+  const decided = args.decided_json === undefined || args.decided_json === null || args.decided_json === ''
+    ? undefined : await fileDecided(deps, projectKey, parseJsonArray(args, 'decided_json', DECIDED_MAX));
+  const retired = args.retired_json === undefined || args.retired_json === null || args.retired_json === ''
+    ? undefined : await retireLocal(deps, projectKey, parseJsonArray(args, 'retired_json', RULES_MAX));
 
-  const rules = (await db.query("SELECT * FROM rules WHERE project_key = ? AND state IN ('accepted', 'declined') ORDER BY decided_at, id", [projectKey]))
-    .map((r) => /** @type {RuleDecision} */ ({
-      id: String(r.id), lens: String(r.lens), state: r.state, text: String(r.text),
+  const rules = (await db.query("SELECT * FROM rules WHERE project_key = ? AND state IN ('accepted', 'declined', 'retired') ORDER BY decided_at, id", [projectKey]))
+    .map((r) => /** @type {RuleDecision} */ (omitAbsent({
+      id: String(r.id), lens: String(r.lens), ...kindOf(r), state: r.state, text: String(r.text), match: matchOf(r),
       decided_by: String(r.decided_by ?? ''), decided_at: String(r.decided_at ?? ''),
-    }));
+    })));
   const since = args.outcomes_since;
+  const fatesOut = await fatesOf(db, projectKey, args.fates_since);
+  const extra = { ...(decided ? { decided } : {}), ...(retired ? { retired } : {}), ...fatesOut };
   if (since === undefined || since === null || since === '') {
     const outcomes = (await db.query(`SELECT * FROM outcomes WHERE project_key = ? ORDER BY recorded_at DESC, ref DESC LIMIT ${OUTCOMES_MAX}`, [projectKey])).map(toOutcome);
-    return { rules, outcomes };
+    return { rules, outcomes, ...extra };
   }
   if (typeof since !== 'string' || Number.isNaN(Date.parse(since))) throw new AppError('bad-input', 'outcomes_since must be an ISO date-time (omit it when absent)');
   const page = await db.query(`SELECT * FROM outcomes WHERE project_key = ? AND recorded_at >= ? ORDER BY recorded_at, ref LIMIT ${OUTCOMES_MAX + 1}`, [projectKey, since]);
   const outcomes = page.slice(0, OUTCOMES_MAX).map(toOutcome);
-  return page.length > OUTCOMES_MAX ? { rules, outcomes, outcomes_more: true } : { rules, outcomes };
+  return page.length > OUTCOMES_MAX ? { rules, outcomes, outcomes_more: true, ...extra } : { rules, outcomes, ...extra };
+}
+
+/**
+ * Applies the runner's local retirements (`retired_json`, follow-up 2026-11-25): each `{id, retired_by, retired_at,
+ * note?}` is ONE compare-and-set accepted -> retired, recorded with the person who retired it on their machine. Only a
+ * person retires a team's rule, as in the skill: `retired_by` must be `human:<name>`, else `refused`. A rule already
+ * retired answers `present` (a replay, or a teammate retired it first); a rule in any other state, or unknown,
+ * answers `conflict` with `current` and nothing changes.
+ * @param {Deps} deps
+ * @param {string} projectKey
+ * @param {unknown[]} records
+ * @returns {Promise<import('./types.mjs').RetireAnswer[]>}
+ */
+async function retireLocal(deps, projectKey, records) {
+  const { db } = deps;
+  /** @type {import('./types.mjs').RetireAnswer[]} */
+  const out = [];
+  for (const raw of records) {
+    const r = /** @type {Record<string, any>} */ (isObj(raw) ? raw : {});
+    const id = typeof r.id === 'string' ? r.id : '';
+    /** @param {string} why */
+    const refuse = (why) => out.push({ id, result: 'refused', why });
+    if (!RULE_ID_RE.test(id)) { refuse('id must be 1-64 characters of letters, digits and . _ : -'); continue; }
+    if (typeof r.retired_by !== 'string' || !DECIDER_RE.test(r.retired_by)) { refuse('retired_by is a decider <kind>:<name>'); continue; }
+    if (!r.retired_by.startsWith('human:')) { refuse(`a rule is retired by a person (human:<name>), got ${r.retired_by}`); continue; }
+    if (!isIso(r.retired_at)) { refuse('retired_at must be an ISO 8601 timestamp'); continue; }
+    if (r.note !== undefined && (typeof r.note !== 'string' || r.note.length > NOTE_MAX)) { refuse(`note is a string of at most ${NOTE_MAX} characters`); continue; }
+    const res = await db.exec(
+      "UPDATE rules SET state = 'retired', decided_by = ?, decided_at = ? WHERE project_key = ? AND id = ? AND state = 'accepted'",
+      [r.retired_by, r.retired_at, projectKey, id],
+    );
+    if (res.affectedRows === 1) { out.push({ id, result: 'retired' }); continue; }
+    const now = (await db.query('SELECT state FROM rules WHERE project_key = ? AND id = ?', [projectKey, id]))[0];
+    if (now?.state === 'retired') out.push({ id, result: 'present' });
+    else out.push({ id, result: 'conflict', current: now ? String(now.state) : 'not-found', why: `rule ${id} is ${now ? now.state : 'not in this inbox'}, not accepted` });
+  }
+  return out;
+}
+
+/** Fates per `dowser_reflect_sync` answer. */
+export const FATES_MAX = 200;
+
+/**
+ * What became of accepted items in Jira (S3), from the delivery rows (core/delivery.mjs): `abandoned` (closed as
+ * Won't Do, Duplicate, Obsolete..., or deleted; at = the issue event's time) and `recurred` (a later push found a
+ * delivered card again; at = then). Without `fates_since` the newest FATES_MAX; with it (the newest `at` the skill
+ * holds) the oldest FATES_MAX at or after it and `fates_more` when more follow. `{}` when there are none: the key is
+ * additive and absent then. The skill stores them append-only; they never move a status or trust.
+ * @param {Db} db
+ * @param {string} projectKey
+ * @param {unknown} since
+ * @returns {Promise<{fates?: {ref: string, fp: string, fate: 'abandoned' | 'recurred', status?: string, at: string}[], fates_more?: true}>}
+ */
+async function fatesOf(db, projectKey, since) {
+  if (since !== undefined && since !== null && since !== '' && (typeof since !== 'string' || Number.isNaN(Date.parse(since)))) {
+    throw new AppError('bad-input', 'fates_since must be an ISO date-time (omit it when absent)');
+  }
+  const rows = await db.query(
+    `SELECT p.ref, p.fp, d.jira_state, d.jira_status, d.jira_at, d.recurred_at FROM deliveries d JOIN proposals p ON p.id = d.proposal_id
+      WHERE d.project_key = ? AND ((d.jira_state = 'abandoned' AND d.jira_at IS NOT NULL) OR d.recurred_at IS NOT NULL)`,
+    [projectKey],
+  );
+  /** @type {{ref: string, fp: string, fate: 'abandoned' | 'recurred', status?: string, at: string}[]} */
+  const all = [];
+  for (const r of rows) {
+    if (r.jira_state === 'abandoned' && r.jira_at) all.push(/** @type {any} */ (omitAbsent({ ref: String(r.ref), fp: String(r.fp), fate: 'abandoned', status: r.jira_status ?? undefined, at: String(r.jira_at) })));
+    if (r.recurred_at) all.push({ ref: String(r.ref), fp: String(r.fp), fate: 'recurred', at: String(r.recurred_at) });
+  }
+  if (!all.length) return {};
+  if (typeof since !== 'string' || !since) {
+    const newest = all.sort((a, b) => b.at.localeCompare(a.at) || b.ref.localeCompare(a.ref)).slice(0, FATES_MAX);
+    return { fates: newest };
+  }
+  const page = all.filter((f) => f.at >= since).sort((a, b) => a.at.localeCompare(b.at) || a.ref.localeCompare(b.ref));
+  if (!page.length) return {};
+  return page.length > FATES_MAX ? { fates: page.slice(0, FATES_MAX), fates_more: true } : { fates: page };
+}
+
+/** The statuses a locally decided record may carry (an offline accept is never filed: acceptance is the inbox's act). */
+const LOCAL_DECIDED = ['rejected', 'snoozed', 'merged'];
+const DECIDER_RE = /^[a-z][a-z-]*:[A-Za-z0-9._@:-]+$/;
+
+/**
+ * Files the runner's local decisions on cards never pushed (C2, `decided_json`): each valid record becomes ONE new
+ * proposals row already decided (never open, no Jira issue, `decided_before_push = 1`, `via = local`) with its
+ * evidence and one verdict row, so a teammate's hydrate, a reinstall or a CI runner suppresses it and counts it
+ * toward rule offers. An fp the inbox already holds is never overwritten: `present` when it holds the same decision,
+ * else `conflict` with its current status. A malformed record is `refused` with why; the rest are filed.
+ * @param {Deps} deps
+ * @param {string} projectKey
+ * @param {unknown[]} records
+ * @returns {Promise<{fp: string, result: 'filed' | 'present' | 'conflict' | 'refused', external_ref?: string, external_url?: string, current?: string, why?: string}[]>}
+ */
+async function fileDecided(deps, projectKey, records) {
+  const { db, links } = deps;
+  /** @type {{fp: string, result: 'filed' | 'present' | 'conflict' | 'refused', external_ref?: string, external_url?: string, current?: string, why?: string}[]} */
+  const out = [];
+  for (const raw of records) {
+    const r = /** @type {Record<string, any>} */ (isObj(raw) ? raw : {});
+    const fpIn = typeof r.fp === 'string' ? r.fp : '';
+    /** @param {string} why */
+    const refuse = (why) => out.push({ fp: fpIn, result: 'refused', why });
+    if (!LOCAL_DECIDED.includes(r.status)) { refuse(`status must be ${LOCAL_DECIDED.join(', ')}`); continue; }
+    if (typeof r.decided_by !== 'string' || !DECIDER_RE.test(r.decided_by)) { refuse('decided_by is a decider <kind>:<name>'); continue; }
+    if (!isIso(r.decided_at)) { refuse('decided_at must be an ISO 8601 timestamp'); continue; }
+    if (r.reason !== undefined && !isOneOf(REASONS, r.reason)) { refuse(`reason must be one of ${REASONS.join(', ')}`); continue; }
+    if (r.note !== undefined && (typeof r.note !== 'string' || r.note.length > NOTE_MAX)) { refuse(`note is a string of at most ${NOTE_MAX} characters`); continue; }
+    if (r.status === 'merged' && !(typeof r.merged_into === 'string' && r.merged_into)) { refuse('a merged record needs merged_into'); continue; }
+    if (r.snooze_until !== undefined && !(r.status === 'snoozed' && typeof r.snooze_until === 'string' && DATE_RE.test(r.snooze_until))) { refuse('snooze_until is a date YYYY-MM-DD on a snoozed record'); continue; }
+    const { snooze_until: _su, ...card } = r;
+    const c = checkRecord({ ...card, status: 'verified' });
+    if (!c.ok) { refuse(c.why); continue; }
+    const have = await getByFp(db, projectKey, c.fp);
+    if (have) {
+      out.push(have.status === r.status
+        ? { fp: c.fp, result: 'present', external_ref: have.ref, external_url: await links.inboxUrl(have.ref) }
+        : { fp: c.fp, result: 'conflict', external_ref: have.ref, current: have.status, why: `${have.ref} is ${have.status} in the inbox; the inbox is never overwritten` });
+      continue;
+    }
+    const at = deps.now().toISOString();
+    const n = await nextCounter(db, 'ref');
+    const ref = `DW-${n}`;
+    const runId = typeof r.provenance?.run_id === 'string' ? r.provenance.run_id : 'local';
+    const ev = evidenceRows(n, c.record.evidence, new Set(), { runId, headSha: undefined, at });
+    const types = [...new Set(ev.types)].sort().join(',');
+    const { evidence: _e, ...stored } = c.record;
+    try {
+      await db.exec(
+        `INSERT INTO proposals (id, ref, project_key, fp, status, lens, title, confidence, record_json, evidence_count, evidence_types,
+          first_run_id, last_run_id, first_seen, last_push_at, reopened, change_kind, reason, note, merged_into, decided_by, decided_at, via,
+          refs_at_status, types_at_status, snooze_until, decided_before_push)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'new', ?, ?, ?, ?, ?, 'local', ?, ?, ?, 1)`,
+        [n, ref, projectKey, c.fp, r.status, c.record.lens, c.record.title, c.record.confidence, JSON.stringify(stored), ev.rows.length, types,
+          runId, runId, at, at, sqlv(r.reason), sqlv(typeof r.note === 'string' && r.note.trim() ? r.note : undefined), sqlv(r.merged_into), r.decided_by, r.decided_at,
+          ev.rows.length, types, sqlv(r.snooze_until)],
+      );
+    } catch (e) {
+      if (!(e instanceof DuplicateKey)) throw e;
+      const now = await getByFp(db, projectKey, c.fp); // filed concurrently: answer as an existing fp
+      out.push({ fp: c.fp, result: now?.status === r.status ? 'present' : 'conflict', external_ref: now?.ref, current: now?.status });
+      continue;
+    }
+    await insertMany(db, 'evidence', EVIDENCE_COLS, ev.rows);
+    const row = (await db.query('SELECT * FROM proposals WHERE id = ?', [n]))[0];
+    await appendVerdict(db, toProposal(row));
+    out.push({ fp: c.fp, result: 'filed', external_ref: ref, external_url: await links.inboxUrl(ref) });
+  }
+  return out;
 }
 
 /**
@@ -120,16 +309,16 @@ async function upsertOffer(db, projectKey, o) {
   if (have.length === 0) {
     try {
       await db.exec(
-        "INSERT INTO rules (project_key, id, lens, text, titles_json, state, offered_at) VALUES (?, ?, ?, ?, ?, 'offered', ?)",
-        [projectKey, o.id, o.lens, o.text, titles, o.offered_at],
+        "INSERT INTO rules (project_key, id, lens, text, titles_json, state, offered_at, kind, until_date, match_json) VALUES (?, ?, ?, ?, ?, 'offered', ?, ?, ?, ?)",
+        [projectKey, o.id, o.lens, o.text, titles, o.offered_at, sqlv(o.kind), sqlv(o.until), o.match ? JSON.stringify(o.match) : null],
       );
       return;
     } catch (e) {
       if (!(e instanceof DuplicateKey)) throw e; // a concurrent sync inserted it first; refresh below
     }
   }
-  await db.exec("UPDATE rules SET lens = ?, text = ?, titles_json = ?, offered_at = ? WHERE project_key = ? AND id = ? AND state = 'offered'",
-    [o.lens, o.text, titles, o.offered_at, projectKey, o.id]);
+  await db.exec("UPDATE rules SET lens = ?, text = ?, titles_json = ?, offered_at = ?, kind = ?, until_date = ?, match_json = ? WHERE project_key = ? AND id = ? AND state = 'offered'",
+    [o.lens, o.text, titles, o.offered_at, sqlv(o.kind), sqlv(o.until), o.match ? JSON.stringify(o.match) : null, projectKey, o.id]);
 }
 
 /**
@@ -156,12 +345,15 @@ export function checkTrust(raw) {
   const line = (/** @type {unknown} */ v, /** @type {number} */ max) => str(v) && /** @type {string} */ (v).length <= max;
   const slices = t.slices.map((/** @type {any} */ s, /** @type {number} */ i) => {
     const at = `trust_json.slices[${i}]`;
-    if (!isObj(s) || !line(s.slice, 200) || !lvl(s.level) || !lvl(s.ceiling) || !lvl(s.start) || !cnt(s.n) || !share(s.agreement)) {
-      throw new AppError('bad-input', `${at} needs slice, level, ceiling, start (0-3), n (>= 0) and an optional agreement 0-1`);
+    if (!isObj(s) || !line(s.slice, 200) || !lvl(s.level) || !lvl(s.ceiling) || !lvl(s.start) || !cnt(s.n) || !share(s.agreement)
+      || !share(s.precision) || !share(s.coverage) || !(s.explicit === undefined || cnt(s.explicit))) {
+      throw new AppError('bad-input', `${at} needs slice, level, ceiling, start (0-3), n (>= 0) and optional agreement, precision, coverage (0-1) and explicit (>= 0)`);
     }
     if (s.changed_at !== undefined && !isIso(s.changed_at)) throw new AppError('bad-input', `${at}.changed_at must be an ISO 8601 timestamp`);
     if (s.reason !== undefined && !line(s.reason, 500)) throw new AppError('bad-input', `${at}.reason must be 1-500 characters`);
-    return omitAbsent({ slice: s.slice, level: s.level, ceiling: s.ceiling, start: s.start, n: s.n, agreement: s.agreement, changed_at: s.changed_at, reason: s.reason });
+    // precision (accept precision of the window), explicit and coverage: the skill's S1 ladder record, kept as sent
+    return omitAbsent({ slice: s.slice, level: s.level, ceiling: s.ceiling, start: s.start, n: s.n, agreement: s.agreement, precision: s.precision,
+      explicit: s.explicit, coverage: s.coverage, changed_at: s.changed_at, reason: s.reason });
   });
   const events = t.events.map((/** @type {any} */ e, /** @type {number} */ i) => {
     const at = `trust_json.events[${i}]`;
@@ -171,7 +363,29 @@ export function checkTrust(raw) {
     if (e.item_id !== undefined && !(typeof e.item_id === 'string' && /^[0-9a-f]{16}$/.test(e.item_id))) throw new AppError('bad-input', `${at}.item_id must be a 16-hex fingerprint`);
     return omitAbsent({ slice: e.slice, from: e.from, to: e.to, reason: e.reason, agreement: e.agreement, n: e.n, item_id: e.item_id, at: e.at });
   });
-  return /** @type {import('./types.mjs').Trust} */ ({ slices, events });
+  // the share of the skill's output that was known work, per lens (S2): {emitted, suppressed, near_held, judged_same,
+  // judged_distinct, unjudged}, each a count >= 0; kept as sent, absent when the skill sent none
+  /** @type {Record<string, Record<string, number>> | undefined} */
+  let known;
+  if (t.known_work !== undefined) {
+    const KEYS = ['emitted', 'suppressed', 'near_held', 'judged_same', 'judged_distinct', 'unjudged'];
+    if (!isObj(t.known_work) || !Object.entries(t.known_work).every(([l, k]) => isOneOf(LENSES, l) && isObj(k)
+      && Object.entries(/** @type {object} */ (k)).every(([f, v]) => KEYS.includes(f) && cnt(v)))) {
+      throw new AppError('bad-input', `trust_json.known_work must map a lens to counts (${KEYS.join(', ')})`);
+    }
+    known = /** @type {Record<string, Record<string, number>>} */ (t.known_work);
+  }
+  // the overrules of each accepted rule (follow-up 2026-11-25): rule id -> distinct cards kept over its hold (>= 1)
+  /** @type {Record<string, number> | undefined} */
+  let overrules;
+  if (t.overrules !== undefined) {
+    if (!isObj(t.overrules) || Object.keys(t.overrules).length > RULES_MAX * 10
+      || !Object.entries(t.overrules).every(([id, n]) => RULE_ID_RE.test(id) && Number.isInteger(n) && /** @type {number} */ (n) >= 1)) {
+      throw new AppError('bad-input', `trust_json.overrules must map at most ${RULES_MAX * 10} rule ids to counts >= 1`);
+    }
+    overrules = /** @type {Record<string, number>} */ (t.overrules);
+  }
+  return /** @type {import('./types.mjs').Trust} */ (omitAbsent({ slices, events, known_work: known, overrules }));
 }
 
 /**
@@ -251,7 +465,9 @@ function toRuleRow(r) {
   let titles;
   if (typeof r.titles_json === 'string' && r.titles_json) { try { titles = JSON.parse(r.titles_json); } catch { /* unreadable titles are omitted */ } }
   return /** @type {RuleRow} */ (omitAbsent({
-    id: String(r.id), lens: String(r.lens), text: String(r.text), titles, state: r.state, offered_at: String(r.offered_at), decided_at: r.decided_at,
+    // kind as stored (a rule offered before kinds has none: an exclude), until on a later rule
+    id: String(r.id), lens: String(r.lens), kind: isOneOf(RULE_KINDS, r.kind) ? r.kind : undefined, text: String(r.text), titles, state: r.state,
+    until: r.until_date ?? undefined, offered_at: String(r.offered_at), decided_at: r.decided_at,
   }));
 }
 
@@ -436,6 +652,11 @@ export async function reflectData(deps, p) {
     const s = String(r.status);
     if (isOneOf(VERDICT_STATUSES, s)) side[/** @type {VerdictStatus} */ (s)] += Number(r.n);
   }
+  // verdicts from before v044 get their prediction once, so an existing inbox has a figure on its first read
+  try { await backfillPredictions(deps, { budgetMs: 3000 }); } catch (e) {
+    logLine(deps, { dowser: 'warn', what: 'prediction backfill', error: errTag(e) });
+  }
+  const prediction = await predictionOf(db, projectKey);
 
   return {
     totals: /** @type {ReflectData['totals']} */ (totals),
@@ -446,12 +667,167 @@ export async function reflectData(deps, p) {
     })),
     pushes: await pushRetros(db, projectKey),
     lens_yield,
-    rules: ruleRows.map((r) => omitAbsent({ ...toRuleRow(r), decided_by_name: r.decided_by ? names[String(r.decided_by)] : undefined })),
+    rules: ruleRows.map((r) => {
+      // an accepted rule carries the skill's overrule count as last synced; RETIRE_OVERRULES or more flags it for retirement
+      const n = r.state === 'accepted' ? stored?.overrules?.[String(r.id)] : undefined;
+      return omitAbsent({ ...toRuleRow(r), decided_by_name: r.decided_by ? names[String(r.decided_by)] : undefined,
+        overrules: n, retire: n !== undefined && n >= RETIRE_OVERRULES ? true : undefined });
+    }),
     candidates: await candidatesOf(deps, projectKey),
     outcomes: outcomeRows.map((r) => omitAbsent({ ...toOutcome(r), title: String(r.title), decided_by_name: names[String(r.decided_by)] })),
     ...(trust ? { trust } : {}),
     verdicts_by,
+    ...(prediction ? { prediction } : {}),
   };
+}
+
+// --------------------------------------------------------------------------------- "Did Dowser call it?"
+
+/** Below this many scored decisions a figure is counts only, never a percentage. */
+export const PREDICTION_RATE_MIN = 5;
+/** The newest misses shown with Dowser's why beside the person's reason. */
+export const PREDICTION_MISSES = 5;
+/** What each predicted verdict means as a decision; the order ranks them (overrated = predicted above the decision). */
+const CALL_RANK = /** @type {const} */ ({ accept: 2, defer: 1, reject: 0 });
+const STATUS_RANK = /** @type {const} */ ({ accepted: 2, snoozed: 1, rejected: 0 });
+/** The verdict rows a prediction is scored on: a person's accept, reject or snooze of a card that carried one. Merges
+ * are not an answer to "should we do this", and a delegate's verdicts never pass for a person's (`?` = the delegate kind). */
+const SCORED = `v.project_key = ? AND v.predicted_verdict IS NOT NULL AND v.status IN ('accepted', 'rejected', 'snoozed') AND v.decided_by NOT LIKE ?`;
+const AGREES = `((v.predicted_verdict = 'accept' AND v.status = 'accepted') OR (v.predicted_verdict = 'reject' AND v.status = 'rejected')
+  OR (v.predicted_verdict = 'defer' AND v.status = 'snoozed'))`;
+
+/** The checking methods the scan's evaluation lines name ("Method: quote - ..."); anything else is `other`. */
+export const METHODS = /** @type {const} */ (['quote', 'count', 'run', 'test', 'measure']);
+const METHOD_CASE = `CASE ${METHODS.map((m) => `WHEN p.record_json LIKE '%Method: ${m}%' THEN '${m}'`).join(' ')} ELSE 'other' END`;
+
+/**
+ * @param {number} n @param {number} agreed @param {number} over @param {number} under
+ * @returns {import('./types.mjs').PredictionCount}
+ */
+const countOf = (n, agreed, over, under) => /** @type {import('./types.mjs').PredictionCount} */ (omitAbsent({
+  n, agreed, overrated: over, underrated: under, rate: n >= PREDICTION_RATE_MIN ? Math.round((agreed / n) * 100) / 100 : undefined,
+}));
+
+/**
+ * "Did Dowser call it?": how often the card's predicted verdict, as stamped on each verdict at decision time
+ * (verdicts.mjs predictionOf), matched the person's decision, per lens and overall, split into overrated (Dowser
+ * called it higher than the person: accept over snooze or reject, defer over reject) and underrated; plus the newest
+ * misses with Dowser's why beside the person's reason. Every verdict row counts once: a card reopened and decided again
+ * is scored on each decision, against the prediction it carried at that moment. One grouped read and one read of the
+ * misses. Undefined when no decision has been scored (unmeasured, not zero).
+ * @param {Db} db
+ * @param {string} projectKey
+ * @returns {Promise<import('./types.mjs').Prediction | undefined>}
+ */
+export async function predictionOf(db, projectKey) {
+  const groups = await db.query(
+    `SELECT p.lens, v.predicted_verdict AS pv, v.status, COUNT(*) AS n FROM verdicts v
+      JOIN proposals p ON p.project_key = v.project_key AND p.fp = v.fp
+      WHERE ${SCORED} GROUP BY p.lens, v.predicted_verdict, v.status`,
+    [projectKey, `${DELEGATE_KIND}:%`],
+  );
+  /** @type {Map<string, [number, number, number, number]>} */
+  const byLens = new Map();
+  const all = [0, 0, 0, 0];
+  for (const g of groups) {
+    const pv = String(g.pv);
+    const st = String(g.status);
+    if (!isOneOf(VERDICTS, pv) || !(st in STATUS_RANK)) continue;
+    const n = Number(g.n);
+    const d = CALL_RANK[/** @type {keyof typeof CALL_RANK} */ (pv)] - STATUS_RANK[/** @type {keyof typeof STATUS_RANK} */ (st)];
+    const row = byLens.get(String(g.lens)) ?? [0, 0, 0, 0];
+    byLens.set(String(g.lens), row);
+    for (const r of [row, all]) { r[0] += n; if (d === 0) r[1] += n; else if (d > 0) r[2] += n; else r[3] += n; }
+  }
+  if (all[0] === 0) return undefined;
+  // L2: the blind / seen axis (verdicts.blind: 1 decided with the prediction sealed, 0 seen; NULL = not known, in
+  // neither) and the checking-method axis (the card's "Method: <kind>" evaluation line, matched portably with LIKE)
+  const axes = await db.query(
+    `SELECT v.blind AS b, ${METHOD_CASE} AS m, CASE WHEN ${AGREES} THEN 1 ELSE 0 END AS ok, COUNT(*) AS n FROM verdicts v
+      JOIN proposals p ON p.project_key = v.project_key AND p.fp = v.fp
+      WHERE ${SCORED} GROUP BY v.blind, ${METHOD_CASE}, CASE WHEN ${AGREES} THEN 1 ELSE 0 END`,
+    [projectKey, `${DELEGATE_KIND}:%`],
+  );
+  /** @type {Record<string, [number, number]>} */
+  const seal = { blind: [0, 0], seen: [0, 0] };
+  /** @type {Map<string, [number, number]>} */
+  const byMethod = new Map();
+  for (const a of axes) {
+    const n = Number(a.n);
+    const ok = Number(a.ok) === 1 ? n : 0;
+    if (a.b !== null && a.b !== undefined) { const s = seal[Number(a.b) === 1 ? 'blind' : 'seen']; s[0] += n; s[1] += ok; }
+    const m = byMethod.get(String(a.m)) ?? [0, 0];
+    byMethod.set(String(a.m), m);
+    m[0] += n; m[1] += ok;
+  }
+  /** @param {[number, number]} c */
+  const rateOf = ([n, agreed]) => /** @type {import('./types.mjs').PredictionAxis} */ (omitAbsent({ n, agreed, rate: n >= PREDICTION_RATE_MIN ? Math.round((agreed / n) * 100) / 100 : undefined }));
+  const missRows = await db.query(
+    `SELECT v.external_ref, v.status, v.reason, v.note, v.predicted_verdict, v.predicted_why, v.decided_at, p.title, p.lens FROM verdicts v
+      JOIN proposals p ON p.project_key = v.project_key AND p.fp = v.fp
+      WHERE ${SCORED} AND NOT ${AGREES} ORDER BY v.decided_at DESC, v.seq DESC LIMIT ${PREDICTION_MISSES}`,
+    [projectKey, `${DELEGATE_KIND}:%`],
+  );
+  return {
+    ...countOf(all[0], all[1], all[2], all[3]),
+    lenses: [...byLens.entries()].sort(([a], [b]) => lensRank(a) - lensRank(b) || a.localeCompare(b))
+      .map(([lens, r]) => ({ lens, ...countOf(r[0], r[1], r[2], r[3]) })),
+    ...(seal.blind[0] > 0 ? { blind: rateOf(seal.blind) } : {}),
+    ...(seal.seen[0] > 0 ? { seen: rateOf(seal.seen) } : {}),
+    methods: [...byMethod.entries()].sort(([a], [b]) => (a === 'other' ? 1 : 0) - (b === 'other' ? 1 : 0) || a.localeCompare(b))
+      .map(([method, c]) => ({ method, ...rateOf(c) })),
+    misses: missRows.map((r) => /** @type {import('./types.mjs').PredictionMiss} */ (omitAbsent({
+      ref: String(r.external_ref), title: String(r.title), lens: String(r.lens), predicted: r.predicted_verdict, predicted_why: r.predicted_why,
+      status: r.status, reason: r.reason, note: r.note, decided_at: String(r.decided_at),
+    }))),
+  };
+}
+
+/** Marks the one-time backfill of predictions on verdicts from before v044 as done. */
+const PREDICTION_BACKFILL = 'predictions_backfill_v1';
+/** Verdict rows the backfill reads a page. */
+const PREDICTION_BACKFILL_PAGE = 200;
+
+/**
+ * Once per installation: stamps the prediction on verdicts logged before v044 from the card as it is stored now
+ * (`proposals.record_json`), so existing inboxes have a "Did Dowser call it?" figure on day one. Only rows whose card
+ * carries a prediction are read (a portable LIKE; the JSON is checked in code). Runs from the migrate trigger and, until
+ * it has finished once, from `reflect.data` within `budgetMs`; an unfinished run resumes on the next call (stamped rows
+ * no longer match). A verdict decided after v044 is stamped at decision time and never touched here.
+ * @param {Deps} deps
+ * @param {{budgetMs?: number, page?: number}} [o]
+ * @returns {Promise<{stamped: number, more?: true}>}
+ */
+export async function backfillPredictions(deps, { budgetMs = 5000, page = PREDICTION_BACKFILL_PAGE } = {}) {
+  const { db } = deps;
+  if (await counterValue(db, PREDICTION_BACKFILL) > 0) return { stamped: 0 };
+  const start = deps.now().getTime();
+  let stamped = 0;
+  let after = { key: '', seq: 0 };
+  for (;;) {
+    const rows = await db.query(
+      `SELECT v.project_key, v.seq, p.record_json FROM verdicts v JOIN proposals p ON p.project_key = v.project_key AND p.fp = v.fp
+        WHERE v.predicted_verdict IS NULL AND p.record_json LIKE '%"predicted_verdict"%' AND (v.project_key > ? OR (v.project_key = ? AND v.seq > ?))
+        ORDER BY v.project_key, v.seq LIMIT ${page}`,
+      [after.key, after.key, after.seq],
+    );
+    for (const r of rows) {
+      if (deps.now().getTime() - start >= budgetMs) return { stamped, more: true };
+      /** @type {any} */
+      let rec;
+      try { rec = JSON.parse(String(r.record_json)); } catch { continue; }
+      if (!isOneOf(VERDICTS, rec?.predicted_verdict)) continue;
+      const why = typeof rec.predicted_why === 'string' && rec.predicted_why.trim() ? rec.predicted_why : null;
+      const u = await db.exec('UPDATE verdicts SET predicted_verdict = ?, predicted_why = ? WHERE project_key = ? AND seq = ? AND predicted_verdict IS NULL',
+        [rec.predicted_verdict, why, String(r.project_key), Number(r.seq)]);
+      stamped += u.affectedRows;
+    }
+    if (rows.length < page) break;
+    const last = rows[rows.length - 1];
+    after = { key: String(last.project_key), seq: Number(last.seq) };
+  }
+  await nextCounter(db, PREDICTION_BACKFILL);
+  return { stamped };
 }
 
 /** @param {string} lens */
@@ -460,8 +836,9 @@ const lensRank = (lens) => { const i = /** @type {readonly string[]} */ (LENSES)
 // --------------------------------------------------------------------------------------------- rule.decide
 
 /**
- * `rule.decide`: offered -> accepted|declined by the caller (compare-and-set). `text` (accept only) replaces
- * the draft wording. A rule that is no longer offered is refused with its current state.
+ * `rule.decide`: offered -> accepted|declined by the caller (compare-and-set), or accepted -> retired (a rule people
+ * keep overruling, retired by a person; one statement, CAS on the state). `text` (accept only) replaces the draft
+ * wording. A rule not in the state the move starts from is refused with its current state.
  * @param {Deps} deps
  * @param {Record<string, any>} p
  * @param {string} accountId
@@ -472,7 +849,7 @@ export async function ruleDecide(deps, p, accountId) {
   const projectKey = needStr(p, 'project_key');
   const id = needStr(p, 'id');
   const state = p.state;
-  if (state !== 'accepted' && state !== 'declined') throw new AppError('bad-input', 'state must be accepted or declined');
+  if (state !== 'accepted' && state !== 'declined' && state !== 'retired') throw new AppError('bad-input', 'state must be accepted, declined or retired');
   const text = optStr(p, 'text');
   if (text !== undefined && state !== 'accepted') throw new AppError('bad-input', 'text goes only with accepting a rule');
   if (text !== undefined && text.length > RULE_TEXT_MAX) throw new AppError('bad-input', `text is longer than ${RULE_TEXT_MAX} characters`);
@@ -481,13 +858,14 @@ export async function ruleDecide(deps, p, accountId) {
   if (cur.length === 0) throw new AppError('bad-input', `no rule ${id} in ${projectKey}`);
   const by = deciderOf(accountId);
   const at = deps.now().toISOString();
+  const from = state === 'retired' ? 'accepted' : 'offered';
   const r = await db.exec(
-    "UPDATE rules SET state = ?, text = ?, decided_by = ?, decided_at = ? WHERE project_key = ? AND id = ? AND state = 'offered'",
-    [state, text ?? String(cur[0].text), by, at, projectKey, id],
+    'UPDATE rules SET state = ?, text = ?, decided_by = ?, decided_at = ? WHERE project_key = ? AND id = ? AND state = ?',
+    [state, text ?? String(cur[0].text), by, at, projectKey, id, from],
   );
   if (r.affectedRows !== 1) {
     const now = (await db.query('SELECT state FROM rules WHERE project_key = ? AND id = ?', [projectKey, id]))[0];
-    throw new AppError('bad-input', `rule ${id} is ${now?.state ?? 'gone'}, not offered; reload it`);
+    throw new AppError('bad-input', `rule ${id} is ${now?.state ?? 'gone'}, not ${from}; reload it`);
   }
   const row = (await db.query('SELECT * FROM rules WHERE project_key = ? AND id = ?', [projectKey, id]))[0];
   const names = await namesOf(deps, [by]);

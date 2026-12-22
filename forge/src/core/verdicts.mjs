@@ -7,12 +7,13 @@
 // appended. Forge SQL has no multi-statement transaction (ports.mjs), so if the append is lost the stamp is
 // the record: `repairVerdicts` rebuilds the missing row before every pull. An accept creates the Jira issue
 // FIRST; a Jira failure writes nothing and the item stays open.
-import { REASONS, decisionProblem, isOneOf } from '../shared/model.mjs';
+import { REASONS, VERDICTS, decisionProblem, isOneOf } from '../shared/model.mjs';
 import { issueDescription, mergeComment } from './adf.mjs';
-import { cardOf, toCard, toVerdict } from './cards.mjs';
+import { cardOf, isRevision, revisionChange, revisionOf, toCard, toVerdict } from './cards.mjs';
+import { deliveriesOf } from './delivery.mjs';
 import { delegateName } from './names.mjs';
 import { writeIssueProperty } from './issue-property.mjs';
-import { counterValue, evidenceOfMany, findProposal, inboxRowsByKey, insertMany, isSampleKey, needInbox, nextCounter, nextCounterBlock, proposalsMatching, toProposal } from './store.mjs';
+import { counterValue, evidenceOf, evidenceOfMany, findProposal, inboxRowsByKey, insertMany, isSampleKey, needInbox, nextCounter, nextCounterBlock, proposalsMatching, toProposal } from './store.mjs';
 import { DELEGATE_KIND, DELEGATE_LABEL, NOTE_MAX, REF_RE, SAMPLE_LABEL, VERDICT_STATUSES } from './types.mjs';
 import { AppError, DuplicateKey, FP_RE, errTag, ISSUE_KEY_RE, isSchemaBehind, needStr, optStr, sqlv, str } from './util.mjs';
 
@@ -24,7 +25,9 @@ import { AppError, DuplicateKey, FP_RE, errTag, ISSUE_KEY_RE, isSchemaBehind, ne
  * @typedef {import('./types.mjs').Verdict} Verdict
  * @typedef {import('./types.mjs').Via} Via
  * @typedef {import('./types.mjs').VerdictStatus} VerdictStatus
- * @typedef {{by: string, via: Via}} Decider  `by` = `forge:<accountId>`, or `delegate:<name>` for a delegate (core/delegate.mjs)
+ * @typedef {{by: string, via: Via, blind?: boolean}} Decider  `by` = `forge:<accountId>`, or `delegate:<name>` for a delegate (core/delegate.mjs);
+ *   `blind` = the inbox said whether the person decided with Dowser's prediction sealed (true) or seen (false): only the
+ *   inbox's own resolvers set it, never Rovo or a delegate (stored on the verdict; NULL = not known)
  */
 
 /** Max verdicts per pull. */
@@ -63,27 +66,46 @@ function noteOf(v) {
   return n || undefined;
 }
 
+/** The verdicts.blind column value: 1 sealed, 0 seen, NULL not known. @param {boolean | undefined} b */
+const blindv = (b) => (b === undefined ? null : b ? 1 : 0);
+
 /** @param {string} projectKey */
 const seqName = (projectKey) => `seq:${projectKey}`;
+
+/**
+ * The card's predicted verdict and its why as the row holds them now (the decision's moment): stamped on the verdict
+ * row so a later re-push cannot change what "Did Dowser call it?" scores (core/reflect.mjs). SQL NULL when the card
+ * carries no prediction.
+ * @param {ProposalRow} p
+ * @returns {[string | null, string | null]}
+ */
+export function predictionOf(p) {
+  const v = p.record?.predicted_verdict;
+  if (!isOneOf(VERDICTS, v)) return [null, null];
+  const why = p.record?.predicted_why;
+  return [v, typeof why === 'string' && why.trim() ? why : null];
+}
 
 /**
  * Appends the verdict row for a decision stamped on `p`, unless that decision is already logged.
  * @param {Db} db
  * @param {ProposalRow} p  the row after the decision CAS (status, stamp, issue fields)
+ * @param {boolean} [blind]  decided with the prediction sealed (Decider.blind); undefined = not known
  * @returns {Promise<void>}
  */
-async function appendVerdict(db, p) {
+export async function appendVerdict(db, p, blind = undefined) {
   if (!p.decided_at || !p.decided_by || !isOneOf(VERDICT_STATUSES, p.status)) return;
   const have = await db.query('SELECT seq FROM verdicts WHERE project_key = ? AND fp = ? AND decided_at = ?', [p.project_key, p.fp, p.decided_at]);
   if (have.length) return;
   const seq = await nextCounter(db, seqName(p.project_key));
   try {
     await db.exec(
-      `INSERT INTO verdicts (seq, project_key, fp, status, reason, note, merged_into, decided_by, decided_at, external_ref, issue_ref, issue_url, via, snooze_until)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO verdicts (seq, project_key, fp, status, reason, note, merged_into, decided_by, decided_at, external_ref, issue_ref, issue_url, via, snooze_until,
+        predicted_verdict, predicted_why, ask, blind)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [seq, p.project_key, p.fp, p.status, sqlv(p.reason), sqlv(p.note), sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref,
         p.status === 'accepted' ? sqlv(p.issue_ref) : null, p.status === 'accepted' ? sqlv(p.issue_url) : null, p.via ?? 'inbox',
-        p.status === 'snoozed' ? sqlv(p.snooze_until) : null],
+        p.status === 'snoozed' ? sqlv(p.snooze_until) : null, ...predictionOf(p), p.status === 'snoozed' ? sqlv(p.ask) : null, blindv(blind)],
     );
   } catch (e) {
     if (!(e instanceof DuplicateKey)) throw e; // logged concurrently; this seq stays a gap the pull steps over
@@ -116,7 +138,7 @@ export async function repairVerdicts(db, projectKey, now) {
  * is no longer open (someone else decided first).
  * @param {Deps} deps
  * @param {ProposalRow} p
- * @param {{to: VerdictStatus, reason?: string, note?: string, merged_into?: string, issue_ref?: string, issue_url?: string, claim?: string, snooze_until?: string}} d
+ * @param {{to: VerdictStatus, reason?: string, note?: string, merged_into?: string, issue_ref?: string, issue_url?: string, claim?: string, snooze_until?: string, ask?: string}} d
  * @param {Decider} who
  * @returns {Promise<ProposalRow>}
  */
@@ -127,10 +149,10 @@ async function decide(deps, p, d, who) {
   return db.tx(async () => {
     const r = await db.exec(
       `UPDATE proposals SET status = ?, reason = ?, note = ?, merged_into = ?, decided_by = ?, decided_at = ?, via = ?,
-        issue_ref = ?, issue_url = ?, reopened = 0, refs_at_status = ?, types_at_status = ?, accept_claim = NULL, snooze_until = ?
+        issue_ref = ?, issue_url = ?, reopened = 0, refs_at_status = ?, types_at_status = ?, accept_claim = NULL, snooze_until = ?, ask = ?
         WHERE id = ? AND status = 'open'${d.claim ? ' AND accept_claim = ?' : ''}`,
       [d.to, sqlv(d.reason), sqlv(d.note), sqlv(d.merged_into), who.by, at, who.via,
-        sqlv(d.issue_ref ?? p.issue_ref), sqlv(d.issue_url ?? p.issue_url), p.evidence_count, p.evidence_types.join(','), sqlv(d.snooze_until),
+        sqlv(d.issue_ref ?? p.issue_ref), sqlv(d.issue_url ?? p.issue_url), p.evidence_count, p.evidence_types.join(','), sqlv(d.snooze_until), sqlv(d.ask),
         p.id, ...(d.claim ? [d.claim] : [])],
     );
     if (r.affectedRows !== 1) {
@@ -139,7 +161,7 @@ async function decide(deps, p, d, who) {
     }
     const after = toProposal((await db.query('SELECT * FROM proposals WHERE id = ?', [p.id]))[0]);
     try {
-      await appendVerdict(db, after);
+      await appendVerdict(db, after, who.blind);
     } catch (e) {
       // The decision is stamped on the row; repairVerdicts appends it before the next pull.
       console.warn(`dowser: verdict for ${p.ref} not logged yet (${errTag(e)}); the next pull repairs it`);
@@ -163,7 +185,9 @@ const needOpen = (p) => {
  * finds the stamp and finishes the record instead of creating a second issue. Only a failure between Jira's answer
  * and the stamp itself can still orphan an issue, and that answer names it too.
  * @param {Deps} deps
- * @param {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: unknown}} args
+ * `revision` (optional) is the card revision the person previewed (cards.mjs revisionOf): a mismatch is refused with
+ * `bad-input` naming what changed, and nothing is created. Rovo and a delegate send none and accept the card as it is.
+ * @param {{ref: string, jira_project_key?: string, issue_type_id?: string, note?: unknown, revision?: unknown}} args
  * @param {Decider} who
  * @returns {Promise<{card: Card}>}
  */
@@ -171,12 +195,22 @@ export async function accept(deps, args, who) {
   const { db, links } = deps;
   if (!deps.jira) throw new AppError('unavailable', 'Jira is not reachable from this module');
   const note = noteOf(args.note);
+  const seen = args.revision;
+  if (seen !== undefined && !isRevision(seen)) throw new AppError('bad-input', 'revision must be the card revision an inbox read answered; reload the card');
   const p = await findProposal(db, needStr(args, 'ref'));
   if (p.status === 'accepted') return { card: await cardOf(db, p) };
   needOpen(p);
   // An open item that already carries an issue: an earlier accept created it and did not get to record it.
   const made = p.issue_ref && p.issue_url ? { key: p.issue_ref, url: p.issue_url } : undefined;
   const inbox = await needInbox(db, p.project_key);
+  // The issue is built from this read of the row and its evidence. When the person previewed a revision (the inbox's
+  // Accept dialog sends it), a push that revised the card since is refused here, before the claim and before Jira, so
+  // Jira never gets different content from what was confirmed. An identical re-push keeps the revision (cards.mjs).
+  const evidence = await evidenceOf(db, p.id);
+  if (!made && typeof seen === 'string') {
+    const change = revisionChange(p, seen, revisionOf(p, evidence));
+    if (change) throw new AppError('bad-input', `${p.ref} changed since you opened the preview: ${change}. Nothing was created in Jira; check the new preview and confirm again`);
+  }
   const projectKey = optStr(args, 'jira_project_key') ?? inbox.jira_project_key;
   const issueTypeId = optStr(args, 'issue_type_id') ?? inbox.issue_type_id;
   if (!made && (!projectKey || !issueTypeId)) {
@@ -200,7 +234,7 @@ export async function accept(deps, args, who) {
   if (made) {
     issue = made;
   } else {
-    const card = await cardOf(db, p);
+    const card = toCard(p, evidence, inbox.repo_url);
     // A sample card's issue is real but marked: the label and an opening line say it came from sample data. A
     // delegate's accept is labelled too, so Jira shows which issues no person accepted, and its description opens
     // with a line naming the delegate: the adapter drops labels when a project's create screen refuses them.
@@ -262,7 +296,7 @@ async function openItems(db, refs) {
 
 /** The verdicts table's columns, in the order `appendVerdicts` writes them. */
 const VERDICT_COLS = ['seq', 'project_key', 'fp', 'status', 'reason', 'note', 'merged_into', 'decided_by', 'decided_at', 'external_ref',
-  'issue_ref', 'issue_url', 'via', 'snooze_until'];
+  'issue_ref', 'issue_url', 'via', 'snooze_until', 'predicted_verdict', 'predicted_why', 'ask', 'blind'];
 
 /**
  * Appends the verdict rows of decisions just stamped on `after` (one decision, so one `decided_at`): per inbox, one
@@ -270,8 +304,9 @@ const VERDICT_COLS = ['seq', 'project_key', 'fp', 'status', 'reason', 'note', 'm
  * is logged and `repairVerdicts` appends the missing rows before the next pull.
  * @param {Db} db
  * @param {ProposalRow[]} after
+ * @param {boolean} [blind]  decided with the prediction sealed (Decider.blind); undefined = not known
  */
-async function appendVerdicts(db, after) {
+async function appendVerdicts(db, after, blind = undefined) {
   /** @type {Map<string, ProposalRow[]>} */
   const byInbox = new Map();
   for (const p of after) byInbox.set(p.project_key, [...(byInbox.get(p.project_key) ?? []), p]);
@@ -284,7 +319,8 @@ async function appendVerdicts(db, after) {
       if (!todo.length) continue;
       const first = await nextCounterBlock(db, seqName(projectKey), todo.length);
       await insertMany(db, 'verdicts', VERDICT_COLS, todo.map((p, i) => [first + i, p.project_key, p.fp, p.status, sqlv(p.reason), sqlv(p.note),
-        sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref, null, null, p.via ?? 'inbox', p.status === 'snoozed' ? sqlv(p.snooze_until) : null]));
+        sqlv(p.merged_into), p.decided_by, p.decided_at, p.ref, null, null, p.via ?? 'inbox', p.status === 'snoozed' ? sqlv(p.snooze_until) : null,
+        ...predictionOf(p), p.status === 'snoozed' ? sqlv(p.ask) : null, blindv(blind)]));
     } catch (e) {
       console.warn(`dowser: ${ps.length} verdicts of one inbox not logged yet (${errTag(e)}); the next pull repairs them`);
     }
@@ -299,7 +335,7 @@ async function appendVerdicts(db, after) {
  * (a clock tie) is decided on its own, so `decided_at` stays unique per fp.
  * @param {Deps} deps
  * @param {ProposalRow[]} items
- * @param {{to: 'rejected' | 'snoozed', reason?: string, note?: string, snooze_until?: string}} d
+ * @param {{to: 'rejected' | 'snoozed', reason?: string, note?: string, snooze_until?: string, ask?: string}} d
  * @param {Decider} who
  * @returns {Promise<{cards: Card[]}>}
  */
@@ -317,9 +353,9 @@ async function decideAll(deps, items, d, who) {
     const marks = ids.map(() => '?').join(', ');
     await db.exec(
       `UPDATE proposals SET status = ?, reason = ?, note = ?, merged_into = NULL, decided_by = ?, decided_at = ?, via = ?,
-        reopened = 0, refs_at_status = evidence_count, types_at_status = evidence_types, accept_claim = NULL, snooze_until = ?
+        reopened = 0, refs_at_status = evidence_count, types_at_status = evidence_types, accept_claim = NULL, snooze_until = ?, ask = ?
         WHERE id IN (${marks}) AND status = 'open'`,
-      [d.to, sqlv(d.reason), sqlv(d.note), who.by, at, who.via, sqlv(d.snooze_until), ...ids],
+      [d.to, sqlv(d.reason), sqlv(d.note), who.by, at, who.via, sqlv(d.snooze_until), sqlv(d.ask), ...ids],
     );
     const now = new Map((await db.query(`SELECT * FROM proposals WHERE id IN (${marks})`, ids)).map((r) => [Number(r.id), toProposal(r)]));
     /** @type {ProposalRow[]} */
@@ -329,7 +365,7 @@ async function decideAll(deps, items, d, who) {
       if (n && n.status === d.to && n.decided_at === at && n.decided_by === who.by) mine.push(n);
       else lost ??= n ?? p;
     }
-    await appendVerdicts(db, mine);
+    await appendVerdicts(db, mine, who.blind);
     for (const n of mine) landed.set(n.id, n);
   }
   for (const p of tied) {
@@ -349,7 +385,8 @@ async function decideAll(deps, items, d, who) {
   }
   const repos = await inboxRowsByKey(db, after.map((p) => p.project_key));
   const evidence = await evidenceOfMany(db, after);
-  return { cards: after.map((p) => toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key)?.repo_url)) };
+  const code = await deliveriesOf(db, after.map((p) => p.id));
+  return { cards: after.map((p) => toCard(p, evidence.get(p.id) ?? [], repos.get(p.project_key)?.repo_url, code.get(p.id))) };
 }
 
 /**
@@ -389,22 +426,43 @@ export function untilOf(v, now) {
 /**
  * Snooze one or more items; any new evidence key reopens them (F3). `until` (optional) is the day it comes back:
  * stored with the decision and sent to the skill as the verdict's `snooze_until`, which wakes it on that day.
+ * `ask: true` (L1, "Ask for proof") snoozes ONE item as an ask: the note is the question, and it is required. The
+ * question is stored on the item and its verdict; a coding agent finds it in `dowser_work_list {queue: 'questions'}` and
+ * its `dowser_work_report` answer reopens the item (core/work.mjs).
  * @param {Deps} deps
- * @param {{refs: unknown, note?: unknown, until?: unknown}} args
+ * @param {{refs: unknown, note?: unknown, until?: unknown, ask?: unknown}} args
  * @param {Decider} who
  * @returns {Promise<{cards: Card[]}>}
  */
 export async function snooze(deps, args, who) {
   const note = noteOf(args.note);
   const snoozeUntil = untilOf(args.until, deps.now());
-  return decideAll(deps, await openItems(deps.db, args.refs), { to: 'snoozed', note, snooze_until: snoozeUntil }, who);
+  if (args.ask !== undefined && args.ask !== null && typeof args.ask !== 'boolean') throw new AppError('bad-input', 'ask must be true or false');
+  const ask = args.ask === true;
+  if (ask && !note) throw new AppError('bad-input', 'an ask needs its question as the note: what should a coding agent check?');
+  if (ask && (!Array.isArray(args.refs) || args.refs.length !== 1)) throw new AppError('bad-input', 'an ask is one question about one item: pass one ref');
+  return decideAll(deps, await openItems(deps.db, args.refs), { to: 'snoozed', note, snooze_until: snoozeUntil, ...(ask ? { ask: note } : {}) }, who);
+}
+
+/**
+ * Which kind of target a merge names: `target` when the caller says (`jira` | `item`), else inferred - a DW ref or fp
+ * names an inbox item, even when it also looks like a Jira key (`DW-3`); any other issue key names a Jira issue.
+ * @param {string} into @param {unknown} target
+ * @returns {'jira' | 'item'}
+ */
+export function mergeTarget(into, target) {
+  if (target === undefined || target === null) return !REF_RE.test(into) && !FP_RE.test(into) && ISSUE_KEY_RE.test(into) ? 'jira' : 'item';
+  if (target !== 'jira' && target !== 'item') throw new AppError('bad-input', 'target must be jira or item');
+  if (target === 'jira' && !ISSUE_KEY_RE.test(into)) throw new AppError('bad-input', `${into} is not a Jira issue key`);
+  return target;
 }
 
 /**
  * Merge an item into another inbox item (`into` = DW ref or fp -> `merged_into` = its fp) or into an existing
- * Jira issue (`into` = issue key -> a comment with the evidence is added first, `merged_into` = the key).
+ * Jira issue (`into` = issue key -> a comment with the evidence is added first, `merged_into` = the key). `target`
+ * (optional, `jira` | `item`) says which, so a Jira key in a project keyed DW is never read as an inbox ref.
  * @param {Deps} deps
- * @param {{ref: unknown, into: unknown}} args
+ * @param {{ref: unknown, into: unknown, target?: unknown}} args
  * @param {Decider} who
  * @returns {Promise<{card: Card}>}
  */
@@ -412,9 +470,9 @@ export async function merge(deps, args, who) {
   const { db } = deps;
   const p = await findProposal(db, needStr(args, 'ref'));
   const into = needStr(args, 'into');
+  const kind = mergeTarget(into, args.target);
   needOpen(p);
-  // A DW ref or fp names an inbox item, even when it also looks like a Jira key (`DW-3`).
-  if (!REF_RE.test(into) && !FP_RE.test(into) && ISSUE_KEY_RE.test(into)) {
+  if (kind === 'jira') {
     if (!deps.jira) throw new AppError('unavailable', 'Jira is not reachable from this module');
     // As accept stamps its issue: the comment is noted on the open row before the decision, so a retry after a failed
     // record does not post it again. Only a failure between Jira's answer and the stamp can still leave a second copy.

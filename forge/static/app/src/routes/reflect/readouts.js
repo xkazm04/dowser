@@ -25,6 +25,20 @@ export function trustChangeReason(e) {
   return `${by_name} ${verb} ${what}, which the scan had pre-triaged.`;
 }
 
+/**
+ * "Did Dowser call it?" in one sentence (`reflect.data` prediction, forge/src/core/reflect.mjs): how many of the people's
+ * decisions the card's predicted verdict matched, and which way the rest went. A percentage only when the server sent
+ * `rate` (from 5 decisions); below that, counts. '' when nothing is scored yet.
+ * @param {{n: number, agreed: number, overrated: number, underrated: number, rate?: number} | undefined} p
+ */
+export function predictionLine(p) {
+  if (!p || !(p.n > 0)) return '';
+  const pct = p.rate !== undefined ? ` (${Math.round(p.rate * 100)}%)` : '';
+  const head = `Dowser's predicted verdict matched ${p.agreed} of your ${p.n} ${p.n === 1 ? 'decision' : 'decisions'}${pct}`;
+  const ways = [p.overrated > 0 && `${p.overrated} it rated higher than you did`, p.underrated > 0 && `${p.underrated} lower`].filter(Boolean);
+  return ways.length ? `${head}: ${ways.join(', ')}.` : `${head}.`;
+}
+
 // ---- local patches from a write's own answer ------------------------------------------------------------------
 // rule.decide answers the decided rule and outcome.record the outcome plus the new candidate list, so the page
 // patches what it shows from that answer instead of re-reading the whole reflect.data aggregate.

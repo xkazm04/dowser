@@ -1,0 +1,126 @@
+{
+  "kept": [
+    "P01",
+    "P02",
+    "P03",
+    "P04",
+    "P06",
+    "P07",
+    "P08",
+    "P09",
+    "P11",
+    "P13",
+    "P15",
+    "P16",
+    "P17",
+    "P18",
+    "P19",
+    "P20"
+  ],
+  "approved": [
+    "P06",
+    "P17",
+    "P15",
+    "P09",
+    "P01",
+    "P07",
+    "P11",
+    "P19",
+    "P03",
+    "P08",
+    "P13",
+    "P18",
+    "P04",
+    "P20",
+    "P02",
+    "P16"
+  ],
+  "dropped": {
+    "P05": "planning judgment the inbox does not own; only evidence is the agent's own over-acceptance (peer 4.5)",
+    "P10": "L effort, compliance overclaim risk, depends on widened code re-checks (C3); backlog post-Dec-22",
+    "P12": "planning surface bolted onto the inbox; weakest fit (peer 3)",
+    "P14": "curated one-off; C2/C3 show the same on the judge's own cards with real data"
+  },
+  "items": {
+    "C1": [
+      "P06",
+      "P17"
+    ],
+    "C3": [
+      "P15",
+      "P09",
+      "P17"
+    ],
+    "C2": [
+      "P01",
+      "P07",
+      "P17",
+      "P15"
+    ],
+    "S3": [
+      "P11"
+    ],
+    "S2": [
+      "P19"
+    ],
+    "S1": [
+      "P03",
+      "P08",
+      "P19"
+    ],
+    "S4": [
+      "P13"
+    ],
+    "L1": [
+      "P18",
+      "P04",
+      "P20"
+    ],
+    "L2": [
+      "P02",
+      "P16"
+    ]
+  },
+  "approved_items": [
+    "C1",
+    "C3",
+    "C2",
+    "S3",
+    "S2",
+    "S1",
+    "S4",
+    "L1",
+    "L2"
+  ],
+  "thesis": "Turn the Jira inbox from a list you decide into a loop that answers back: Dowser's calls are scored against your verdicts, every card is re-read against the code, and a judge closes that loop on the sample without a coding agent.",
+  "judge": "claude-opus-5-5",
+  "landed_items": [
+    "C1",
+    "C3",
+    "C2",
+    "S3",
+    "S2",
+    "S1",
+    "S4",
+    "L1",
+    "L2"
+  ],
+  "landed": [
+    "P06",
+    "P17",
+    "P15",
+    "P09",
+    "P01",
+    "P07",
+    "P11",
+    "P19",
+    "P03",
+    "P08",
+    "P13",
+    "P18",
+    "P04",
+    "P20",
+    "P02",
+    "P16"
+  ]
+}

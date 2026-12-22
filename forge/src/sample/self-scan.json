@@ -1,5 +1,5 @@
 {
-  "schema": "dowser-sample/1",
+  "schema": "dowser-sample/2",
   "source": {
     "repo_url": "https://github.com/xkazm04/dowser",
     "head_sha": "414e6ed17aea40f0486f150180ab9d798e264d4f",
@@ -881,6 +881,321 @@
       "churn_90d": 1,
       "authors_90d": 1,
       "last_change": "2026-10-27T19:52:30.000Z"
+    }
+  ],
+  "runs": [
+    {
+      "source": {
+        "repo_url": "https://github.com/xkazm04/dowser",
+        "head_sha": "9b6061488a1d4cc69bbf1e263df75a3de945bd3e",
+        "scanned_at": "2026-11-25T14:00:53.831Z",
+        "run_id": "r-20261125135253-7f52",
+        "harness": "claude-code",
+        "model": "claude-opus-5-5"
+      },
+      "lens_kinds_json": "{\"security-cra\":[\"vulnerable-dependency\",\"risky-pattern\",\"secret-exposure\",\"vulnerability-handling-gap\",\"sbom-gap\",\"update-mechanism-gap\"]}",
+      "proposals": [
+        {
+          "fp": "40d7535281fe7b2f",
+          "lens": "security-cra",
+          "kind": "risky-pattern",
+          "topic": "work-folder-fetched-text-retention",
+          "anchors": [
+            "SECURITY.md",
+            "skill/SKILL.md"
+          ],
+          "title": "Remove saved Jira and Confluence text from the temp folder when a scan ends",
+          "rationale": "The store drops fetched ticket and page text when a run finishes, and SECURITY.md tells reviewers so. But the agent saves every tool response verbatim in an OS temp folder that nothing ever removes, so the full text stays on disk indefinitely.",
+          "body": "## Summary\nDelete the run's work folder (saved ticket, page, goal and verdict responses) at run finish, so fetched Jira and Confluence text does not outlive the scan.\n\n## Description\nSKILL.md tells the agent to save tool responses in `<os-temp>/dowser-<run_id>/` (`skill/SKILL.md:28`). SECURITY.md promises that when the run finishes the fetched text is dropped from the store (`SECURITY.md:77`) and mentions the work files only as living in the OS temp folder (`SECURITY.md:80`). Search: `git grep -n -E \"mkdtemp|tmpdir|rmSync\" -- skill/scripts/dowser.mjs skill/scripts/lib` finds only a preferences temp-file cleanup (`memory.mjs`), and SKILL.md section 9 has no removal step. This run's own work folder holds 60 full ticket bodies. Done: `run finish` (or a SKILL.md step 9 instruction) removes `<os-temp>/dowser-<run_id>/`, and SECURITY.md says so.\n\n## Flow\n- `run finish` removes `<os-temp>/dowser-<run_id>/` when it exists (only that exact path)\n- SKILL.md section 9 and SECURITY.md name the cleanup\n- test with DOWSER_HOME and a temp dir\n\n## Expected impact\nSecurity reviewers reading SECURITY.md get a retention promise that holds on disk too; on shared CI runners, customer ticket text no longer lingers. A wrong path in the removal would delete user files: restrict it to the exact run folder.\n\n## Evaluation\nClaim: security - fetched Jira and Confluence text is gone from disk after a run\nBefore: 0 cleanup steps for the work folder; this run left 60 ticket bodies and 4 pages in temp\nAfter: the folder is absent after run finish\nMethod: count - grepped the scripts for temp cleanup and counted this run's saved items\nFalsified if: the harness or the OS clears the folder at run finish",
+          "evidence": [
+            {
+              "type": "doc",
+              "ref": "skill/SKILL.md:28",
+              "quote": "- **Work files** (candidate JSONL files and saved tool responses) go in a temp folder outside",
+              "role": "keep"
+            },
+            {
+              "type": "doc",
+              "ref": "SECURITY.md:77",
+              "quote": "run finishes their text is dropped from the store. An interrupted scan never finishes: its text is dropped",
+              "role": "keep"
+            },
+            {
+              "type": "doc",
+              "ref": "SECURITY.md:80",
+              "quote": "them. The agent's work files (candidate lists, saved tool responses) go in the OS temp folder.",
+              "role": "change"
+            }
+          ],
+          "effort": {
+            "size": "XS",
+            "days_low": 0.25,
+            "days_high": 0.5,
+            "basis": [
+              "skill/scripts/lib/runs.mjs",
+              "skill/SKILL.md"
+            ],
+            "score": 1
+          },
+          "confidence": "medium",
+          "confidence_why": "Docs and a code search agree no cleanup exists; observing a folder left by a real user run would raise it.",
+          "delivery_risk": {
+            "blast": "low",
+            "bus_factor": 1
+          },
+          "provenance": {
+            "lens_version": "0.3.4",
+            "model": "claude-opus-5-5",
+            "harness": "claude-code",
+            "run_id": "r-20261125135253-7f52"
+          },
+          "category": "technical",
+          "impact": 4,
+          "impact_why": "E1 local disk retention of customer ticket text, contradicting the stated retention; on the team's focus",
+          "risk": 3,
+          "score": 27,
+          "score_parts": {
+            "impact": 4,
+            "confidence_w": 0.75,
+            "effort_div": 1,
+            "risk_factor": 0.9,
+            "formula": "scan-score/1"
+          },
+          "band": "ranked",
+          "predicted_verdict": "accept",
+          "predicted_why": "No similar decision in near or outcomes. Small, matches a promise already published in SECURITY.md and the SEC review page.",
+          "predicted_by": "dowser-security-cra@0.3.4:claude-opus-5-5",
+          "pretriaged_by": "machine:dowser",
+          "status": "verified"
+        }
+      ],
+      "areas": [
+        {
+          "path": "skill",
+          "files": 160,
+          "churn_90d": 190,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T18:21:56.000Z"
+        },
+        {
+          "path": "forge",
+          "files": 155,
+          "churn_90d": 167,
+          "authors_90d": 2,
+          "last_change": "2026-11-16T08:49:42.000Z"
+        },
+        {
+          "path": "skill/scripts",
+          "files": 143,
+          "churn_90d": 163,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T18:21:56.000Z"
+        },
+        {
+          "path": "docs",
+          "files": 28,
+          "churn_90d": 152,
+          "authors_90d": 1,
+          "last_change": "2026-11-07T13:49:56.000Z"
+        },
+        {
+          "path": "forge/test",
+          "files": 53,
+          "churn_90d": 87,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:08:01.000Z"
+        },
+        {
+          "path": "forge/src",
+          "files": 31,
+          "churn_90d": 82,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:09:21.000Z"
+        },
+        {
+          "path": ".claude",
+          "files": 73,
+          "churn_90d": 76,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T17:23:30.000Z"
+        },
+        {
+          "path": "forge/static",
+          "files": 63,
+          "churn_90d": 74,
+          "authors_90d": 2,
+          "last_change": "2026-11-16T08:49:42.000Z"
+        },
+        {
+          "path": "tools",
+          "files": 22,
+          "churn_90d": 69,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T18:03:27.000Z"
+        },
+        {
+          "path": "docs/evals",
+          "files": 22,
+          "churn_90d": 65,
+          "authors_90d": 1,
+          "last_change": "2026-11-07T13:49:56.000Z"
+        },
+        {
+          "path": ".claude/skills",
+          "files": 11,
+          "churn_90d": 53,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T17:23:30.000Z"
+        },
+        {
+          "path": "skill/references",
+          "files": 8,
+          "churn_90d": 41,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T19:14:51.000Z"
+        },
+        {
+          "path": "e2e",
+          "files": 41,
+          "churn_90d": 31,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:01:31.000Z"
+        },
+        {
+          "path": "docs/contracts",
+          "files": 2,
+          "churn_90d": 31,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:09:21.000Z"
+        },
+        {
+          "path": "e2e/fixture",
+          "files": 26,
+          "churn_90d": 29,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T19:01:31.000Z"
+        },
+        {
+          "path": "skill/lenses",
+          "files": 5,
+          "churn_90d": 24,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T19:14:51.000Z"
+        },
+        {
+          "path": ".ai",
+          "files": 4,
+          "churn_90d": 17,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T16:50:23.000Z"
+        },
+        {
+          "path": "docs/concepts",
+          "files": 1,
+          "churn_90d": 16,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T17:53:55.000Z"
+        },
+        {
+          "path": ".claude/spark",
+          "files": 1,
+          "churn_90d": 13,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T16:50:23.000Z"
+        },
+        {
+          "path": "tools/dogfood",
+          "files": 1,
+          "churn_90d": 11,
+          "authors_90d": 1,
+          "last_change": "2026-10-30T11:45:45.000Z"
+        },
+        {
+          "path": ".claude/scan-sweep",
+          "files": 56,
+          "churn_90d": 9,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T16:08:31.000Z"
+        },
+        {
+          "path": ".claude/scan-history",
+          "files": 3,
+          "churn_90d": 8,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T16:08:31.000Z"
+        },
+        {
+          "path": "forge/rovo",
+          "files": 2,
+          "churn_90d": 7,
+          "authors_90d": 1,
+          "last_change": "2026-11-04T18:58:33.000Z"
+        },
+        {
+          "path": "skill/schema",
+          "files": 2,
+          "churn_90d": 7,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T14:42:22.000Z"
+        },
+        {
+          "path": "e2e/local",
+          "files": 5,
+          "churn_90d": 4,
+          "authors_90d": 1,
+          "last_change": "2026-11-06T18:07:45.000Z"
+        },
+        {
+          "path": "tools/local-forge",
+          "files": 1,
+          "churn_90d": 4,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T17:44:10.000Z"
+        },
+        {
+          "path": "e2e/lib",
+          "files": 4,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T17:54:47.000Z"
+        },
+        {
+          "path": "e2e/live",
+          "files": 3,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T17:54:47.000Z"
+        },
+        {
+          "path": ".claude/lens-scan",
+          "files": 1,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T16:08:30.000Z"
+        },
+        {
+          "path": ".github",
+          "files": 1,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-10-28T07:30:11.000Z"
+        },
+        {
+          "path": ".personas",
+          "files": 1,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-11-05T16:08:31.000Z"
+        },
+        {
+          "path": "forge/scripts",
+          "files": 1,
+          "churn_90d": 1,
+          "authors_90d": 1,
+          "last_change": "2026-10-27T19:52:30.000Z"
+        }
+      ],
+      "deliveries_json": "[{\"fp\":\"50827cca2459efd8\",\"state\":\"partly\",\"found\":4,\"total\":5,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\",\"gone\":[\"forge/src/core/cards.mjs\\nreturn { count: cards.length, cards };\"]},{\"fp\":\"9860f4c9b6f92d94\",\"state\":\"present\",\"found\":5,\"total\":5,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\"},{\"fp\":\"369befc01c2ba069\",\"state\":\"partly\",\"found\":5,\"total\":7,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\",\"gone\":[\"forge/static/app/src/routes/inbox/useVerdicts.js\\nrestore(refs, false);\",\"forge/static/app/src/routes/inbox/useVerdicts.js\\n${message} It is back in the list.`, 'error');\"]},{\"fp\":\"c2dea543fafb1137\",\"state\":\"present\",\"found\":5,\"total\":5,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\"},{\"fp\":\"76f18bfa167e57e9\",\"state\":\"partly\",\"found\":5,\"total\":7,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\",\"gone\":[\"forge/static/app/package.json\\n\\\"vite\\\": \\\"^8.3.5\\\"\",\"docs/forge-app.md\\nnpm run local:ui # terminal 2: the Custom UI (vite --mode local) at http://127.0.0.1:5173, POSTing to :4710\"]},{\"fp\":\"a92053d2b1052867\",\"state\":\"partly\",\"found\":4,\"total\":8,\"checked_at\":\"2026-11-25T14:00:53.831Z\",\"head_sha\":\"9b6061488a1d4cc69bbf1e263df75a3de945bd3e\",\"gone\":[\"docs/concepts/project-status-and-next-steps.md\\nStill open: 3\",\"docs/concepts/project-status-and-next-steps.md\\n1. **Fix the two live-test gaps still open above (3 and 5).**\",\"forge/static/app/src/components/ProposalCard.jsx\\nconst marker = isOpen ? (card.reopened ? 'reopened' : change) : undefined;\",\"forge/static/app/src/components/ProposalCard.jsx\\na decided card never wears it.\"]}]"
     }
   ]
 }

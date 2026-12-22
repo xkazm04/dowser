@@ -1,0 +1,32 @@
+{
+  "id": "2026-11-25-triage-memory",
+  "area": [
+    "skill/scripts/lib/memory.mjs",
+    "skill/scripts/lib/reflect.mjs",
+    "skill/scripts/lib/sync.mjs",
+    "skill/scripts/lib/triage.mjs",
+    "skill/scripts/lib/trust.mjs",
+    "skill/scripts/lib/direction.mjs",
+    "forge/src/core/memory.mjs",
+    "forge/src/core/reflect.mjs",
+    "forge/src/core/verdicts.mjs",
+    "forge/src/core/direction.mjs"
+  ],
+  "head": "9b6061488a1d4cc69bbf1e263df75a3de945bd3e",
+  "created": "2026-11-25T11:27:25.355Z",
+  "rounds": {
+    "1": {
+      "started": "2026-11-25T11:33:15.422Z",
+      "seats": {},
+      "finished": "2026-11-25T11:48:14.850Z",
+      "stray_changes": 0
+    },
+    "2": {
+      "started": "2026-11-25T11:48:34.896Z",
+      "seats": {},
+      "finished": "2026-11-25T11:58:44.746Z",
+      "stray_changes": 0
+    }
+  },
+  "seats": "codex:gpt-6.2-astra@xhigh,claude:claude-opus-5-5@xhigh,claude:claude-fable-5-2@xhigh"
+}

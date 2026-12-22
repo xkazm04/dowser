@@ -6,7 +6,7 @@ import { Button, Lozenge, SectionMessage } from '../../components/ui.jsx';
 import { CHANGE_LABELS, MACHINE_DECIDER, STATUS_APPEARANCE, STATUS_LABELS, changeOf, plural } from '../../components/labels.js';
 import { SnoozeStep } from './dialogs.jsx';
 import { Detail } from './Detail.jsx';
-import { Kbd, LENS_SHORT, LensDot, RowSignals } from './parts.jsx';
+import { CodeMark, Kbd, LENS_SHORT, LensDot, RowSignals } from './parts.jsx';
 import { Decide } from './ReadingPane.jsx';
 import { shortWhen } from './Toolbar.jsx';
 import { SampleChip } from '../../components/SampleStrip.jsx';
@@ -131,6 +131,7 @@ function Row({ card, group, leaving, current, checked, onToggle, onSelect, rowRe
                 {card.sample && <SampleChip />}
                 {card.mvp && <span className="dwr-mark dwr-mark--mvp" title={`The top proposal of the ${LENS_SHORT[card.lens] ?? card.lens} lens in this scan`}>Top pick</span>}
                 {change && <span className={`dwr-mark dwr-mark--${change}`}>{CHANGE_SHORT[change]}</span>}
+                <CodeMark card={card} />
                 {card.pretriaged_by === MACHINE_DECIDER && <span className="dwr-mark dwr-mark--machine" title="Agent pre-checked: the scan's trust in this kind of proposal let it skip the pre-triage. Accepting stays your call.">Pre-checked</span>}
                 {!isOpen && <Lozenge appearance={STATUS_APPEARANCE[card.status] ?? 'default'}>{STATUS_LABELS[card.status] ?? card.status}</Lozenge>}
                 {card.issue_ref && <span className="dwr-ref">{card.issue_ref}</span>}

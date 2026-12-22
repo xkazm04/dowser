@@ -1,0 +1,35 @@
+{
+  "score": {
+    "lens": "doc-drift",
+    "seeded": 5,
+    "found": 4,
+    "found_exact": 4,
+    "kind_matched": 4,
+    "emitted": 5,
+    "matched": 5,
+    "decoy_hits": 0,
+    "direction_violations": 0,
+    "artifacts_total": 4,
+    "artifacts_valid": 4,
+    "recall": 0.8,
+    "budget": 4,
+    "recall_at_budget": 1,
+    "budget_scope": "cut",
+    "ndcg_at_budget": 1,
+    "p1_worst_rank": 2,
+    "impact_err": 1.5,
+    "priority1_found": 2,
+    "priority1_total": 2,
+    "focus_found": 1,
+    "focus_total": 1,
+    "precision": 1,
+    "verify_dropped": 0,
+    "missed": [
+      "dd-guest-checkout-undocumented"
+    ]
+  },
+  "appended_to": "tiger/hunts/2026-11-25-scan-engine/c2-evals.jsonl",
+  "capture": "tiger\\hunts\\2026-11-25-scan-engine\\lens-eval-captures\\2026-11-25T13-24-07-650Z-doc-drift.json",
+  "cost_usd": 1.2577804000000001,
+  "turns": 25
+}

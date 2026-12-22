@@ -36,6 +36,7 @@ const memory = await import('./lib/memory.mjs');
 const reflectLib = await import('./lib/reflect.mjs');
 const directionLib = await import('./lib/direction.mjs');
 const depsLib = await import('./lib/deps.mjs');
+const gatherLib = await import('./lib/gather.mjs');
 const shareLib = await import('./lib/share.mjs');
 const trustLib = await import('./lib/trust.mjs');
 const triageLib = await import('./lib/triage.mjs');
@@ -43,6 +44,8 @@ const hydrateLib = await import('./lib/hydrate.mjs');
 const deliveryLib = await import('./lib/delivery.mjs');
 const edgesLib = await import('./lib/edges.mjs');
 const qualityLib = await import('./lib/quality.mjs');
+const proofLib = await import('./lib/proof.mjs');
+const refuteLib = await import('./lib/refute.mjs');
 
 /**
  * @typedef {{_: string[], [flag: string]: string | string[] | true | string[] | undefined}} Args
@@ -231,10 +234,12 @@ export const COMMANDS = {
 
   propose: {
     flags: { run: RUN_FLAG, file: { arg: '<jsonl>', required: true }, kinds: KINDS_FLAG },
-    help: 'JSONL out, one line per input line: {line, result, fp?, ...} where result is created | evidence-grew | suppressed | ' +
-      'duplicate | invalid:<why>; a line without predicted_verdict adds warning: no-predicted-verdict; a category the lens may ' +
-      'not set (product lens -> technical) is stored as the lens default and adds clamped: {category: {asked, stored}}; then one ' +
-      '{summary} line (unpredicted: n, clamped: n when any). A kind is checked against the lens pack\'s frontmatter kinds; ' +
+    help: 'JSONL out, one line per input line: {line, result, fp?, ...} where result is created | held | evidence-grew | suppressed | ' +
+      'duplicate | invalid:<why> (held: a new card an accepted rule or the team direction exclude matches, with held_by; ' +
+      'stored, never pushed, listed on the sheet; a security-cra card is only flagged: created with flagged_by); a line without predicted_verdict adds warning: no-predicted-verdict; a category the lens may ' +
+      'not set (product lens -> technical) is stored as the lens default and adds clamped: {category: {asked, stored}}; a line with code/doc ' +
+      'rows that carry no role of their own adds roles_defaulted: n (the pack default filled them; never a refusal); then one ' +
+      '{summary} line (unpredicted: n, clamped: n, roles_defaulted: total rows, when any). A kind is checked against the lens pack\'s frontmatter kinds; ' +
       '--kinds narrows to the lenses and kinds named (each one of its pack\'s kinds)',
     run(a, ctx) {
       const runId = req(a, 'run');
@@ -242,6 +247,8 @@ export const COMMANDS = {
       const kinds = parseKinds(a);
       // the loaded packs' versions: propose stamps provenance.lens_version from them, as it stamps run_id
       const versions = Object.fromEntries(Object.keys(kinds).map((l) => [l, memory.loadLensPack(l).version]));
+      // the packs' default evidence roles (frontmatter `roles`): propose asserts them on rows that carry no role of their own
+      const roles = memory.packRoles();
       /** @type {string} */
       let text;
       try { text = readFileSync(file, 'utf8'); } catch (e) { throw new DowserError(`--file ${file} is not readable (${/** @type {Error} */ (e).message})`, 2); }
@@ -251,8 +258,10 @@ export const COMMANDS = {
       const lines = [];
       /** @type {Record<string, number>} */
       const counts = { lines: 0, created: 0, 'evidence-grew': 0, suppressed: 0, duplicate: 0, invalid: 0 };
+      let held = 0;
       let unpredicted = 0;
       let clamped = 0;
+      let rolesDefaulted = 0;
       text.split(/\r?\n/).forEach((raw, i) => {
         if (!raw.trim()) return;
         counts.lines++;
@@ -263,13 +272,15 @@ export const COMMANDS = {
           lines.push({ line: i + 1, result: `invalid:json (${/** @type {Error} */ (e).message})` });
           return;
         }
-        const r = store.propose(db, runId, obj, { kinds, versions });
-        counts[r.result.startsWith('invalid:') ? 'invalid' : r.result]++;
+        const r = store.propose(db, runId, obj, { kinds, versions, roles });
+        if (r.result === 'held') held++;
+        else counts[r.result.startsWith('invalid:') ? 'invalid' : r.result]++;
         if (r.warning === 'no-predicted-verdict') unpredicted++;
         if (r.clamped) clamped++;
+        if (r.roles_defaulted) rolesDefaulted += r.roles_defaulted;
         lines.push({ line: i + 1, ...r });
       });
-      lines.push({ summary: { ...counts, ...(unpredicted ? { unpredicted } : {}), ...(clamped ? { clamped } : {}) } });
+      lines.push({ summary: { ...counts, ...(held ? { held } : {}), ...(unpredicted ? { unpredicted } : {}), ...(clamped ? { clamped } : {}), ...(rolesDefaulted ? { roles_defaulted: rolesDefaulted } : {}) } });
       return { code: counts.invalid > 0 ? 1 : 0, lines };
     },
   },
@@ -289,7 +300,8 @@ export const COMMANDS = {
 
   pretriage: {
     flags: { run: RUN_FLAG },
-    help: 'the L1 gate: mark verified ranked cards predicted `accept` in slices at trust level 1 pretriaged_by machine:dowser -> {pretriaged, for_person}',
+    help: 'the L1 gate: mark verified ranked cards predicted `accept` in slices at trust level 1 pretriaged_by machine:dowser -> ' +
+      '{pretriaged, for_person, would_pretriage?} (would_pretriage: the same cards in an L0 slice, what L1 would skip)',
     run(a, ctx) { return { out: trustLib.pretriageRun(ctx.open(), req(a, 'run')) }; },
   },
 
@@ -306,7 +318,8 @@ export const COMMANDS = {
         flags: { run: RUN_FLAG, by: { arg: 'human:<name>', required: true }, decisions: { arg: '"<n> keep|reject <code> [note]|snooze [date]|merge <n|fp>; ..."', required: true }, 'dry-run': { arg: '' } },
         help: 'apply a sheet\'s decisions: every line validated first (one bad line -> exit 2, nothing moved), then each move a ' +
           'CAS move from verified in one transaction; a card decided elsewhere meanwhile -> refused with its current status, ' +
-          'the rest applied (exit 1) -> {applied, refused, kept, trust_events?}; --dry-run -> {would_apply, would_refuse, kept}, store unchanged',
+          'the rest applied (exit 1) -> {applied, refused, kept, marks, overruled?, trust_events?} (marks: sheet answers kept in triage_marks, ' +
+          'rest keep included as swept); --dry-run -> {would_apply, would_refuse, kept, would_overrule?}, store unchanged',
         run(a, ctx) {
           const dry = a['dry-run'];
           if (dry !== undefined && dry !== true) throw new DowserError('--dry-run takes no value', 2);
@@ -318,7 +331,8 @@ export const COMMANDS = {
 
   trust: {
     flags: { slice: { arg: '<key>' } },
-    help: 'per-slice trust -> {slices: [{slice, level, ceiling, start, n, agreement?, changed_at?, reason?}], events: [...]} ' +
+    help: 'per-slice trust (slice <category>|<lens>|-|-, earned on accept precision) -> {slices: [{slice, level, ceiling, start, n, precision?, ' +
+      'explicit?, coverage?, changed_at?, reason?}], events: [...]} ' +
       '(append-only events); every slice with history or with a card, a new one at its start level',
     run(a, ctx) { return { out: trustLib.trustReport(ctx.open(), { slice: opt(a, 'slice') }) }; },
   },
@@ -334,10 +348,13 @@ export const COMMANDS = {
       const fp = a._[1];
       if (!fp) throw new DowserError('move <fp> --to <status> --by <kind:name>', 2);
       const db = ctx.open();
+      const before = /** @type {import('./lib/store.mjs').Row | undefined} */ (db.prepare('SELECT status FROM proposals WHERE fp = ?').get(fp))?.status;
       const row = store.move(db, fp, req(a, 'to'), {
         from: opt(a, 'from'), by: req(a, 'by'), reason: opt(a, 'reason'),
         note: opt(a, 'note'), into: opt(a, 'into'), runId: opt(a, 'run'), until: opt(a, 'until'),
       });
+      // a person's dialog move of a verified card is a sheet answer too (trust grades L1 on every answer)
+      if (before === 'verified') triageLib.markMove(db, fp, String(row.status), req(a, 'by'));
       const events = trustLib.syncTrust(db);
       return { out: { fp: row.fp, status: row.status, ...store.clean({ reason: row.reason, note: row.note, merged_into: row.merged_into, snooze_until: row.snooze_until }), decided_by: row.decided_by, decided_at: row.decided_at, ...(events.length ? { trust_events: events } : {}) } };
     },
@@ -359,7 +376,8 @@ export const COMMANDS = {
   context: {
     flags: { run: RUN_FLAG, lens: { arg: '<l>', required: true }, focus: { arg: '<f>' } },
     help: '-> {lens, lens_version, kinds, budget, suppressed, near (open and held-back items, then up to 20 accepted ones, each ' +
-      'with fp, topic, anchors), rules, exemplars, outcomes?: {right, partly, wrong}, since_sha?, focus?, direction?}',
+      'with fp, topic, anchors), rules, exemplars, outcomes?: {right, partly, wrong}, since_sha?, focus?, direction?} (direction.learned: ' +
+      'the accepted steering rules [{id, kind, text, tokens?, until?}]; a later rule drops out on its date)',
     run(a, ctx) {
       const db = ctx.open();
       return { out: memory.contextPack(db, { runId: req(a, 'run'), lens: req(a, 'lens'), focus: opt(a, 'focus') }) };
@@ -399,24 +417,47 @@ export const COMMANDS = {
 
   rules: {
     subs: {
-      offer: { help: 'offer a rule for every (lens, reason, token) rejected 3+ times', run: (_a, ctx) => ({ out: memory.offerRules(ctx.open()) }) },
+      offer: {
+        help: 'steering offers, at most 2 new per run -> {offers, earlier?}: exclude (a lens, reason and topic token rejected 3+ times, ' +
+          'or once as not-our-direction), later (a lens and token snoozed 2+ times; until = the latest snooze date, then it expires), ' +
+          'focus (a lens and token accepted 3+ times over 2+ days), and a shadow rule from confirmed re-wordings once it has 2 support and ' +
+          '0 counter (with record {support, counter, runs, would_hold, spares, why}); a declined offer never returns; retire?: rules overruled twice',
+        run: (_a, ctx) => ({ out: memory.offerRules(ctx.open()) }),
+      },
       list: { flags: { lens: { arg: '<l>' } }, help: 'the rules and their states', run: (a, ctx) => ({ out: memory.listRules(ctx.open(), { lens: opt(a, 'lens') }) }) },
       accept: decideRule('accepted'),
       decline: decideRule('declined'),
+      retire: {
+        args: '<id>',
+        flags: { by: { arg: 'human:<name>', required: true }, note: { arg: '<t>' } },
+        help: 'retire an accepted rule (CAS accepted -> retired, a human only): it holds nothing and leaves context; `rules offer` lists ' +
+          'under retire the rules people overruled twice',
+        run(a, ctx) {
+          const id = a._[2];
+          if (!id) throw new DowserError('rules retire <id> --by human:<name>', 2);
+          return { out: memory.retireRule(ctx.open(), id, { by: req(a, 'by'), note: opt(a, 'note') }) };
+        },
+      },
     },
   },
 
   reflect: {
     subs: {
       export: {
-        help: '-> {project_key, rules_json, trust_json?, more?}: the dowser_reflect_sync arguments (rules in state `offered`, oldest ' +
-          'first, at most 50, and the per-slice trust with its newest 50 events; read-only; run `rules offer` first)',
-        run: (_a, ctx) => ({ out: reflectLib.exportOffers(ctx.open(), projectKey(ctx.root)) }),
+        help: '-> {project_key, rules_json, trust_json?, decided_json?, decided_more?, retired_json?, more?}: the dowser_reflect_sync arguments (rules in state `offered`, oldest ' +
+          'first, at most 50, and the per-slice trust with its newest 50 events; decided_json with share_decisions=on: the local rejects, ' +
+          'snoozes and merges of cards never pushed, at most 50, quotes withheld under quotes=omit, never an accept; retired_json: the rules a ' +
+          'human retired here that Forge has not answered; read-only; run `rules offer` first)',
+        run(_a, ctx) {
+          const prefs = memory.readPrefs(ctx.root);
+          return { out: reflectLib.exportOffers(ctx.open(), projectKey(ctx.root), { shareDecisions: prefs.share_decisions === 'on', quotes: prefs.quotes === 'omit' ? 'omit' : 'send' }) };
+        },
       },
       ingest: {
         flags: { file: FILE_FLAG },
         help: 'apply a dowser_reflect_sync response: each rule Forge decided is a CAS offered -> accepted|declined (others skipped), ' +
-          'each outcome an append-only row -> {rules_applied, rules_skipped, outcomes_added, outcomes_seen}; idempotent',
+          'each outcome an append-only row, each decided answer marks the card filed (and links its inbox ref) -> {rules_applied, rules_skipped, ' +
+          'outcomes_added, outcomes_seen, decided?, decided_conflicts?, retired?, retired_conflicts?}; each answered retirement is marked sent; idempotent',
         run: (a, ctx) => reflectLib.ingestReflect(ctx.open(), syncLib.readResponse(req(a, 'file'))),
       },
     },
@@ -424,7 +465,7 @@ export const COMMANDS = {
 
   prefs: {
     subs: {
-      get: { args: '[key ...]', help: '~/.dowser/user.json (mode dev|guided, verbosity short|full, quotes send|omit)', run: (a, ctx) => ({ out: memory.getPrefs(a._.slice(2), ctx.root) }) },
+      get: { args: '[key ...]', help: '~/.dowser/user.json (mode dev|guided, verbosity short|full, quotes send|omit, share_decisions on|off; off when absent)', run: (a, ctx) => ({ out: memory.getPrefs(a._.slice(2), ctx.root) }) },
       set: { args: 'key=value ...', help: 'set preferences in ~/.dowser/user.json', run: (a, ctx) => ({ out: memory.setPrefs(a._.slice(2), ctx.root) }) },
     },
   },
@@ -448,22 +489,71 @@ export const COMMANDS = {
   },
   'ingest-verdicts': {
     flags: { file: FILE_FLAG },
-    help: 'apply a dowser_verdicts_pull response (CAS, idempotent), keep cursor; an accepted verdict records issue_ref/issue_url',
+    help: 'apply a dowser_verdicts_pull response (CAS, idempotent), keep cursor; an accepted verdict records issue_ref/issue_url; pull_fps: the cards of verdicts this store never held (pull them with dowser_memory_pull fps, then hydrate)',
     run: (a, ctx) => syncLib.ingestVerdicts(ctx.open(), syncLib.readResponse(req(a, 'file'))),
   },
   delivery: {
     flags: { run: RUN_FLAG },
-    help: 're-check every accepted card at the run head: its quoted code/doc evidence present | partly | resolved, and the ' +
-      'commits since the decision that name its Jira issue or inbox ref -> {run, checked, states, changes:[{fp, title, issue_ref?, from?, to, found, total, commits?}], note?}',
+    help: 're-check every accepted card at the run head: its must-change quotes (role change, or no role) present | partly | resolved, ' +
+      'its must-stay quotes (role keep) kept or keep-lost, and the commits since the decision that name its Jira issue or inbox ref; ' +
+      'for one shadow week the old all-quotes state prints beside it (legacy_states, disagree) -> {run, checked, states, legacy_states, ' +
+      'changes:[{fp, title, issue_ref?, from?, to, found, total, keep_lost?, commits?}], disagree?, keep_only?, note?}',
     run: (a, ctx) => ({ out: deliveryLib.checkDeliveries(ctx.open(), ctx.root, req(a, 'run')) }),
+  },
+  excerpt: {
+    flags: { fp: { arg: '<fp>', required: true }, run: { arg: '<id>' } },
+    help: 'read-only: what the shadow refuter reads for one card (references/refuter.md): its Claim and Falsified-if lines and each ' +
+      'evidence row, code/doc with 6 lines on each side at the run head (the card\'s newest run, or --run), ticket/page/goal with ' +
+      'their quote and title; never the title, rationale or the rest of the body -> {fp, lens, kind, claim?, falsified_if?, head?, rows: [{n, type, ref, lines? | quote?, title?, missing?}]}',
+    run: (a, ctx) => ({ out: refuteLib.excerptOf(ctx.open(), ctx.root, req(a, 'fp'), { runId: opt(a, 'run') }) }),
+  },
+  refute: {
+    flags: { run: RUN_FLAG, file: FILE_FLAG, by: { arg: '<decider>' } },
+    help: 'shadow mode: record refuter answers, a JSON array (or JSONL) of {fp, verdict: stands|refuted|cannot-tell, rows: [{n, label: ' +
+      'supports|context|filler|contradicts}], cite?, model?}, each labelling every row of the card\'s excerpt once; moves no band, ' +
+      'score or status (quality reports accept rate by verdict) -> {run, recorded, verdicts, refused?}',
+    run(a, ctx) {
+      const file = req(a, 'file');
+      /** @type {string} */
+      let text;
+      try { text = readFileSync(file, 'utf8'); } catch (e) { throw new DowserError(`--file ${file} is not readable (${/** @type {Error} */ (e).message})`, 2); }
+      /** @type {unknown[]} */
+      let answers;
+      try {
+        const t = text.trim();
+        answers = t.startsWith('[') ? JSON.parse(t) : t.split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l));
+      } catch (e) { throw new DowserError(`--file ${file} is not JSON or JSONL (${/** @type {Error} */ (e).message})`, 2); }
+      const out = refuteLib.recordRefutations(ctx.open(), ctx.root, req(a, 'run'), answers, opt(a, 'by') ?? 'skill:dowser-refuter');
+      return { code: out.refused ? 1 : 0, out };
+    },
+  },
+  'done-replay': {
+    flags: { fp: { arg: '<fp>' }, checks: { arg: '<json>' }, record: { arg: '' } },
+    help: 'calibrate done checks with no model: for each accepted card with checks (stored, or from --checks {"<fp>": [checks]} ' +
+      'for cards scanned before checks existed) and a commit naming it (inbox ref, Jira key or fp), evaluate its checks at the ' +
+      'parent of the first such commit (should be red) and at the last (should be green) -> {head, replayed, contract_hit: ' +
+      '{<kind>: {n, hits, rate}}, calibrated, by_rating, cards, skipped?}; --record stores the per-kind tally, and delivery ' +
+      'switches a kind to contract states once it clears n >= 10 and rate >= 0.8',
+    run(a, ctx) {
+      const head = headSha(ctx.root);
+      if (!head) throw new DowserError('done-replay needs a git repository with a commit', 3);
+      const file = opt(a, 'checks');
+      /** @type {Record<string, unknown>} */
+      let labels = {};
+      if (file !== undefined) {
+        try { labels = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new DowserError(`--checks ${file} is not readable JSON (${/** @type {Error} */ (e).message})`, 2); }
+      }
+      return { out: proofLib.doneReplay(ctx.open(), ctx.root, { head, fp: opt(a, 'fp'), labels, record: a.record === true }) };
+    },
   },
   quality: {
     help: 'the proposal-quality ledger per lens, lens version and model: decided {n, accepted}, accept_rate, by_band ' +
-      '(ranked vs reserve), prediction {n, agreed, rate}, outcomes, delivery, pending; a rate only when its n > 0 -> {slices}',
+      '(ranked vs reserve), prediction {n, agreed, rate?, coverage} (real predictions only; coverage = predicted / decided), ' +
+      'outcomes, delivery, pending; a rate only when its n > 0 -> {slices}',
     run: (_a, ctx) => ({ out: qualityLib.qualityReport(ctx.open()) }),
   },
   link: {
-    flags: { from: { arg: '<fp>', required: true }, to: { arg: '<fp>', required: true }, kind: { arg: 'unblocks|duplicate-of|follow-up-of|conflicts-with|related', required: true },
+    flags: { from: { arg: '<fp>', required: true }, to: { arg: '<fp>', required: true }, kind: { arg: 'unblocks|duplicate-of|follow-up-of|conflicts-with|related|distinct-from', required: true },
       by: { arg: '<kind>:<name>', required: true }, note: { arg: '<text>' } },
     help: 'record a typed edge between two cards (append-only; unblocks = from is a prerequisite of to, and verify lifts it ' +
       'into the ranked band when to is ranked) -> {result: linked|exists, from, to, kind}',
@@ -509,6 +599,13 @@ export const COMMANDS = {
     help: 'run the dependency auditors present (read-only), cache their findings as dep items -> {auditors: [{tool, dir?, state, ' +
       'reason?, found?}], refs, not_audited?}',
     run: (a, ctx) => depsLib.runDeps(ctx.open(), { root: ctx.root, runId: req(a, 'run') }),
+  },
+
+  gather: {
+    flags: { run: RUN_FLAG, lens: { arg: '<lens>', required: true } },
+    help: 'run the declared gather steps of the lens pack (lenses/<lens>.gather.json) at the run head, read-only, and cache the ledger ' +
+      'on the run -> {run, lens, rev?, state: ran|partial|skipped, reason?, steps: [{id, status: ok|empty|error, hits, files, sample, error?}]}',
+    run: (a, ctx) => ({ out: gatherLib.gather(ctx.open(), ctx.root, req(a, 'run'), req(a, 'lens')) }),
   },
 
   share: {

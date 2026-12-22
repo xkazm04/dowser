@@ -114,13 +114,35 @@ Each Custom UI module calls only its own resolver keys (`MODULE_KEYS` in `core/a
 only `panel.forIssue`, the Confluence byline `byline.forPage` and `byline.draftFix` (which posts Draft the fix
 as a page comment), the banner only `byline.forPage`, the inbox page everything else.
 
+Triage inbox additions (tiger triage-inbox, 2026-11-25):
+
+- `panel.forIssue` also answers `merged`: the findings merged into the issue that the caller may open, with the
+  evidence later scans added (marked `new` after the merge). Access is applied before anything is read into the answer.
+- Every card carries `revision` (title, rationale and body, evidence keys). `verdict.accept` takes it back and refuses
+  a card a push revised since, naming the change, before the claim and before Jira; an identical re-push keeps it.
+- `jira.related {ref}` (read-only): up to 3 issues of the inbox's Jira project, open or resolved in the last 90 days,
+  sharing at least 2 topic words with the card's title and topic. It is searched as the signed-in user and ranked in
+  core. `cited` lists the card's own ticket evidence. `verdict.merge` takes `target: 'jira'`, so a key in a Jira
+  project named DW is never read as an inbox ref.
+- Ask for proof: `verdict.snooze` takes `ask: true` (one ref, the note is the question); see "Asks" in
+  `contracts/forge-mcp-2.md` for the MCP side (queue `questions`, the answer through `dowser_work_report`).
+- Blind verdicts: `settings.set` takes `blind_verdicts` (per inbox, off by default; the summary carries
+  `blind_verdicts: true` when on). The four verdict resolvers take an optional `blind` boolean, stored on the verdict
+  (migrations v049-v050); `reflect.data` `prediction` gains `blind`, `seen` and `methods` (by the card's checking method).
+- The sample's second act: the bundle may be `dowser-sample/2`, run 1 at the top level plus ordered later `runs`, each
+  with its cards and `deliveries_json`, the quote re-check of every earlier card at that run's head
+  (`tools/sample-capture.mjs --base`). `sample.next` replays the next run not yet pushed through the push code, so
+  rejections hold, a snoozed card that grew reopens, and new cards arrive new. It then stores the re-check, which
+  gives every earlier card its code state. The call is budgeted and resumable; a repeat answers `already`. The sample
+  summary's `source.next` names the run that is left, and the sample bar shows "Run the next scan" while it is set.
+
 ### The Learning tab backend (reflection)
 
 Three resolvers serve the Learning tab (page route `reflect`), and tool 7 serves the skill.
 
 | Key | Does |
 |---|---|
-| `reflect.data` `{project_key}` | What the tab shows, derived from the existing tables plus `rules` and `outcomes`: `rejects` by lens and reason, the newest 10 decision `notes`, the newest 8 `pushes` with today's status of their items, `lens_yield`, `rules`, `candidates`, `outcomes`, `verdicts_by` (the verdict log counted apart for people and a delegate, which the digest reads), and `trust` (table `trust`, migration v023: the skill's per-slice trust as its last `dowser_reflect_sync` sent it, with `updated_at`; omitted until it sends one). `totals` by status is sent too, and the tab does not show it |
+| `reflect.data` `{project_key}` | What the tab shows, derived from the existing tables plus `rules` and `outcomes`: `rejects` by lens and reason, the newest 10 decision `notes`, the newest 8 `pushes` with today's status of their items, `lens_yield`, `rules`, `candidates`, `outcomes`, `verdicts_by` (the verdict log counted apart for people and a delegate, which the digest reads), and `trust` (table `trust`, migration v023: the skill's per-slice trust as its last `dowser_reflect_sync` sent it, with `updated_at`; omitted until it sends one), and `prediction` ("Did Dowser call it?": people's accept, reject and snooze verdicts scored against the predicted verdict stamped on each verdict at decision time, migrations v044-v045; overall and per lens `n`, `agreed`, `overrated`, `underrated`, `rate` only from n = 5, and the newest 5 `misses` with Dowser's why beside the person's reason; merges and a delegate's verdicts apart; omitted until one is scored). `totals` by status is sent too, and the tab does not show it |
 | `rule.decide` `{project_key, id, state, text?}` | Moves a rule `offered` -> `accepted` or `declined` as the caller (compare-and-set). `text` replaces the draft and goes only with accept. A rule that is no longer offered is refused with its current state |
 | `outcome.record` `{ref, rating, note?}` | Records how an accepted item turned out, once per ref, as the caller. It refuses an item that is not accepted and never overwrites. It answers the outcome and the refreshed candidates |
 
@@ -298,11 +320,14 @@ first-run screen (resolver `sample.load`) files a real Dowser scan of Dowser's o
 
   ```
   node tools/sample-capture.mjs --home <the scan's DOWSER_HOME> --repo <the kept clone> \
-    --repo-url https://github.com/xkazm04/dowser --out forge/src/sample/self-scan.json
+    --repo-url https://github.com/xkazm04/dowser --out forge/src/sample/self-scan.json --repo-only
   ```
 
   It reads the newest done run (or `--run <id>`) through the skill's own modules, checks every card and area as
-  the Forge push would, and writes a deterministic file. Commit it and deploy.
+  the Forge push would, and writes a deterministic file. `--repo-only` keeps only repository evidence (code, doc,
+  git) and drops a card left with none, or whose own text still names a removed ticket or page (its case rests on a
+  source the sample no longer shows): the sample is public, and a dogfood world's tickets and pages link to a site
+  nobody else can open. Commit it and deploy.
 
 ### Setup checklist (`setup.status`)
 
@@ -503,7 +528,9 @@ the four lenses as one-line disclosures: the lens name and what is set (`Focus: 
 each up to 120 characters), **Notes for the scan** (up to 2000 characters) and, for Doc drift only,
 **Confluence spaces to search** (one space key per line, up to 10; empty searches every space). **Save**
 replaces that lens's direction whole and shows "Saved." or the server's message inline; **Clear** (shown when
-something is set) deletes it. Resolvers: `direction.get {project_key}` -> `{lenses}` and
+something is set) deletes it. Resolvers: `direction.get {project_key}` -> `{lenses, learned?}` (`learned`: per
+lens, the steering rules the team accepted from Dowser's offers, `{id, kind, text, until?}`, read-only; a `later`
+rule past its date is left out; the Settings page does not show it yet) and
 `direction.set {project_key, lens, focus?, exclude?, notes?, spaces?}` -> `{lens, direction?}`; rows live in
 the `directions` table (one per inbox and lens, last writer wins, a clear deletes the row). The skill reads the
 same data at run start through the MCP tool `dowser_direction_get` and hands each lens its direction in

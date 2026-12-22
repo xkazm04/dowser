@@ -1,0 +1,575 @@
+{
+  "format": "replay-capture/1",
+  "lens": "ux-friction",
+  "budget": 4,
+  "meta": {
+    "ts": "2026-11-25T13:32:58.121Z",
+    "run": "r-20261030165443-0385",
+    "head": "74ca4bd72547",
+    "lens": "ux-friction",
+    "lens_version": "0.3.4",
+    "model": "claude-opus-5-5",
+    "capture": "replay-captures/2026-11-25T13-32-58-121Z-ux-friction.json"
+  },
+  "labels": [
+    {
+      "fp": "59591402efad13b5",
+      "lens": "ux-friction",
+      "title": "Let people decide a linked proposal even when it is past the first page",
+      "anchors": [
+        "forge/static/app/src/components/CardDialog.jsx#CardDialog",
+        "forge/static/app/src/routes/inbox/InboxDialogs.jsx#InboxDialogs",
+        "forge/static/app/src/routes/inbox/useInboxFocus.js#useInboxFocus"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    },
+    {
+      "fp": "6a711c4ce984ed88",
+      "lens": "ux-friction",
+      "title": "Keep Settings usable when Jira cannot list projects, so Accept has a way out",
+      "anchors": [
+        "forge/static/app/src/routes/inbox/dialogs.jsx#AcceptDialog",
+        "forge/static/app/src/routes/settings/index.jsx#Settings"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    },
+    {
+      "fp": "beafed52707405bc",
+      "lens": "ux-friction",
+      "title": "Let a failed triage history load be retried without reloading the page",
+      "anchors": [
+        "forge/static/app/src/routes/inbox/Detail.jsx#Detail",
+        "forge/static/app/src/routes/inbox/index.jsx#useHistory"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    },
+    {
+      "fp": "c9bfdc8c93e0a203",
+      "lens": "ux-friction",
+      "title": "Stop telling people a Dowser issue \"did not come from Dowser\" when it is hidden",
+      "anchors": [
+        "forge/src/core/app.mjs#panel.forIssue",
+        "forge/static/app/src/routes/panel/index.jsx#Panel"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    },
+    {
+      "fp": "f98309818f156248",
+      "lens": "ux-friction",
+      "title": "Say when the merge candidates failed to load instead of \"No matching proposal\"",
+      "anchors": [
+        "forge/static/app/src/routes/inbox/dialogs.jsx#MergeDialog"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    }
+  ],
+  "shown": [
+    {
+      "fp": "e24d23b223dd2746",
+      "card": {
+        "fp": "e24d23b223dd2746",
+        "lens": "ux-friction",
+        "kind": "unrecoverable-error",
+        "topic": "settings-page-jira-projects-all-or-nothing",
+        "anchors": [
+          "forge/static/app/src/routes/settings/index.jsx#Settings"
+        ],
+        "title": "Keep Settings and lens direction usable when Jira cannot list projects",
+        "rationale": "Settings loads the inboxes and the Jira project list together, so one failing Jira call hides the whole page, including lens direction, which never needs Jira projects. Retry only repeats the failing call.",
+        "body": "## Summary\nLoad the Jira project list separately from the inbox list, so lens direction and the inbox table still show when Jira fails.\n\n## Description\nSettings awaits `Promise.all` over `settings.get` and `jira.projects` (`forge/static/app/src/routes/settings/index.jsx:16`). Any failure of the project list (the resolver wraps it as \"Jira did not list projects (...)\", `forge/src/core/app.mjs:205`) puts the page in its error state (`forge/static/app/src/routes/settings/index.jsx:30`), and the lens direction editors (`forge/static/app/src/routes/settings/index.jsx:59`) never render, though they only need the inbox list. The Accept dialog already loads the same two calls with `allSettled`. Done means the inbox list and lens direction render on their own, and only the project and issue-type pickers show the Jira error with a Retry.\n\n## Flow\n- person opens Settings to steer a lens\n- jira.projects fails (rate limit, outage, permission)\n- the page shows \"Settings could not load.\" and a Retry that repeats the same call\n- lens direction stays unreachable until Jira answers\n\n## Expected impact\nBlocks every Settings task while Jira's project list fails, lens direction included; after the fix only the Accept-target pickers wait for Jira. Measure Settings error states that hide lens direction. Partial rendering must keep Save disabled until a project list exists.\n\n## Evaluation\nClaim: user - lens direction stays editable when Jira cannot list projects\nBefore: 1 combined load; 1 failing call hides 2 of 2 sections\nAfter: 2 independent loads; a project-list failure hides 0 sections and disables only the pickers\nMethod: quote - read the Settings loader, its error branch and the resolver's error\nFalsified if: settings.get itself depends on the Jira project list in the resolver",
+        "effort": {
+          "size": "S",
+          "days_low": 0.5,
+          "days_high": 1.5,
+          "basis": [
+            "forge/static/app/src/routes/settings/index.jsx#Settings",
+            "forge/static/app/src/routes/settings/index.jsx#InboxRow"
+          ],
+          "score": 2
+        },
+        "confidence": "medium",
+        "confidence_why": "The combined loader and its error branch are quoted; how often Jira fails to list projects is unmeasured (tickets not connected).",
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132851-16a1"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "flow",
+            "message": "One failing Jira call hides lens direction, which does not need it",
+            "alt": "Flow of four steps: open Settings, Jira project list fails, whole page shows an error, lens direction not reachable. The third step is marked failure.",
+            "refs": [
+              "forge/static/app/src/routes/settings/index.jsx:16",
+              "forge/static/app/src/routes/settings/index.jsx:30"
+            ],
+            "data": {
+              "steps": [
+                {
+                  "label": "Open Settings"
+                },
+                {
+                  "label": "Jira project list fails"
+                },
+                {
+                  "label": "Whole page errors",
+                  "mark": "failure"
+                },
+                {
+                  "label": "Lens direction unreachable"
+                }
+              ]
+            }
+          }
+        ],
+        "impact": 5,
+        "impact_why": "Blocked off the core path, only while Jira fails to list projects: Settings and lens direction vanish; Retry repeats the failing call.",
+        "risk": 3,
+        "category": "product",
+        "score": 30.4,
+        "score_parts": {
+          "impact": 5,
+          "confidence_w": 0.75,
+          "effort_div": 1.111,
+          "risk_factor": 0.9,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. The Accept dialog already uses allSettled for the same calls, so this aligns Settings with an existing pattern at low risk.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:32:21.866Z",
+        "first_run_id": "r-20261125132851-16a1",
+        "last_run_id": "r-20261125132851-16a1",
+        "created_at": "2026-11-25T13:32:19.704Z",
+        "updated_at": "2026-11-25T13:32:21.866Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/settings/index.jsx:16",
+          "path": "forge/static/app/src/routes/settings/index.jsx",
+          "line": 16,
+          "quote": "const [settings, jira] = await Promise.all([call('settings.get'), call('jira.projects')]);",
+          "added_at": "2026-11-25T13:32:19.704Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/settings/index.jsx:30",
+          "path": "forge/static/app/src/routes/settings/index.jsx",
+          "line": 30,
+          "quote": "{data.status === 'error' && <ErrorState what=\"Settings\" error={data.error} onRetry={data.reload} />}",
+          "added_at": "2026-11-25T13:32:19.704Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/settings/index.jsx:59",
+          "path": "forge/static/app/src/routes/settings/index.jsx",
+          "line": 59,
+          "quote": "{data.data.inboxes.map((inbox) => <DirectionInbox key={inbox.project_key} inbox={inbox} />)}",
+          "added_at": "2026-11-25T13:32:19.704Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/src/core/app.mjs:205",
+          "path": "forge/src/core/app.mjs",
+          "line": 205,
+          "quote": "Jira did not list projects (",
+          "added_at": "2026-11-25T13:32:19.704Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:32:19.704Z",
+          "run_id": "r-20261125132851-16a1"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:32:21.866Z",
+          "run_id": "r-20261125132851-16a1"
+        }
+      ]
+    },
+    {
+      "fp": "cdffc82c81e5d1a2",
+      "card": {
+        "fp": "cdffc82c81e5d1a2",
+        "lens": "ux-friction",
+        "kind": "missing-feedback",
+        "topic": "learning-needs-you-decision-feedback",
+        "anchors": [
+          "forge/static/app/src/routes/reflect/index.jsx#Candidate",
+          "forge/static/app/src/routes/reflect/index.jsx#RuleOffer",
+          "forge/static/app/src/routes/reflect/index.jsx#useReflect"
+        ],
+        "title": "Confirm rule decisions and outcome ratings on the Learning tab",
+        "rationale": "Accepting a rule or recording an outcome gives no confirmation: the item just disappears on a silent refresh. When that refresh fails, the error is swallowed and the decided item stays on screen as if nothing happened, inviting a second click.",
+        "body": "## Summary\nShow a short confirmation after a rule decision or an outcome rating, and say so when the list could not refresh.\n\n## Description\nAfter `rule.decide` or `outcome.record` succeeds, the item calls `await onChanged();` (`forge/static/app/src/routes/reflect/index.jsx:200`) and clears its busy state (`forge/static/app/src/routes/reflect/index.jsx:201`); no message is shown. `onChanged` is a silent refresh whose error keeps the previous data (`forge/static/app/src/routes/reflect/index.jsx:27`), so on a failed refresh the decided rule or rating stays in Needs you with enabled buttons. A second press then fails against a rule no longer offered. Done means a visible \"Rule accepted\" or \"Outcome recorded\" notice, and a refresh failure that marks the item as saved instead of reverting it.\n\n## Flow\n- person edits a rule offer and presses Accept rule\n- rule.decide succeeds; the silent refresh runs\n- on success the item vanishes with no message; on a failed refresh it stays as if undecided\n- person presses again and gets an error\n\n## Expected impact\nSlows everyone who answers rule offers or rates outcomes on the Learning tab; after the fix each decision is confirmed once. Measure repeat rule.decide calls on an already-decided rule. The notice must not hide a real save error.\n\n## Evaluation\nClaim: user - every decision on the Learning tab gives visible feedback\nBefore: 0 success messages for 2 decision types; refresh errors swallowed\nAfter: 1 confirmation per decision; a refresh error shown as saved, not lost\nMethod: quote - read both decision handlers and the silent refresh\nFalsified if: the Learning route shows a toast from a parent component after onChanged",
+        "effort": {
+          "size": "S",
+          "days_low": 0.5,
+          "days_high": 1,
+          "basis": [
+            "forge/static/app/src/routes/reflect/index.jsx#RuleOffer",
+            "forge/static/app/src/routes/reflect/index.jsx#Candidate"
+          ],
+          "score": 2
+        },
+        "confidence": "medium",
+        "confidence_why": "Both handlers and the swallowed refresh error are quoted; a report of a double-submitted rule would raise it (tickets not connected).",
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132851-16a1"
+        },
+        "status": "verified",
+        "impact": 3,
+        "impact_why": "Slowed off the core path: Learning decisions give no confirmation, and a failed refresh leaves decided items looking undecided.",
+        "risk": 2,
+        "category": "product",
+        "score": 19.2,
+        "score_parts": {
+          "impact": 3,
+          "confidence_w": 0.75,
+          "effort_div": 1.111,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "defer",
+        "predicted_why": "No similar decision in near or outcomes. The vanish-on-refresh may be a deliberate quiet design; the team weighs a notice against noise.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:32:21.483Z",
+        "first_run_id": "r-20261125132851-16a1",
+        "last_run_id": "r-20261125132851-16a1",
+        "created_at": "2026-11-25T13:32:19.709Z",
+        "updated_at": "2026-11-25T13:32:21.483Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/reflect/index.jsx:27",
+          "path": "forge/static/app/src/routes/reflect/index.jsx",
+          "line": 27,
+          "quote": "(error) => { if (mine === seq.current) setState((prev) => (silent && prev.status === 'ready' ? prev : { status: 'error', error })); },",
+          "added_at": "2026-11-25T13:32:19.709Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/reflect/index.jsx:200",
+          "path": "forge/static/app/src/routes/reflect/index.jsx",
+          "line": 200,
+          "quote": "await onChanged();",
+          "added_at": "2026-11-25T13:32:19.709Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/reflect/index.jsx:201",
+          "path": "forge/static/app/src/routes/reflect/index.jsx",
+          "line": 201,
+          "quote": "setBusy('');",
+          "added_at": "2026-11-25T13:32:19.709Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:32:19.709Z",
+          "run_id": "r-20261125132851-16a1"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:32:21.483Z",
+          "run_id": "r-20261125132851-16a1"
+        }
+      ]
+    },
+    {
+      "fp": "558d4a48f194c75e",
+      "card": {
+        "fp": "558d4a48f194c75e",
+        "lens": "ux-friction",
+        "kind": "unrecoverable-error",
+        "topic": "accept-dialog-jira-projects-error-recovery",
+        "anchors": [
+          "forge/static/app/src/routes/inbox/dialogs.jsx#AcceptDialog"
+        ],
+        "title": "Let people retry loading Jira projects inside the Accept dialog",
+        "rationale": "When Jira does not list its projects and the inbox has no default target, Accept is a dead end: Create issue stays disabled and the message says \"or retry\" with no retry control. It points to Settings, which fails on the same call. Accepting is the product's main act.",
+        "body": "## Summary\nGive the Accept dialog a Retry for a failed Jira project list, and stop sending people to a Settings page that fails the same way.\n\n## Description\nThe Accept dialog loads the inbox settings and the Jira project list (`forge/static/app/src/routes/inbox/dialogs.jsx:26`). When the project list fails and the inbox has no default target, `canSubmit` is false (`forge/static/app/src/routes/inbox/dialogs.jsx:42`), so Create issue is disabled, and the warning reads \"Set a default target in Settings, or retry.\" (`forge/static/app/src/routes/inbox/dialogs.jsx:72`). The dialog has no Retry button: the only way to retry is to cancel and reopen it, which the copy does not say. Settings loads the same project list with `Promise.all` (`forge/static/app/src/routes/settings/index.jsx:16`), so the advised detour fails for the same reason. Done means a Retry control in the warning that re-runs the load, and copy that names what happened and what to do.\n\n## Flow\n- person presses Accept on a proposal (a)\n- jira.projects fails; the inbox has no default target\n- the dialog shows a warning and a disabled Create issue\n- the message says retry, but there is nothing to press; Settings fails too\n\n## Expected impact\nBlocks accepting for anyone on an inbox without a default target while Jira's project list fails; after the fix they retry in place in one click. Measure accepts that succeed after a project-list failure. Retrying must not double-submit an accept already in flight.\n\n## Evaluation\nClaim: user - a failed project list can be retried from the Accept dialog\nBefore: 0 retry controls in the dialog; Create issue disabled; the advised Settings page fails on the same call\nAfter: 1 Retry control that re-runs the load; Create issue enabled once projects load\nMethod: quote - read the dialog's load, its submit guard, its warning copy and the Settings loader\nFalsified if: Forge or the Dialog component re-runs the load on its own after a failure",
+        "effort": {
+          "size": "S",
+          "days_low": 0.5,
+          "days_high": 1,
+          "basis": [
+            "forge/static/app/src/routes/inbox/dialogs.jsx#AcceptDialog"
+          ],
+          "score": 2
+        },
+        "confidence": "medium",
+        "confidence_why": "The submit guard and the copy show the dead end directly; a ticket or log of failed project listings would raise it (tickets not connected).",
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132851-16a1"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "flow",
+            "message": "The warning says retry, but the dialog offers no way to do it",
+            "alt": "Flow of four steps in the Accept dialog: press Accept, Jira project list fails, Create issue disabled with a warning, no retry control. The last step is marked missing.",
+            "refs": [
+              "forge/static/app/src/routes/inbox/dialogs.jsx:26",
+              "forge/static/app/src/routes/inbox/dialogs.jsx:42",
+              "forge/static/app/src/routes/inbox/dialogs.jsx:72"
+            ],
+            "data": {
+              "steps": [
+                {
+                  "label": "Press Accept"
+                },
+                {
+                  "label": "Jira project list fails"
+                },
+                {
+                  "label": "Create issue disabled",
+                  "mark": "failure"
+                },
+                {
+                  "label": "Retry control",
+                  "mark": "missing"
+                }
+              ]
+            }
+          }
+        ],
+        "impact": 8,
+        "impact_why": "Blocked on the error branch of the core path: accepting cannot finish while Jira projects fail and no default target is set.",
+        "risk": 3,
+        "category": "product",
+        "score": 48.6,
+        "score_parts": {
+          "impact": 8,
+          "confidence_w": 0.75,
+          "effort_div": 1.111,
+          "risk_factor": 0.9,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "mvp": true,
+        "mvp_rule": "top-score",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A disabled main action with copy that promises a retry it does not offer is a small, low-risk fix on the core path.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:32:21.219Z",
+        "first_run_id": "r-20261125132851-16a1",
+        "last_run_id": "r-20261125132851-16a1",
+        "created_at": "2026-11-25T13:32:19.696Z",
+        "updated_at": "2026-11-25T13:32:21.219Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/dialogs.jsx:72",
+          "path": "forge/static/app/src/routes/inbox/dialogs.jsx",
+          "line": 72,
+          "quote": "<p>{meta.error} {hasDefault ? 'Accepting uses the inbox default target.' : 'Set a default target in Settings, or retry.'}</p>",
+          "added_at": "2026-11-25T13:32:19.696Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/dialogs.jsx:42",
+          "path": "forge/static/app/src/routes/inbox/dialogs.jsx",
+          "line": 42,
+          "quote": "const canSubmit = meta && !busy && (meta.projects ? Boolean(project && issueType) : hasDefault);",
+          "added_at": "2026-11-25T13:32:19.696Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/dialogs.jsx:26",
+          "path": "forge/static/app/src/routes/inbox/dialogs.jsx",
+          "line": 26,
+          "quote": "Promise.allSettled([call('settings.get'), call('jira.projects')]).then(([s, p]) => {",
+          "added_at": "2026-11-25T13:32:19.696Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:32:19.696Z",
+          "run_id": "r-20261125132851-16a1"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:32:21.219Z",
+          "run_id": "r-20261125132851-16a1"
+        }
+      ]
+    },
+    {
+      "fp": "30174f4785ac09c8",
+      "card": {
+        "fp": "30174f4785ac09c8",
+        "lens": "ux-friction",
+        "kind": "confusing-copy",
+        "topic": "inbox-empty-state-pretriaged-filter",
+        "anchors": [
+          "forge/static/app/src/routes/inbox/index.jsx#Inbox",
+          "forge/static/app/src/routes/inbox/states.jsx#EmptyState"
+        ],
+        "title": "Stop telling people the queue is clear when only a filter is empty",
+        "rationale": "With the Pre-triaged filter on and no pre-triaged proposals, the inbox says \"Every proposal in this inbox has been decided\" while open proposals still wait. A person may stop triaging, and the empty view offers no way to clear the filter.",
+        "body": "## Summary\nMake the inbox empty view respect the Pre-triaged filter: say the filter matched nothing and offer to clear it.\n\n## Description\nThe empty view is rendered with status, lens, last push and tally only (`forge/static/app/src/routes/inbox/index.jsx:134`); the pre-triaged filter, which the list query sends (`forge/static/app/src/routes/inbox/useInboxData.js:40`), is not passed. `EmptyState` picks its \"all done\" branch on `status === 'open' && !lens` (`forge/static/app/src/routes/inbox/states.jsx:44`), so a filtered, empty list reads \"Nothing waiting on you.\" and \"Every proposal in this inbox has been decided.\" (`forge/static/app/src/routes/inbox/states.jsx:57`). Neither branch offers to clear a filter. Done means the filtered case says which filter matched nothing and offers a Clear filter button.\n\n## Flow\n- person presses the Pre-triaged filter on an inbox with open proposals\n- no proposal is machine pre-triaged, so the list is empty\n- the empty view says every proposal has been decided\n- person leaves with open proposals untriaged\n\n## Expected impact\nSlows or misleads anyone who uses the Pre-triaged filter on the main inbox screen; after the fix the view names the filter and clears it in one click. Measure open proposals left after an empty filtered view. The lens-filtered message must stay as it is.\n\n## Evaluation\nClaim: user - the empty view never claims the queue is clear while a filter hides open proposals\nBefore: 1 of 3 filters (pre-triaged) ignored by the empty view; 0 clear-filter actions\nAfter: every active filter named; 1 clear-filter action\nMethod: simulation - walked three cases: no filter and no open items (correct copy), lens filter (correct copy), pre-triaged filter with open items (claims all decided)\nFalsified if: the toolbar hides the Pre-triaged filter whenever no proposal is pre-triaged",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "forge/static/app/src/routes/inbox/states.jsx#EmptyState",
+            "forge/static/app/src/routes/inbox/index.jsx#Inbox"
+          ],
+          "score": 1
+        },
+        "confidence": "high",
+        "confidence_why": "The branch condition, the missing prop and the copy show the mechanism directly in code; a session where it happened would add reach.",
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132851-16a1"
+        },
+        "status": "verified",
+        "impact": 4,
+        "impact_why": "Slowed on the core path (inbox triage): a filtered empty list claims every proposal is decided; reach unmeasured without tickets.",
+        "risk": 2,
+        "category": "product",
+        "score": 36.1,
+        "score_parts": {
+          "impact": 4,
+          "confidence_w": 0.95,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A false \"all decided\" message on the main screen is a correctness defect in copy, fixed in one component.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:32:20.757Z",
+        "first_run_id": "r-20261125132851-16a1",
+        "last_run_id": "r-20261125132851-16a1",
+        "created_at": "2026-11-25T13:32:19.706Z",
+        "updated_at": "2026-11-25T13:32:20.757Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/states.jsx:57",
+          "path": "forge/static/app/src/routes/inbox/states.jsx",
+          "line": 57,
+          "quote": "<p>Every proposal in this inbox has been decided.</p>",
+          "added_at": "2026-11-25T13:32:19.706Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/states.jsx:44",
+          "path": "forge/static/app/src/routes/inbox/states.jsx",
+          "line": 44,
+          "quote": "if (status === 'open' && !lens) {",
+          "added_at": "2026-11-25T13:32:19.706Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/index.jsx:134",
+          "path": "forge/static/app/src/routes/inbox/index.jsx",
+          "line": 134,
+          "quote": "<EmptyState status={data.status} lens={data.lens} lastPush={data.lastPush} tally={tally} />",
+          "added_at": "2026-11-25T13:32:19.706Z"
+        },
+        {
+          "run_id": "r-20261125132851-16a1",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/useInboxData.js:40",
+          "path": "forge/static/app/src/routes/inbox/useInboxData.js",
+          "line": 40,
+          "quote": "if (pretriaged) f.pretriaged = true;",
+          "added_at": "2026-11-25T13:32:19.706Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:32:19.706Z",
+          "run_id": "r-20261125132851-16a1"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:32:20.757Z",
+          "run_id": "r-20261125132851-16a1"
+        }
+      ]
+    }
+  ],
+  "cost_usd": 2.0615796
+}

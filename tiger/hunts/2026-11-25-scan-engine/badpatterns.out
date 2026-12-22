@@ -1,0 +1,7 @@
+0932a99 a11y lookahead under -E: exit 1, fail 1, first failing: ux-friction: errors lists the template-literal throws (ca70b6c), accessibility r
+ca70b6c throw with a quote only: exit 1, fail 1, first failing: ux-friction: errors lists the template-literal throws (ca70b6c), accessibility r
+d97244a brace pathspec: exit 1, fail 1, first failing: doc-drift: the inventory holds the root OpenAPI spec (d97244a) and no fixture or
+c0c91d7 bash-eaten interpolation: exit 1, fail 1, first failing: security-cra: secrets finds the camelCase live key and the UPPER_SNAKE test key 
+9eb5f54 case-sensitive key names: exit 1, fail 1, first failing: security-cra: secrets finds the camelCase live key and the UPPER_SNAKE test key 
+f45e3b1 head -60 commit cap: exit 1, fail 2, first failing: doc-drift: the inventory holds the root OpenAPI spec (d97244a) and no fixture or
+shipped steps: exit 0, ℹ pass 5

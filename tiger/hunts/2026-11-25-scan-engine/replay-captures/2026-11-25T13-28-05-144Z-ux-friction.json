@@ -1,0 +1,524 @@
+{
+  "format": "replay-capture/1",
+  "lens": "ux-friction",
+  "budget": 4,
+  "meta": {
+    "ts": "2026-11-25T13:28:05.144Z",
+    "run": "r-20261030165443-0385",
+    "head": "74ca4bd72547",
+    "lens": "ux-friction",
+    "lens_version": "0.3.4",
+    "model": "claude-opus-5-5",
+    "capture": "replay-captures/2026-11-25T13-28-05-144Z-ux-friction.json"
+  },
+  "labels": [
+    {
+      "fp": "59591402efad13b5",
+      "lens": "ux-friction",
+      "title": "Let people decide a linked proposal even when it is past the first page",
+      "anchors": [
+        "forge/static/app/src/components/CardDialog.jsx#CardDialog",
+        "forge/static/app/src/routes/inbox/InboxDialogs.jsx#InboxDialogs",
+        "forge/static/app/src/routes/inbox/useInboxFocus.js#useInboxFocus"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    },
+    {
+      "fp": "6a711c4ce984ed88",
+      "lens": "ux-friction",
+      "title": "Keep Settings usable when Jira cannot list projects, so Accept has a way out",
+      "anchors": [
+        "forge/static/app/src/routes/inbox/dialogs.jsx#AcceptDialog",
+        "forge/static/app/src/routes/settings/index.jsx#Settings"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    },
+    {
+      "fp": "beafed52707405bc",
+      "lens": "ux-friction",
+      "title": "Let a failed triage history load be retried without reloading the page",
+      "anchors": [
+        "forge/static/app/src/routes/inbox/Detail.jsx#Detail",
+        "forge/static/app/src/routes/inbox/index.jsx#useHistory"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    },
+    {
+      "fp": "c9bfdc8c93e0a203",
+      "lens": "ux-friction",
+      "title": "Stop telling people a Dowser issue \"did not come from Dowser\" when it is hidden",
+      "anchors": [
+        "forge/src/core/app.mjs#panel.forIssue",
+        "forge/static/app/src/routes/panel/index.jsx#Panel"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    },
+    {
+      "fp": "f98309818f156248",
+      "lens": "ux-friction",
+      "title": "Say when the merge candidates failed to load instead of \"No matching proposal\"",
+      "anchors": [
+        "forge/static/app/src/routes/inbox/dialogs.jsx#MergeDialog"
+      ],
+      "label": "positive",
+      "gain": 2,
+      "decider": "human"
+    }
+  ],
+  "shown": [
+    {
+      "fp": "fe8135ddbcc44257",
+      "card": {
+        "fp": "fe8135ddbcc44257",
+        "lens": "ux-friction",
+        "kind": "confusing-copy",
+        "topic": "inbox-empty-state-first-run-copy",
+        "anchors": [
+          "forge/static/app/src/routes/inbox/states.jsx#EmptyState"
+        ],
+        "title": "Stop telling a brand-new inbox that every proposal was decided",
+        "rationale": "An inbox that never received a push shows \"Every proposal in this inbox has been decided\" right above \"No push has reached this inbox yet\". The first screen a new team sees contradicts itself and hides the one step that matters: run a scan.",
+        "body": "## Summary\nShow a first-run message, not the queue-cleared message, when no push has reached the inbox.\n\n## Description\nWith the open filter, no lens and no decision this session, `EmptyState` always renders the \"decided\" heading and sentence (`forge/static/app/src/routes/inbox/states.jsx:56`, `forge/static/app/src/routes/inbox/states.jsx:57`). When no push exists, `lastPush` is null and the same view adds \"No push has reached this inbox yet.\" (`forge/static/app/src/routes/inbox/states.jsx:41`). lastPush is also set to null when the fallback lookup fails, so a failed request reads as \"no push\". Done means the null-push case gets its own heading (for example \"No proposals yet\") with the scan instruction first, and a failed lookup is not reported as an absent push.\n\n## Flow\n- a team installs the app and opens the inbox before the first scan\n- EmptyState sees tally.total 0 and lastPush null\n- the person reads \"Nothing waiting on you. Every proposal in this inbox has been decided.\" then \"No push has reached this inbox yet.\"\n\n## Expected impact\nSlows first-time users on the main screen: they read a claim that is false for them before the instruction they need. After the fix the first line tells them to run a scan. Copy only; nothing else changes.\n\n## Evaluation\nClaim: user - the empty inbox states what is true\nBefore: 2 contradicting sentences on a never-pushed inbox; a failed lookup also reads as \"no push\"\nAfter: 1 first-run message; a failed lookup says it could not check\nMethod: quote - read the EmptyState branches and the lastPush lookup\nFalsified if: the inbox route is never shown before the first push (the app routes new installs elsewhere)",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "forge/static/app/src/routes/inbox/states.jsx#EmptyState"
+          ],
+          "score": 1
+        },
+        "confidence": "medium",
+        "confidence_why": "Both branches are quoted from one component; a screenshot of a fresh install or a user report would raise it.",
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132447-a1b5"
+        },
+        "status": "verified",
+        "impact": 4,
+        "impact_why": "Slowed on the core path: the inbox main screen contradicts itself on first run, before any proposal arrives.",
+        "risk": 2,
+        "category": "product",
+        "score": 28.5,
+        "score_parts": {
+          "impact": 4,
+          "confidence_w": 0.75,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A self-contradicting first-run screen is cheap to fix and the team already writes careful empty-state copy elsewhere.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:27:35.090Z",
+        "first_run_id": "r-20261125132447-a1b5",
+        "last_run_id": "r-20261125132447-a1b5",
+        "created_at": "2026-11-25T13:27:28.393Z",
+        "updated_at": "2026-11-25T13:27:35.090Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/states.jsx:56",
+          "path": "forge/static/app/src/routes/inbox/states.jsx",
+          "line": 56,
+          "quote": "<h2 className=\"dwr-empty__h\">Nothing waiting on you.</h2>",
+          "added_at": "2026-11-25T13:27:28.393Z"
+        },
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/states.jsx:57",
+          "path": "forge/static/app/src/routes/inbox/states.jsx",
+          "line": 57,
+          "quote": "<p>Every proposal in this inbox has been decided.</p>",
+          "added_at": "2026-11-25T13:27:28.393Z"
+        },
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/states.jsx:41",
+          "path": "forge/static/app/src/routes/inbox/states.jsx",
+          "line": 41,
+          "quote": "{lastPush === null && <p className=\"dwr-muted\">No push has reached this inbox yet.</p>}",
+          "added_at": "2026-11-25T13:27:28.393Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:27:28.393Z",
+          "run_id": "r-20261125132447-a1b5"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:27:35.090Z",
+          "run_id": "r-20261125132447-a1b5"
+        }
+      ]
+    },
+    {
+      "fp": "9dbd40c1ce7f31de",
+      "card": {
+        "fp": "9dbd40c1ce7f31de",
+        "lens": "ux-friction",
+        "kind": "missing-feedback",
+        "topic": "inbox-deferred-verdict-failure-silent",
+        "anchors": [
+          "forge/static/app/src/components/useCommitWindow.js#useCommitWindow",
+          "forge/static/app/src/routes/inbox/useVerdicts.js#failDeferred"
+        ],
+        "title": "Tell people when a reject or snooze fails after they leave the inbox",
+        "rationale": "Reject and snooze are sent only when the 6-second undo window ends, and leaving the inbox ends it early. If that late call fails, the error goes to a page that is no longer on screen, so the person believes the decision and its reason were recorded. The card silently reappears on the next visit.",
+        "body": "## Summary\nKeep a failed reject or snooze visible, or retry it, even when the person has left the inbox inside the undo window.\n\n## Description\nThe reject dialog promises an undo window (`forge/static/app/src/routes/inbox/dialogs.jsx:255`): the verdict call runs only when the window closes. On unmount (a route change inside the app) the window is flushed (`forge/static/app/src/components/useCommitWindow.js:99`), and a failed call goes to `onError` (`forge/static/app/src/components/useCommitWindow.js:36`), which calls `failDeferred`: it restores the card and shows a toast (`forge/static/app/src/routes/inbox/useVerdicts.js:67`) on components that have already unmounted, so React drops both. The same happens on `pagehide`, where the call may not finish at all. Done means a failed late verdict survives the page: kept in a small pending queue (session storage) and retried or reported the next time any Dowser page opens.\n\n## Flow\n- person rejects a card with reason and note, then opens Learning within 6 seconds\n- the inbox unmounts and flushes the reject; the resolver call fails\n- failDeferred restores the card and posts a toast on the unmounted inbox\n- the person sees nothing; next visit the card is back with no explanation and the note is gone\n\n## Expected impact\nSlows triage for anyone whose late verdict fails: today they lose the decision and the typed note without knowing; after the fix they are told and can retry. Measure with the count of pending verdicts reported on reopen. A retry queue must not resend a verdict that did land (the resolver is compare-and-set, so a resend is refused, not doubled).\n\n## Evaluation\nClaim: user - no decision fails without the person being told\nBefore: 1 path (unmount or pagehide inside the 6 s window) where a failed verdict produces no visible message\nAfter: 0 such paths; a failed late verdict is shown on the next page the person opens\nMethod: quote - read the commit window, its unmount flush and the error handler\nFalsified if: the Forge bridge keeps the unmounted inbox alive, or the resolver never fails after the dialog closed",
+        "effort": {
+          "size": "S",
+          "days_low": 1,
+          "days_high": 2,
+          "basis": [
+            "forge/static/app/src/components/useCommitWindow.js#useCommitWindow",
+            "forge/static/app/src/routes/inbox/useVerdicts.js#failDeferred"
+          ],
+          "score": 2
+        },
+        "confidence": "medium",
+        "confidence_why": "The unmount flush and the error path are quoted directly; a reproduced failure in the local Forge UI, or a ticket about a reappearing card, would raise it.",
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132447-a1b5"
+        },
+        "status": "verified",
+        "artifacts": [
+          {
+            "kind": "flow",
+            "message": "A reject that fails after the person leaves the inbox is never reported",
+            "alt": "Flow of four steps: reject with a note, leave the inbox within 6 seconds, the late call fails, no message is shown. The last step is marked missing.",
+            "refs": [
+              "forge/static/app/src/components/useCommitWindow.js:99",
+              "forge/static/app/src/components/useCommitWindow.js:36",
+              "forge/static/app/src/routes/inbox/useVerdicts.js:67"
+            ],
+            "data": {
+              "steps": [
+                {
+                  "label": "Reject with a note"
+                },
+                {
+                  "label": "Leave inbox within 6 s"
+                },
+                {
+                  "label": "Late verdict call fails"
+                },
+                {
+                  "label": "No message shown",
+                  "mark": "missing"
+                }
+              ]
+            }
+          }
+        ],
+        "impact": 4,
+        "impact_why": "Slowed on the error branch of triage (the core path): a failed late verdict and its note vanish without a message; rare, needs a failure in the window.",
+        "risk": 3,
+        "category": "product",
+        "score": 24.3,
+        "score_parts": {
+          "impact": 4,
+          "confidence_w": 0.75,
+          "effort_div": 1.111,
+          "risk_factor": 0.9,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A silent loss of a triage decision undercuts the learning loop the inbox exists for, and the fix stays inside one hook.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:27:34.799Z",
+        "first_run_id": "r-20261125132447-a1b5",
+        "last_run_id": "r-20261125132447-a1b5",
+        "created_at": "2026-11-25T13:27:28.387Z",
+        "updated_at": "2026-11-25T13:27:34.799Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/components/useCommitWindow.js:99",
+          "path": "forge/static/app/src/components/useCommitWindow.js",
+          "line": 99,
+          "quote": "useEffect(() => flush, [flush]);",
+          "added_at": "2026-11-25T13:27:28.387Z"
+        },
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/components/useCommitWindow.js:36",
+          "path": "forge/static/app/src/components/useCommitWindow.js",
+          "line": 36,
+          "quote": "(async () => { await e.run(); })().catch((err) => e.onError(err));",
+          "added_at": "2026-11-25T13:27:28.387Z"
+        },
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/useVerdicts.js:67",
+          "path": "forge/static/app/src/routes/inbox/useVerdicts.js",
+          "line": 67,
+          "quote": "cw.notify(`Could not ${what} ${refs.length === 1 ? refs[0] : plural(refs.length, 'proposal')}: ${message} It is back in the list.`, 'error');",
+          "added_at": "2026-11-25T13:27:28.387Z"
+        },
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/inbox/dialogs.jsx:255",
+          "path": "forge/static/app/src/routes/inbox/dialogs.jsx",
+          "line": 255,
+          "quote": "You get 6 seconds to undo.",
+          "added_at": "2026-11-25T13:27:28.387Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:27:28.387Z",
+          "run_id": "r-20261125132447-a1b5"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:27:34.799Z",
+          "run_id": "r-20261125132447-a1b5"
+        }
+      ]
+    },
+    {
+      "fp": "841444fab6ca27fb",
+      "card": {
+        "fp": "841444fab6ca27fb",
+        "lens": "ux-friction",
+        "kind": "accessibility-gap",
+        "topic": "primary-button-focus-forced-colors",
+        "anchors": [
+          "forge/static/app/src/components/brand.css"
+        ],
+        "title": "Keep the focus ring on primary buttons visible in high-contrast mode",
+        "rationale": "The primary button replaces its focus outline with a box-shadow ring. Windows high-contrast (forced colors) mode removes box-shadows, so keyboard users in that mode cannot see focus on Accept, Create issue, Save or Record.",
+        "body": "## Summary\nGive the primary button a transparent outline alongside its shadow ring, so a focus indicator survives forced colors.\n\n## Description\n`.dw-btn--primary:focus-visible` sets `outline: none` (`forge/static/app/src/components/brand.css:37`) and draws the ring with `box-shadow` (`forge/static/app/src/components/brand.css:38`), overriding the global outline (`forge/static/app/src/components/theme.css:35`). Forced-colors mode drops box-shadow, leaving no indicator: WCAG 2.2 2.4.7 Focus Visible. A search for `forced-colors` over `forge/static/app/src/` finds nothing. Done means `outline: 2px solid transparent` (it renders in forced colors) or a `@media (forced-colors: active)` rule restoring the outline.\n\n## Flow\n- keyboard user in Windows high-contrast mode opens the Accept dialog\n- Tab reaches Create issue\n- no focus ring is drawn; the user cannot tell which control Enter will press\n\n## Expected impact\nSlows keyboard users of forced-colors mode on every primary action, including Accept on the core triage path; after the fix they see where focus is. The branded ring in normal mode stays as it is.\n\n## Evaluation\nClaim: user - the primary button shows focus in forced colors\nBefore: 1 primary-button focus style with outline none and only a box-shadow; 0 forced-colors rules in the UI\nAfter: a visible outline in forced-colors mode\nMethod: count - grepped the UI styles for outline none and forced-colors\nFalsified if: Forge's host frame disables forced colors for Custom UI iframes",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.25,
+          "basis": [
+            "forge/static/app/src/components/brand.css"
+          ],
+          "score": 1
+        },
+        "confidence": "medium",
+        "confidence_why": "The CSS rule shows the mechanism directly and no forced-colors rule exists; a check in Windows high-contrast mode would raise it.",
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132447-a1b5"
+        },
+        "status": "verified",
+        "impact": 4,
+        "impact_why": "Slowed on the core path for keyboard users in forced-colors mode: focus is invisible on primary actions such as Accept.",
+        "risk": 1,
+        "category": "product",
+        "score": 30,
+        "score_parts": {
+          "impact": 4,
+          "confidence_w": 0.75,
+          "effort_div": 1,
+          "risk_factor": 1,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "mvp": true,
+        "mvp_rule": "top-score",
+        "predicted_verdict": "accept",
+        "predicted_why": "No similar decision in near or outcomes. A one-line CSS fix for a WCAG 2.4.7 failure on the accept action is rarely turned down.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:27:34.408Z",
+        "first_run_id": "r-20261125132447-a1b5",
+        "last_run_id": "r-20261125132447-a1b5",
+        "created_at": "2026-11-25T13:27:28.397Z",
+        "updated_at": "2026-11-25T13:27:34.408Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/components/brand.css:37",
+          "path": "forge/static/app/src/components/brand.css",
+          "line": 37,
+          "quote": "outline: none;",
+          "added_at": "2026-11-25T13:27:28.397Z"
+        },
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/components/brand.css:38",
+          "path": "forge/static/app/src/components/brand.css",
+          "line": 38,
+          "quote": "box-shadow: 0 0 0 2px var(--ds-surface-overlay, #FFFFFF), 0 0 0 4px var(--dw-indigo), 0 0 0 6px var(--dw-teal);",
+          "added_at": "2026-11-25T13:27:28.397Z"
+        },
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/components/theme.css:35",
+          "path": "forge/static/app/src/components/theme.css",
+          "line": 35,
+          "quote": ":focus-visible { outline: 2px solid var(--ds-border-focused, #4688EC); outline-offset: 2px; }",
+          "added_at": "2026-11-25T13:27:28.397Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:27:28.397Z",
+          "run_id": "r-20261125132447-a1b5"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:27:34.408Z",
+          "run_id": "r-20261125132447-a1b5"
+        }
+      ]
+    },
+    {
+      "fp": "3f7c52ce92b08aad",
+      "card": {
+        "fp": "3f7c52ce92b08aad",
+        "lens": "ux-friction",
+        "kind": "missing-feedback",
+        "topic": "map-open-in-inbox-silent-failure",
+        "anchors": [
+          "forge/static/app/src/routes/map/index.jsx"
+        ],
+        "title": "Say so when \"Open in the inbox\" from the Map cannot navigate",
+        "rationale": "On the Map, \"Open in the inbox\" closes the card dialog first and then swallows any navigation error, so a failure leaves the person on the Map with the card gone and no message. The byline popup already falls back to opening a new tab.",
+        "body": "## Summary\nOn a failed navigation from the Map's card dialog, fall back to a new tab or keep the dialog open with a message.\n\n## Description\nThe handler clears the open card and then ignores a navigation failure (`forge/static/app/src/routes/map/index.jsx:63`). The byline surface handles the same case with a fallback (`forge/static/app/src/routes/byline/index.jsx:44`). Done means the Map does the same: fall back to `window.open`, or reopen the dialog with a one-line error.\n\n## Flow\n- person opens a dot's card on the Map\n- clicks Open in the inbox\n- the dialog closes and router.navigate rejects; the catch does nothing\n- the person is back on the Map with no card and no message\n\n## Expected impact\nSlows people moving from the Map to triage when navigation fails; after the fix they reach the inbox or are told. Rare failure, off the core path.\n\n## Evaluation\nClaim: user - a failed navigation is never silent\nBefore: 1 navigation call with an empty catch after the dialog closed; the byline equivalent has a fallback\nAfter: 0 empty catches on navigation\nMethod: quote - read both handlers\nFalsified if: router.navigate cannot reject inside a Jira project page",
+        "effort": {
+          "size": "XS",
+          "days_low": 0.25,
+          "days_high": 0.5,
+          "basis": [
+            "forge/static/app/src/routes/map/index.jsx"
+          ],
+          "score": 1
+        },
+        "confidence": "low",
+        "confidence_why": "The empty catch is quoted, but how often navigation fails in Jira is unknown; a reproduced failure would raise it.",
+        "delivery_risk": {
+          "blast": "low",
+          "bus_factor": 1
+        },
+        "provenance": {
+          "lens_version": "0.3.4",
+          "model": "claude-opus-5-5",
+          "harness": "claude-code",
+          "run_id": "r-20261125132447-a1b5"
+        },
+        "status": "verified",
+        "impact": 3,
+        "impact_why": "Slowed, off the core path: a rare failed navigation from the Map ends with the card dialog gone and no message.",
+        "risk": 2,
+        "category": "product",
+        "score": 14.3,
+        "score_parts": {
+          "impact": 3,
+          "confidence_w": 0.5,
+          "effort_div": 1,
+          "risk_factor": 0.95,
+          "formula": "scan-score/1"
+        },
+        "band": "ranked",
+        "predicted_verdict": "defer",
+        "predicted_why": "No similar decision in near or outcomes. The fix is tiny, but the failure may never occur in practice; the team must judge whether it is worth a card.",
+        "predicted_by": "dowser-ux-friction@0.3.4:claude-opus-5-5",
+        "decided_by": "skill:dowser-verify",
+        "decided_at": "2026-11-25T13:27:34.121Z",
+        "first_run_id": "r-20261125132447-a1b5",
+        "last_run_id": "r-20261125132447-a1b5",
+        "created_at": "2026-11-25T13:27:28.399Z",
+        "updated_at": "2026-11-25T13:27:34.121Z"
+      },
+      "evidence": [
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/map/index.jsx:63",
+          "path": "forge/static/app/src/routes/map/index.jsx",
+          "line": 63,
+          "quote": "? () => { const to = inboxUrl(context?.extension?.location, openRef); setOpenRef(''); router.navigate(to).catch(() => {}); }",
+          "added_at": "2026-11-25T13:27:28.399Z"
+        },
+        {
+          "run_id": "r-20261125132447-a1b5",
+          "type": "code",
+          "ref": "forge/static/app/src/routes/byline/index.jsx:44",
+          "path": "forge/static/app/src/routes/byline/index.jsx",
+          "line": 44,
+          "quote": "if (safe) router.open(safe).catch(() => window.open(safe, '_blank', 'noopener'));",
+          "added_at": "2026-11-25T13:27:28.399Z"
+        }
+      ],
+      "transitions": [
+        {
+          "to_status": "candidate",
+          "by": "skill:dowser",
+          "at": "2026-11-25T13:27:28.399Z",
+          "run_id": "r-20261125132447-a1b5"
+        },
+        {
+          "from_status": "candidate",
+          "to_status": "verified",
+          "by": "skill:dowser-verify",
+          "at": "2026-11-25T13:27:34.121Z",
+          "run_id": "r-20261125132447-a1b5"
+        }
+      ]
+    }
+  ],
+  "cost_usd": 1.6253868000000002
+}

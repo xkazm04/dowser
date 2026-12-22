@@ -236,8 +236,12 @@ export const CARDS = [
     ...scored(23.6, 7, 'Mobile buyers lose the cart while paying in a banking app', 0.75, 1.667, 0.75, { mvp: true, mvp_rule: 'top-score' }),
     category: 'product', predicted_verdict: 'defer', predicted_by: 'dowser-ux-friction@0.3.0:memory', predicted_why: 'no recorded decision on similar work; a person decides',
     artifacts: [ART.timeoutFlow, ART.timeoutSteps],
+    // inbox C3: the skill's newest re-check no longer found the first quote (the second is a must-stay line)
+    code_found: 1, code_total: 2, code_at: '2026-10-21T09:00:00.000Z', code_sha: '9c41e07d2b5a8f31',
     evidence: [
-      code('src/session/expire.ts', 17, 'store.clear(CART_KEY);'),
+      { ...code('src/session/expire.ts', 17, 'store.clear(CART_KEY);'), role: 'change', gone: true },
+      { ...code('src/session/expire.ts', 9, 'export function onSessionExpired(session) {'), role: 'keep' },
+      code('src/session/timeout.ts', 4, 'const IDLE_MS = 15 * 60 * 1000;'),
       { type: 'ticket', ref: 'SUP-140', quote: 'cart gone after paying in banking app', url: 'https://acme.atlassian.net/browse/SUP-140' },
     ],
   }),
@@ -377,7 +381,9 @@ export const REFLECT = {
     rules: [
       { id: 'r-opp-loyalty', lens: 'opportunity', text: 'Do not propose features that the CRM vendor owns (loyalty, referrals, customer segments).', titles: ['Add a loyalty points ledger', 'Referral codes at checkout', 'Segment customers by spend'], state: 'offered', offered_at: '2026-10-27T09:14:10.000Z' },
       { id: 'r-ux-known', lens: 'ux-friction', text: 'Skip friction already tracked under the SHOP-UX epic; link to it instead.', titles: ['Remember the last used address', 'Bigger tap targets on the cart'], state: 'offered', offered_at: '2026-10-20T16:43:02.000Z' },
-      { id: 'r-sec-dev', lens: 'security-cra', text: 'Ignore findings in devDependencies that never ship in the bundle.', state: 'accepted', offered_at: '2026-10-06T07:58:12.000Z', decided_by_name: 'Tom Berger', decided_at: '2026-10-08T12:30:00.000Z' },
+      { id: 'r-sec-dev', lens: 'security-cra', text: 'Ignore findings in devDependencies that never ship in the bundle.', state: 'accepted', offered_at: '2026-10-06T07:58:12.000Z', decided_by_name: 'Tom Berger', decided_at: '2026-10-08T12:30:00.000Z', overrules: 1 },
+      // overruled on three cards since it was accepted: listed first under Rules in force, flagged for retirement
+      { id: 'r-opp-telemetry', lens: 'opportunity', kind: 'exclude', text: 'Do not propose opportunity items about telemetry (rejected 1x as not-our-direction)', state: 'accepted', offered_at: '2026-10-02T07:58:12.000Z', decided_by_name: 'Priya Natarajan', decided_at: '2026-10-03T09:00:00.000Z', overrules: 3, retire: true },
       { id: 'r-doc-size', lens: 'doc-drift', text: 'Bundle typo-level doc fixes into one proposal per page.', state: 'declined', offered_at: '2026-10-06T07:58:12.000Z', decided_by_name: 'Priya Natarajan', decided_at: '2026-10-09T09:00:00.000Z' },
     ],
     candidates: [
@@ -386,6 +392,22 @@ export const REFLECT = {
       { ref: 'DW-7', title: 'Drop the legacy coupon screen', issue_ref: 'SHOP-90', issue_url: 'https://acme.atlassian.net/browse/SHOP-90', issue_status: 'Won\'t do', done: false, delivery: 'abandoned' },
       { ref: 'DW-8', title: 'Rate limit the password reset form', issue_ref: 'SHOP-88', issue_url: 'https://acme.atlassian.net/browse/SHOP-88', issue_status: 'unknown', done: false },
     ],
+    // "Did Dowser call it?" (reflect.data prediction): 9 of 12 people's decisions matched; a rate only from 5 per lens
+    prediction: {
+      n: 12, agreed: 9, overrated: 2, underrated: 1, rate: 0.75,
+      blind: { n: 5, agreed: 3, rate: 0.6 }, seen: { n: 4, agreed: 4 },
+      methods: [{ method: 'count', n: 5, agreed: 4, rate: 0.8 }, { method: 'quote', n: 7, agreed: 5, rate: 0.71 }],
+      lenses: [
+        { lens: 'opportunity', n: 6, agreed: 4, overrated: 2, underrated: 0, rate: 0.67 },
+        { lens: 'ux-friction', n: 3, agreed: 3, overrated: 0, underrated: 0 },
+        { lens: 'security-cra', n: 3, agreed: 2, overrated: 0, underrated: 1 },
+      ],
+      misses: [
+        { ref: 'DW-5', title: 'Add a loyalty points ledger', lens: 'opportunity', predicted: 'accept', predicted_why: 'like the accepted shipping-cost card', status: 'rejected', reason: 'not-our-direction', note: 'Loyalty is owned by the CRM vendor; we integrate, we do not build it.', decided_at: '2026-10-21T10:02:00.000Z' },
+        { ref: 'DW-6', title: 'Upgrade the image library with a known decoder overflow', lens: 'security-cra', predicted: 'reject', predicted_why: 'devDependency findings were rejected 3 of 3 times', status: 'snoozed', note: 'Revisit after the Node 22 upgrade lands; the new sharp needs it.', decided_at: '2026-10-15T08:00:00.000Z' },
+        { ref: 'DW-10', title: 'Segment customers by spend', lens: 'opportunity', predicted: 'accept', status: 'snoozed', decided_at: '2026-10-11T08:00:00.000Z' },
+      ],
+    },
     trust: {
       updated_at: '2026-10-27T09:20:00.000Z',
       slices: [
@@ -425,7 +447,7 @@ const sampleCard = (over) => card({
 
 export const SAMPLE_INBOX = {
   project_key: SAMPLE_KEY, repo_url: SAMPLE_REPO, sample: true,
-  source: { repo_url: SAMPLE_REPO, head_sha: SAMPLE_SHA, scanned_at: SAMPLE_AT },
+  source: { repo_url: SAMPLE_REPO, head_sha: SAMPLE_SHA, scanned_at: SAMPLE_AT, next: { head_sha: '9b6061488a1d4cc69bbf1e263df75a3de945bd3e', scanned_at: '2026-11-25T14:52:18.000Z' } },
   last_push: { run_id: SAMPLE_PUSH.run_id, at: SAMPLE_AT, head_sha: SAMPLE_SHA, created: 5, updated: 0 },
 };
 
@@ -436,6 +458,7 @@ export const SAMPLE_CARDS = [
     anchors: ['forge/static/app/src/routes/inbox/states.jsx#EmptyState'], confidence: 'high',
     effort: { size: 'S', days_low: 1, days_high: 2, basis: ['forge/static/app/src/routes/inbox/states.jsx#EmptyState'] },
     ...scored(48.1, 8, 'Every new install lands here first', 0.95, 1.6, 0.9, { mvp: true, mvp_rule: 'top-score' }),
+    predicted_verdict: 'accept', predicted_why: 'No similar decision in near or outcomes. A first-run break every new site meets.',
     evidence: [scode('forge/static/app/src/routes/inbox/states.jsx', 89, '<p>Every proposal in this inbox has been decided.</p>')],
   }),
   sampleCard({
@@ -444,6 +467,7 @@ export const SAMPLE_CARDS = [
     anchors: ['forge/static/app/src/routes/inbox/Toolbar.jsx#Toolbar'],
     effort: { size: 'XS', days_low: 0.25, days_high: 0.5, basis: ['forge/static/app/src/routes/inbox/Toolbar.jsx#Toolbar'] },
     ...scored(31.4, 5, 'Seen on every decision in a multi-inbox site', 0.75, 1, 0.95, { mvp: true, mvp_rule: 'top-score' }),
+    predicted_verdict: 'accept', predicted_why: 'No similar decision in near or outcomes. Cheap and seen on every decision.',
     evidence: [scode('forge/static/app/src/routes/inbox/Toolbar.jsx', 37, '{i.project_key.split(\'/\').pop()} ({i.open} open)')],
   }),
   sampleCard({
@@ -452,6 +476,7 @@ export const SAMPLE_CARDS = [
     anchors: ['docs/concepts/project-status-and-next-steps.md'], confidence: 'high',
     effort: { size: 'XS', days_low: 0.1, days_high: 0.25, basis: ['docs/concepts/project-status-and-next-steps.md'] },
     ...scored(27.9, 3, 'Misleads every new session that starts from the status doc', 0.95, 1, 1, { mvp: true, mvp_rule: 'top-score' }),
+    predicted_verdict: 'accept', predicted_why: 'No similar decision in near or outcomes. A sure, cheap status-doc correction.',
     evidence: [sdoc('docs/concepts/project-status-and-next-steps.md', 61, 'Gap 3: the inbox does not mark new proposals.'), scode('forge/static/app/src/routes/inbox/InboxList.jsx', 117, "const change = isOpen ? (card.reopened ? 'reopened' : changeOf(card, group)) : undefined;")],
   }),
   sampleCard({
@@ -460,12 +485,14 @@ export const SAMPLE_CARDS = [
     anchors: ['forge/src/core/push.mjs#pushProposals'], confidence: 'medium',
     effort: { size: 'S', days_low: 0.5, days_high: 1, basis: ['forge/src/core/push.mjs#pushProposals'] },
     ...scored(22.6, 4, 'Every MCP push goes through this check', 0.75, 1.333, 0.85, { mvp: true, mvp_rule: 'top-score' }),
+    predicted_verdict: 'defer', predicted_why: 'No similar decision in near or outcomes. Only a scan with the reserved key can reach it.',
     evidence: [scode('forge/src/core/push.mjs', 105, 'const bad = checkRecord(record);')],
   }),
   sampleCard({
     ref: 'DW-35', fp: '9e5bc4a516f7e8d9', title: 'Show how many tool calls have reached the app',
     rationale: 'An admin cannot tell whether the agent is connected: nothing records MCP calls.',
     anchors: ['forge/src/core/observe.mjs#observe'], band: 'reserve',
+    predicted_verdict: 'reject', predicted_why: 'No similar decision in near or outcomes. The setup checklist already counts tool calls.',
     evidence: [scode('forge/src/core/observe.mjs', 12, "log('tool', name);")],
   }),
 ];

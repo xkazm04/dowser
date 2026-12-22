@@ -10,6 +10,7 @@ import { schemaGuard, storageFailure } from './sql/schema.mjs';
 import { backfillIssueProperties } from './core/issue-property.mjs';
 import { onIssueEvent } from './core/delivery.mjs';
 import { backfillPageLinks, onPageEvent } from './core/doc-drift.mjs';
+import { backfillPredictions } from './core/reflect.mjs';
 import { confluence, installationId, jira, links, perms, sources, users } from './adapters/atlassian.mjs';
 import { errTag } from './core/util.mjs';
 import { issueStatus, runAudit } from './core/audit/index.mjs';
@@ -151,7 +152,8 @@ export async function issueEvent(event) {
 
 /**
  * Forge SQL migrations, run on install and upgrade (trigger dowser-migrate) and daily (dowser-migrate-daily),
- * then the Jira issue-property backfill (core/issue-property.mjs) and the page-link backfill (core/doc-drift.mjs):
+ * then the Jira issue-property backfill (core/issue-property.mjs), the page-link backfill (core/doc-drift.mjs) and the
+ * one-time prediction backfill of older verdicts (core/reflect.mjs):
  * each best effort and logged on its own, never failing the trigger.
  * @param {unknown} _event
  * @returns {Promise<void>}
@@ -172,6 +174,12 @@ export async function migrate(_event) {
     if (l.linked || l.more) console.log(JSON.stringify({ dowser: 'page-links-backfill', ...l }));
   } catch (e) {
     console.error(`dowser: page-links backfill failed (${errTag(e)})`);
+  }
+  try {
+    const pr = await backfillPredictions(deps(), { budgetMs: 20_000 });
+    if (pr.stamped || pr.more) console.log(JSON.stringify({ dowser: 'predictions-backfill', ...pr }));
+  } catch (e) {
+    console.error(`dowser: predictions backfill failed (${errTag(e)})`);
   }
 }
 

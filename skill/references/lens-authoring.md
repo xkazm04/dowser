@@ -30,6 +30,7 @@ budget: 4
 | `optional_sources` | Sources whose absence does **not** make the lens partial (for example `sarif`, which only exists if the runner supplies it). Defaults to `[]`. |
 | `requires_connection` | `true` when the lens's central hypotheses need Jira or Confluence data. Unconnected, it still runs, as `partial`, with `confidence: low` on every candidate. |
 | `budget` | Ranked proposals per lens in the first pass of the store's slot allocation at `verify`; run slots (16) still free after that pass go to the best remaining cards of any lens, so a lens can end with more. The rest go to `reserve`, still pushed. 4 for every pack; `verify --per-lens` overrides it for one run. Not learned. |
+| `roles` | Optional. The default done role of the pack's quoted evidence per type, e.g. `[doc=change, code=keep]` (`references/cards.md` "Done roles"). `propose` stores it on each code/doc row that carries no `role` of its own; build mode's `done_when` and the `delivery` re-check read it (`change` must be gone, `keep` must stay). A type it does not name keeps the old rule (the line must be gone). Store-side only: adding it does not change what the agent is told to find. |
 
 Frontmatter is ASCII. Keep values on one line, because the parser reads a small YAML subset.
 
@@ -159,7 +160,20 @@ number and not an impression.
   files the extras in `reserve`, so a seeded item found only in reserve does not count here; it
   is listed under `reserve_hits` and still counts in `recall`. Rows without `budget_scope`
   (written before 2026-10-31) counted every survivor, reserve included: do not compare them with ranked-band
-  rows. Read the number with
+  rows. **The cut (`budget_scope: cut`, from 2026-11-25).** A one-lens scan gets every free run
+  slot, so the store ranks every survivor and a `ranked` row cannot fall below found / budget
+  (every ranked row from 2026-10-30 to 2026-11-24 reads 1.0). lens-eval now applies the budget
+  in the scorer: the survivors in the store's order (score, confidence, evidence count, fp) are
+  ranked up to the budget, the rest are reserve. On that order the row adds `ndcg_at_budget`
+  (gains priority 1 = 3, 2 = 2, 3 = 1, anything else 0, a repeat card on one item 0),
+  `p1_worst_rank` (the worst position of a priority-1 item's best card; absent when one was
+  missed) and `impact_err` (mean gap between a found item's card `impact` and the item's
+  `expected_impact` in `_expected.json`). Never compare `cut` rows with `ranked` or `all` rows.
+  Each scored run saves its `show` outputs beside the evals file
+  (`lens-eval-captures/<ts>-<lens>.json`, named in the row's `capture`):
+  `node tools/lens-eval.mjs --rescore <capture> [--per-run n]` re-scores it at $0, so a scorer,
+  budget or fixture-label change is measured on every captured run without a new scan.
+  Read the number with
   `priority1_found` of `priority1_total` (a lens that fills its budget with minor findings
   scores well on recall and badly here) and `focus_found` of `focus_total` (whether the team's
   focus moved the choice). `recall` is seeded items found over all seeded items; with more
@@ -174,7 +188,7 @@ number and not an impression.
   `fixture_version` 2 lack the budget signals and were measured on an easier fixture; compare
   a pack only with rows of the same `fixture_version`. Version 4 (2026-11-05) writes the gather commands' blind spots into the fixture: a camelCase live key and an
   UPPER_SNAKE test key, template-literal SQL, a dev-only advisory in a nested lockfile, and a stale example in a
-  root `openapi.yaml`.
+  root `openapi.yaml`. Version 5 (2026-11-25) adds `expected_impact` to every in-scope seeded item (the value its pack's Impact table gives the planted evidence), read by `impact_err`.
 - **What the fixture does not prove.** The fixture tests the pack's mechanics on findings its
   author planted. Precision that matters is measured on a real repository: hand-verify a
   sample of 10 cards (or all, if fewer) and count the true ones.

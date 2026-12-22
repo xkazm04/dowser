@@ -1,0 +1,39 @@
+{
+  "about": "Declared gather steps of the doc-drift pack (skill/scripts/lib/gather.mjs). `dowser gather --run <id> --lens doc-drift` runs them at the scanned commit; the agent reads the ledger, not this file. Each step is tested on the lens fixture (tests/gather.test.mjs).",
+  "steps": [
+    {
+      "id": "docs",
+      "kind": "git-ls-files",
+      "pathspecs": [
+        "*.md",
+        "*.mdx",
+        "*.rst",
+        "*.adoc",
+        "docs/**",
+        "README*",
+        "CHANGELOG*",
+        "*openapi*.yaml",
+        "*openapi*.yml",
+        "*openapi*.json",
+        ":!*fixtures/*",
+        ":!*tests/*",
+        ":!*test/*"
+      ]
+    },
+    {
+      "id": "churn-120d",
+      "kind": "git-log-files",
+      "since_days": 120,
+      "pathspecs": [
+        ":!*.md",
+        ":!docs/**"
+      ]
+    },
+    {
+      "id": "deleted-120d",
+      "kind": "git-log-files",
+      "since_days": 120,
+      "diff_filter": "D"
+    }
+  ]
+}
