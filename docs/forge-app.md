@@ -408,8 +408,8 @@ push, not a sortable table.
   breakdown ("Unscored" with the reason when it has none), impact and its reason, the predicted verdict with who
   predicted it and the precedent it quotes, effort (size, 1-10 effort, day range, basis), confidence with its
   reason, evidence strength, delivery risk (1-10 risk of the change, blast radius, bus factor) and doc impact. A missing bus factor
-  reads "not measured", never 0, and a bus factor of 1 gets a "single owner" flag. When the card carries
-  supporting views (`artifacts`, up to three), **Supporting views** comes next. Each view shows its message in
+  reads "not measured", never 0, and a bus factor of 1 gets a "single owner" flag. **Evidence** comes next. When the card carries
+  supporting views (`artifacts`, up to three), **Supporting views** follows it, then the docs to update. Each view shows its message in
   bold, then the view, then "From" and the evidence refs it was drawn from. A view with an unknown kind or
   broken data shows its text alternative instead, and a card without views has no such section:
   - A **table** has a set-apart header and light row dividers. Number columns are right-aligned, highlighted rows
