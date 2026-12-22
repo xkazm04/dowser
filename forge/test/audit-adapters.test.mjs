@@ -44,7 +44,7 @@ test('the hour’s quota is its own error, the minute’s limit is waited out, a
   await assert.rejects(model.turn(ASK), ModelQuotaError);
   const rate = llm([boom(fail(429)), boom(fail(429)), () => answer('{}')]);
   await model.turn(ASK);
-  assert.deepEqual(rate.slept, [5000, 15000]);
+  assert.deepEqual(rate.slept, [10_000, 25_000]);
   const five = llm([boom(fail(503)), () => answer('{}')]);
   await model.turn(ASK);
   assert.equal(five.sent.length, 2);
@@ -61,6 +61,24 @@ test('no more than 90 requests start in a minute', async () => {
   assert.deepEqual(slept, []);
   await model.turn(ASK);
   assert.deepEqual(slept, [60050]);
+});
+
+test('no more than 430,000 tokens start in a minute, counted as the answers report them', async () => {
+  const big = { ...answer('{}'), usage: { input_tokens: 99_000, output_tokens: 1_000 } };
+  const { sent, slept } = llm([() => big]);
+  for (let i = 0; i < 4; i++) await model.turn(ASK);
+  assert.deepEqual(slept, [], '400,000 fit, and the small prompt after them');
+  await model.turn(ASK);
+  assert.deepEqual([sent.length, slept], [5, []]);
+  await model.turn(ASK);
+  assert.deepEqual([sent.length, slept], [6, [60_050]], '500,000 are spent: the next one waits for the minute');
+});
+
+test('requests under way count by their size, so agents that start together do not overshoot', async () => {
+  const { slept } = llm([() => answer('{}')]);
+  const long = { ...ASK, system: 'x'.repeat(660_000) }; // about 221,000 tokens each
+  await Promise.all([model.turn(long), model.turn(long)]);
+  assert.equal(slept.length, 1);
 });
 
 test('the queue gets the run id; the repository goes through the fetch of the port', async () => {

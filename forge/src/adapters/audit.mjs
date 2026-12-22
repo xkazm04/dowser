@@ -22,7 +22,14 @@ const QUEUE = 'dowser-check-queue';
 const CALL_MS = 90_000;
 /** Below Forge's 100 requests a minute, so the steps of four agents do not run into it. */
 const PER_MINUTE = 90;
-const RATE_WAITS_MS = [5_000, 15_000, 30_000];
+/**
+ * Below Forge's 500,000 tokens a minute, input and output together. Measured on the development site (2026-12-22): 21 tickets
+ * without this pace spent 516,000 tokens in their first minute, and the last two tickets got nothing but 429.
+ */
+const TOKENS_PER_MINUTE = 430_000;
+/** A prompt's size before the model has counted it: about 3 characters a token for code and JSON, and room for the answer. */
+const sizeOf = (/** @type {any} */ prompt) => Math.ceil(JSON.stringify(prompt).length / 3) + 1000;
+const RATE_WAITS_MS = [10_000, 25_000, 40_000];
 
 /**
  * The Forge calls and the clock this adapter uses, behind one object so a test can script them. Production never swaps it.
@@ -43,16 +50,21 @@ export function useAuditPorts(over) {
   return () => { Object.assign(port, before); calls.length = 0; };
 }
 
-/** Start times of the last minute's requests. @type {number[]} */
+/** The last minute's requests: when each started and what it took (estimated until its answer says). @type {{at: number, tokens: number}[]} */
 const calls = [];
 
-/** Waits until one more request fits the minute. */
-async function pace() {
+/** Waits until one more request of this size fits the minute. A request larger than the whole minute goes alone. @param {number} tokens */
+async function pace(tokens) {
   for (;;) {
     const now = port.now();
-    while (calls.length && now - calls[0] >= 60_000) calls.shift();
-    if (calls.length < PER_MINUTE) { calls.push(now); return; }
-    await port.sleep(60_000 - (now - calls[0]) + 50);
+    while (calls.length && now - calls[0].at >= 60_000) calls.shift();
+    const used = calls.reduce((n, c) => n + c.tokens, 0);
+    if (!calls.length || (calls.length < PER_MINUTE && used + tokens <= TOKENS_PER_MINUTE)) {
+      const call = { at: now, tokens };
+      calls.push(call);
+      return call;
+    }
+    await port.sleep(60_000 - (now - calls[0].at) + 50);
   }
 }
 
@@ -81,11 +93,14 @@ class ModelTimeout extends Error { constructor() { super('the model did not answ
 
 /** One request, given up after CALL_MS. @param {any} prompt */
 async function ask(prompt) {
-  await pace();
+  const call = await pace(sizeOf(prompt));
   /** @type {NodeJS.Timeout | undefined} */
   let t;
   try {
-    return await Promise.race([port.chat(prompt), new Promise((_, no) => { t = setTimeout(() => no(new ModelTimeout()), CALL_MS); })]);
+    const out = await Promise.race([port.chat(prompt), new Promise((_, no) => { t = setTimeout(() => no(new ModelTimeout()), CALL_MS); })]);
+    const took = Number(out?.usage?.input_tokens ?? 0) + Number(out?.usage?.output_tokens ?? 0);
+    if (took > 0) call.tokens = took;
+    return out;
   } finally { clearTimeout(t); }
 }
 
