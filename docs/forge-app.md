@@ -337,7 +337,7 @@ Pick a backlog (a Jira project, or a repository's open GitHub issues) and a publ
 | Limit | Value |
 | --- | --- |
 | Tickets in one check | 25 |
-| Model use in one check | $0.30 |
+| Model use in one check | $0.90 |
 | Checks | one at a time, three an hour per site |
 | Repository archive | 60 MB, and 25 MB of text kept |
 

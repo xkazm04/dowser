@@ -51,7 +51,7 @@ actions, a dashboard gadget, an Automation action, and the Dowser agent in Rovo 
   public issues. No Jira text and no user data goes there. Ticket text goes to Claude inside Forge, on Atlassian's side
   (Forge LLMs).
 - Because the app calls GitHub, it is not eligible for the "Runs on Atlassian" badge.
-- **Budgets.** One check reads at most 25 tickets and stops at $0.30 of model use. A site runs one check at a time and
+- **Budgets.** One check reads 12 tickets by default, 25 at most, and stops at $0.90 of model use. A site runs one check at a time and
   three an hour, inside Atlassian's own hourly limit. When a budget is used up, the page says so.
 - Large repositories are refused with a plain message, not read in part.
 
