@@ -1,9 +1,9 @@
 # Dowser
 
-**How much of your backlog is still true? Dowser checks every Jira ticket against the code, and shows the proof.**
+**How much of your backlog is still true? Dowser checks your Jira tickets against the code, 12 at a time, and shows the proof.**
 
 Tickets outlive the code they describe. Some were built months ago and nobody closed them. Some describe a bug the code
-no longer has. Pick a Jira project and a public repository, and Claude reads the code for every ticket while a live map
+no longer has. Pick a Jira project and a public repository, and Claude reads the code for each ticket while a live map
 shows where it looks. Each ticket gets one of four answers:
 
 | Verdict | What it means |
@@ -25,8 +25,9 @@ see the Devpost submission.
 ## Try it in 60 seconds
 
 1. Install **Dowser for Jira** from the installation link in the submission, and open **Apps > Dowser > Backlog check**.
-2. Give it any public GitHub repository. For the backlog, pick a Jira project, or use the repository's own open GitHub
-   issues: that works on an empty Jira site.
+2. On an empty Jira site, keep the suggested example: 12 real tickets from Dowser's own backlog, some already finished,
+   checked live against this repository. We picked them for short, readable titles. Or give it any public GitHub repository,
+   with a Jira project or the repository's own open GitHub issues as the backlog.
 3. Choose **Check the backlog**, watch the map, then open a ticket to read its proof.
 
 If the live check is busy or has used its hourly budget, watch the recorded check on the same page: a real run, played

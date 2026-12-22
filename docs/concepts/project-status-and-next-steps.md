@@ -4,6 +4,21 @@ As of 2026-11-04 (week 2 of the 8-week plan in `docs/project-documentation.md`; 
 Dec 22, 2026, 12:00 PST). Written for a fresh session that picks the work up with no other context.
 Read this first, then `AGENTS.md`, then the documents it points to.
 
+## Changed on 2026-12-22: the Backlog check leads
+
+The product's front door is now the **Backlog check**: it reads a public GitHub repository for each open Jira ticket and says
+which tickets are already done, with quoted lines that a program found in the file. The inbox and the skill described below are
+the second half: what the backlog does not name yet.
+
+- Engine: `forge/src/core/audit/` (contract in `types.mjs`). Page: `forge/static/app/src/routes/check/`. Small surfaces (issue
+  panel, issue action, gadget): `routes/presence/`. Design and limits: `docs/forge-app.md`.
+- Measured once on 84 held-out cases: 75 right, 3 of 42 unfinished tickets called done. The bar was 5%, so **closing stays off**
+  (`CLOSE_BAR_MET` in `apply.mjs`). What has to happen first: `tools/audit-eval/README.md`.
+- The app calls GitHub, so it is no longer eligible for Runs on Atlassian. Private code cannot be read.
+- Submission text: `docs/concepts/codegeist-submission.md`, last section. Film: `film/check/`.
+
+Everything below is the state of 2026-11-04.
+
 ## Where the project stands
 
 Dowser runs as two halves joined by one contract:
